@@ -847,6 +847,22 @@ const DS = { key: '', relay: '', remember: false, consentLib: false, consentStat
 const saveDS = () => db.put('kv', { relay: DS.relay, remember: DS.remember, key: DS.remember ? DS.key : '', consentLib: DS.consentLib, consentStats: DS.consentStats, explore: DS.explore, statsOff: DS.statsOff, recs: DS.recs, hidden: DS.hidden, saved: DS.saved, feedback: DS.feedback, at: DS.at }, 'discovery');
 const COMPASS = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/></svg>';
 const STEP_LABEL = { library_query: 'Biblioteca consultada', taste_profile: 'Preferencias analizadas', catalog_search: 'Explorando catálogo', recommend: 'Recomendaciones preparadas', request_import: 'Importación solicitada' };
+function dsRecsHTML(live) {
+  let h = '';
+  const recs = DS.recs.filter((r) => !DS.hidden.includes(r.key));
+  if (live && !recs.length && !DS.running) h += `<div class="empty"><pre>    \   |   /
+  --  (·)  --
+    /   |   \</pre><b>Aún no hay recomendaciones</b>Pulsa Descubrir: tarda uno o dos minutos y puedes seguir escuchando mientras.</div>`;
+  if (!live && recs.length) h += `<div class="gtitle" style="margin-top:28px">Tus recomendaciones guardadas${DS.at ? ' · ' + new Date(DS.at).toLocaleDateString() : ''}</div>`;
+  for (const sec of ['Para ti', 'Artistas similares', 'Fuera de tu zona habitual', 'Redescubre tu biblioteca']) {
+    const items = recs.filter((r) => r.section === sec); if (!items.length) continue;
+    h += `<h3>${sec}</h3><div class="rows">${items.map((r) => `<div class="row" style="align-items:flex-start">${coverHTML({ title: r.title, artist: r.artist, album: r.album })}
+      <div class="tx"><b>${esc(r.kind === 'artist' ? r.artist : r.title)}</b><span>${esc(r.kind === 'artist' ? 'Artista' : r.artist)}${r.album ? ' · ' + esc(r.album) : ''}</span><span style="white-space:normal;color:var(--tx3);font-size:12.5px;margin-top:2px">${esc(r.reason)}</span>
+      <div style="display:flex;gap:14px;margin-top:6px;font-size:12.5px"><a style="color:var(--ac)" target="_blank" rel="noopener" href="${r.mbid ? `https://musicbrainz.org/${r.kind === 'artist' ? 'artist' : 'recording'}/${r.mbid}` : `https://musicbrainz.org/search?type=artist&query=${encodeURIComponent(r.artist)}`}">Ver fuente</a>
+      <button data-dsfb="save" data-k="${esc(r.key)}" style="color:var(--tx2)">${DS.saved.includes(r.key) ? '[*] Guardada' : 'Guardar'}</button><button data-dsfb="more" data-k="${esc(r.key)}" style="color:var(--tx2)">Más como esta</button><button data-dsfb="no" data-k="${esc(r.key)}" style="color:var(--tx3)">No me interesa</button></div></div></div>`).join('')}</div>`;
+  }
+  return h;
+}
 function renderDiscovery() {
   let h = `<div class="top"><div class="brand">${EQ(DS.running)} Discovery</div></div><h1>Descubre.</h1>`;
   if (!DS.key || !DS.relay) {
@@ -858,13 +874,13 @@ function renderDiscovery() {
       <input id="dsRelay" type="url" placeholder="https://tu-maquina.ts.net/nim" value="${esc(DS.relay)}" class="field" style="margin-top:8px">
       <label style="display:flex;gap:8px;align-items:center;margin-top:10px;font-size:13px;color:var(--tx2)"><input type="checkbox" id="dsRemember" ${DS.remember ? 'checked' : ''}> Recordar la clave en este dispositivo (queda en el almacenamiento de la app; cualquiera con acceso al teléfono desbloqueado podría verla)</label>
       <button class="btn" data-act="dsConnect">Conectar Discovery</button>${DS.conn ? `<div class="sub" style="margin-top:10px">${esc(DS.conn)}</div>` : ''}</div>
-      <div class="it" style="display:block;color:var(--tx3);font-size:12px">NVIDIA no permite llamadas directas desde el navegador (CORS), así que hace falta un relay propio: <span style="font-family:var(--mono)">relay/relay.mjs</span> en el repo. Tu clave pasa por ese relay en cada petición; no la guarda. NVIDIA puede cambiar sus límites o condiciones.</div></div>`;
+      <div class="it" style="display:block;color:var(--tx3);font-size:12px">NVIDIA no permite llamadas directas desde el navegador (CORS), así que hace falta un relay propio: <span style="font-family:var(--mono)">relay/relay.mjs</span> en el repo. Tu clave pasa por ese relay en cada petición; no la guarda. NVIDIA puede cambiar sus límites o condiciones.</div></div>` + dsRecsHTML(false);
   }
   if (!DS.consentLib || !DS.consentStats) {
     return h + `<div class="group"><div class="it" style="display:block;font-size:14px;color:var(--tx2);line-height:1.5"><b style="color:var(--tx)">¿Qué se comparte con NVIDIA?</b><br>Títulos, artistas, álbumes y géneros de tu biblioteca, y estadísticas agregadas (más escuchados, favoritos, saltos). Nunca el audio, tus archivos, la clave ni tus fotos.</div>
       <label class="it"><b>Leer metadatos de la biblioteca</b><input type="checkbox" id="dsCLib" ${DS.consentLib ? 'checked' : ''}></label>
       <label class="it"><b>Leer estadísticas de escucha</b><input type="checkbox" id="dsCStats" ${DS.consentStats ? 'checked' : ''}></label>
-      <button class="it" data-act="dsConsent"><b style="color:var(--ac)">Continuar</b><span></span></button></div>`;
+      <button class="it" data-act="dsConsent"><b style="color:var(--ac)">Continuar</b><span></span></button></div>` + dsRecsHTML(false);
   }
   h += `<div class="tools"><span>Experimentar</span><input type="range" min="0" max="100" value="${Math.round(DS.explore * 100)}" data-dsexp style="flex:1;margin:0 12px;accent-color:var(--ac)"><span class="db">${Math.round(DS.explore * 100)}%</span></div>`;
   h += DS.running ? `<div class="quick" style="grid-template-columns:1fr"><button data-act="dsStop">[x] Detener</button></div>` : `<div class="quick" style="grid-template-columns:1fr"><button data-act="dsRun">${COMPASS} ${DS.recs.length ? 'Nuevas recomendaciones' : 'Descubrir música'}</button></div>`;
@@ -874,17 +890,7 @@ function renderDiscovery() {
       ${DS.error ? `<div style="color:var(--eq1)">[!!] ${esc(DS.error)}</div>` : ''}
       <details><summary>Detalles</summary><pre>${DS.steps.filter((s) => s.state !== 'run').map((s) => `${s.state.padEnd(6)} ${s.name} ${s.ms}ms ${s.detail || ''}`).join('\n')}</pre></details></div>`;
   }
-  const recs = DS.recs.filter((r) => !DS.hidden.includes(r.key));
-  if (!recs.length && !DS.running) h += `<div class="empty"><pre>    \   |   /
-  --  (·)  --
-    /   |   \</pre><b>Aún no hay recomendaciones</b>Pulsa Descubrir: tarda uno o dos minutos y puedes seguir escuchando mientras.</div>`;
-  for (const sec of ['Para ti', 'Artistas similares', 'Fuera de tu zona habitual', 'Redescubre tu biblioteca']) {
-    const items = recs.filter((r) => r.section === sec); if (!items.length) continue;
-    h += `<h3>${sec}</h3><div class="rows">${items.map((r) => `<div class="row" style="align-items:flex-start">${coverHTML({ title: r.title, artist: r.artist, album: r.album })}
-      <div class="tx"><b>${esc(r.kind === 'artist' ? r.artist : r.title)}</b><span>${esc(r.kind === 'artist' ? 'Artista' : r.artist)}${r.album ? ' · ' + esc(r.album) : ''}</span><span style="white-space:normal;color:var(--tx3);font-size:12.5px;margin-top:2px">${esc(r.reason)}</span>
-      <div style="display:flex;gap:14px;margin-top:6px;font-size:12.5px"><a style="color:var(--ac)" target="_blank" rel="noopener" href="${r.mbid ? `https://musicbrainz.org/${r.kind === 'artist' ? 'artist' : 'recording'}/${r.mbid}` : `https://musicbrainz.org/search?type=artist&query=${encodeURIComponent(r.artist)}`}">Ver fuente</a>
-      <button data-dsfb="save" data-k="${esc(r.key)}" style="color:var(--tx2)">${DS.saved.includes(r.key) ? '[*] Guardada' : 'Guardar'}</button><button data-dsfb="more" data-k="${esc(r.key)}" style="color:var(--tx2)">Más como esta</button><button data-dsfb="no" data-k="${esc(r.key)}" style="color:var(--tx3)">No me interesa</button></div></div></div>`).join('')}</div>`;
-  }
+  h += dsRecsHTML(true);
   h += `<div class="gtitle" style="margin-top:28px">Privacidad</div><div class="group">
     <button class="it" data-act="dsStats"><b>Estadísticas de escucha</b><span>${DS.statsOff ? 'Desactivadas' : 'Activadas'}</span></button>
     <button class="it" data-act="dsForget"><b>Borrar historial de Discovery</b><span>Recomendaciones y feedback</span></button>
@@ -907,7 +913,7 @@ document.addEventListener('click', async (e) => {
   const k = fb.dataset.k, r = DS.recs.find((x) => x.key === k), kind = fb.dataset.dsfb;
   if (kind === 'save') DS.saved = DS.saved.includes(k) ? DS.saved.filter((x) => x !== k) : [...DS.saved, k];
   if (kind === 'no') { DS.hidden.push(k); DS.feedback[`${r.artist} — ${r.title}`] = 'no_interesa'; }
-  if (kind === 'more') { DS.feedback[`${r.artist} — ${r.title}`] = 'mas_como_esta'; saveDS(); return dsRun(`Más como "${r.title}" de ${r.artist}. Recomiéndame música parecida que no tenga.`); }
+  if (kind === 'more') { DS.feedback[`${r.artist} — ${r.title}`] = 'mas_como_esta'; saveDS(); if (!DS.key || !DS.relay) return render(true); return dsRun(`Más como "${r.title}" de ${r.artist}. Recomiéndame música parecida que no tenga.`); }
   saveDS(); render(true);
 });
 document.addEventListener('input', (e) => { if (e.target.matches('[data-dsexp]')) { DS.explore = e.target.value / 100; e.target.nextElementSibling.textContent = e.target.value + '%'; saveDS(); } });
