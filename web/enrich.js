@@ -8,7 +8,7 @@ const norm = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toL
 const VERSION_WORDS = /\b(live|remix|remaster(ed)?|acoustic|demo|edit|version|instrumental|mix|en vivo|directo)\b/;
 
 let last = 0;
-async function mbFetch(path, signal) {
+export async function mbFetch(path, signal) {
   for (let attempt = 0; attempt < 5; attempt++) {
     const wait = Math.max(0, last + 1100 - Date.now());
     if (wait) await new Promise((r) => setTimeout(r, wait));
