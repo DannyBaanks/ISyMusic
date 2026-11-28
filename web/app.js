@@ -107,7 +107,7 @@ const EMPTY_ART = `  ┌────────────┐
   └────────────┘`;
 function emptyLib() {
   return `<div class="empty"><pre>${EMPTY_ART}</pre><b>Tu biblioteca está vacía</b>
-  Importa las canciones que iLoader Music dejó en tu iPhone.<br>Se copian dentro de la app; tus archivos originales no se tocan.
+  Importa tus canciones desde Archivos (por ejemplo, las que iLoader Music dejó en tu iPhone).<br>Se copian dentro de la app; tus archivos originales no se tocan.
   <br><button class="btn" data-act="import">${I.importI} Importar música</button></div>`;
 }
 function importBanner() {
@@ -120,7 +120,7 @@ function renderHome() {
   const all = list();
   const hour = new Date().getHours();
   const hi = hour < 6 ? 'Buenas noches' : hour < 13 ? 'Buenos días' : hour < 20 ? 'Buenas tardes' : 'Buenas noches';
-  let h = `<div class="top"><div class="brand">${EQ(!audio.paused && !!cur())} iLoader Music</div></div><h1>${hi}</h1>${importBanner()}`;
+  let h = `<div class="top"><div class="brand">${EQ(!audio.paused && !!cur())} ISyMusic</div></div><h1>${hi}</h1>${importBanner()}`;
   if (!all.length) return h + emptyLib();
   h += `<div class="quick"><button data-act="shuffleAll">${I.shuffle} Aleatorio</button><button data-act="favs">${I.heart} Favoritos</button></div>`;
   const hist = S.history.map((id) => S.tracks.get(id)).filter(Boolean);
@@ -235,7 +235,7 @@ async function renderSettings() {
     ${persisted ? '' : `<button class="it" data-act="persist"><b>Solicitar persistencia</b><span>Pedir a Safari</span></button>`}
     <div class="it"><b>Motor de audio</b><span>${backend === 'opfs' ? 'Archivos privados (OPFS)' : 'IndexedDB'}</span></div>
   </div>
-  <div class="gtitle">Sincronización con iLoader</div>
+  <div class="gtitle">Motores e iLoader</div>
   <div class="group">
     <div class="it"><b>Sincronización directa</b><span>Próximamente</span></div>
     <div class="it" style="display:block;color:var(--tx2);font-size:13px">Por ahora: iLoader Music deja la carpeta <b style="color:var(--tx)">Música</b> en tu iPhone; aquí la importas con «Importar música» (seleccionar todo). Reimportar sólo añade canciones nuevas.</div>
@@ -599,15 +599,15 @@ $('#restore').addEventListener('change', async (e) => { const f = e.target.files
 
 // ---------------- respaldo ----------------
 function exportCatalog() {
-  const data = { app: 'iloader-music-pwa', version: 1, exportedAt: new Date().toISOString(), tracks: list().map(strip), playlists: S.playlists, history: S.history };
+  const data = { app: 'isymusic', version: 1, exportedAt: new Date().toISOString(), tracks: list().map(strip), playlists: S.playlists, history: S.history };
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' }));
-  a.download = `iloader-music-catalogo-${new Date().toISOString().slice(0, 10)}.json`; a.click();
+  a.download = `isymusic-catalogo-${new Date().toISOString().slice(0, 10)}.json`; a.click();
   toast('Catálogo exportado (sin audio)');
 }
 async function restoreCatalog(txt) {
   try {
-    const d = JSON.parse(txt); if (d.app !== 'iloader-music-pwa') throw new Error('No es un respaldo de iLoader Music');
+    const d = JSON.parse(txt); if (d.app !== 'isymusic') throw new Error('No es un respaldo de ISyMusic');
     let n = 0;
     for (const r of d.tracks || []) { const t = S.tracks.get(r.id); if (t) { t.fav = r.fav; t.plays = Math.max(t.plays || 0, r.plays || 0); await db.put('tracks', strip(t)); n++; } }
     for (const p of d.playlists || []) if (!S.playlists.find((x) => x.id === p.id)) { await db.put('playlists', p); S.playlists.push(p); }

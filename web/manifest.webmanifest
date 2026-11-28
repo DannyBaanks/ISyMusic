@@ -1,7 +1,7 @@
 {
-  "name": "iLoader Music",
-  "short_name": "iLoader Music",
-  "description": "Reproductor offline para tu biblioteca de iLoader Music. Sin cuentas, sin anuncios.",
+  "name": "ISyMusic",
+  "short_name": "ISyMusic",
+  "description": "Reproductor offline para tu biblioteca de ISyMusic. Sin cuentas, sin anuncios.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

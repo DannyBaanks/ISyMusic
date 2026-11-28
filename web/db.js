@@ -1,5 +1,5 @@
 // Catálogo en IndexedDB; audio en OPFS si existe (con escritura), si no Blob en IndexedDB.
-const DB = 'iloader-music', VER = 1;
+const DB = 'isymusic', VER = 1;
 let dbp;
 function open() {
   return dbp ||= new Promise((res, rej) => {
@@ -30,7 +30,7 @@ export const db = {
 let opfsOK = null;
 async function opfsDir() {
   const root = await navigator.storage.getDirectory();
-  return root.getDirectoryHandle('audio', { create: true });
+  return root.getDirectoryHandle('isymusic-audio', { create: true });
 }
 export async function audioBackend() {
   if (opfsOK !== null) return opfsOK ? 'opfs' : 'idb';
