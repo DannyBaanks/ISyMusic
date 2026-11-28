@@ -1,6 +1,7 @@
 import { db, saveAudio, loadAudio, deleteAudio, audioBackend } from './db.js';
 import { readMeta } from './meta.js';
 import { identify, fetchCover } from './enrich.js';
+import { runDiscovery, testConnection, POLICY } from './discovery.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -26,7 +27,7 @@ const I = {
   info: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg>',
   importI: '<svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>',
 };
-const EQ = (on) => `<span class="eq ${on ? 'play' : ''}"><i></i><i></i><i></i><i></i><i></i></span>`;
+const EQ = (on) => `<span class="eq ${on ? 'anim' : ''}"><i></i><i></i><i></i><i></i><i></i></span>`;
 
 // ---------------- estado ----------------
 const S = {
@@ -267,7 +268,7 @@ async function renderSettings() {
 async function render(keepScroll) {
   const y = view.scrollTop;
   ctxLists = Object.fromEntries(Object.entries(ctxLists).filter(([k]) => k === 'queueSrc'));
-  const r = { home: renderHome, library: renderLibrary, search: renderSearch, settings: renderSettings }[S.tab];
+  const r = { home: renderHome, library: renderLibrary, search: renderSearch, settings: renderSettings, discovery: renderDiscovery }[S.tab];
   view.innerHTML = await r();
   if (S.tab === 'search') { renderResults(); }
   hydrate(view);
@@ -281,10 +282,10 @@ function refreshRows() {
     const is = c && el.dataset.play === c.id;
     if (is !== el.classList.contains('cur')) {
       const t = S.tracks.get(el.dataset.play); el.outerHTML = row(t, el.dataset.ctx);
-    } else if (is) el.querySelector('.eq')?.classList.toggle('play', !audio.paused);
+    } else if (is) el.querySelector('.eq')?.classList.toggle('anim', !audio.paused);
   });
   hydrate(view);
-  view.querySelector('.brand .eq')?.classList.toggle('play', !audio.paused && S.tab === 'home');
+  view.querySelector('.brand .eq')?.classList.toggle('anim', !audio.paused && S.tab === 'home');
 }
 
 // ---------------- importación ----------------
@@ -603,8 +604,9 @@ document.addEventListener('click', async (e) => {
       if (EQS.on) { buildDSP(); render(true); } else { await persistState(); location.reload(); }
     },
     wipe: async () => { if (!confirm('¿Borrar TODA la biblioteca de esta app? Tus archivos originales no se tocan.')) return; audio.pause(); for (const t of list()) await deleteAudio(t); S.tracks.clear(); S.queue = []; S.qi = -1; await persistState(); render(); updateUI(); },
-  })[act]?.();
+  })[act]?.() ?? ACTIONS_EXTRA[act]?.();
 });
+const ACTIONS_EXTRA = {};
 document.addEventListener('change', (e) => { if (e.target.matches('[data-sort]')) { S.sort = e.target.value; render(true); } });
 let qT; document.addEventListener('input', (e) => { if (e.target.id === 'q') { S.q = e.target.value; clearTimeout(qT); qT = setTimeout(renderResults, 80); } });
 $('#picker').addEventListener('change', (e) => { importFiles(e.target.files); e.target.value = ''; });
@@ -659,9 +661,26 @@ audio.addEventListener('loadedmetadata', async () => {
   positionState();
   const t = cur(); if (t && isFinite(audio.duration) && Math.abs((t.duration || 0) - audio.duration) > 1) { t.duration = audio.duration; db.put('tracks', strip(t)); }
 });
-audio.addEventListener('ended', async () => {
-  const t = cur(); if (t) { t.plays = (t.plays || 0) + 1; t.lastPlayed = Date.now(); db.put('tracks', strip(t)); }
-  next(true);
+audio.addEventListener('ended', () => { closeSession(true); next(true); });
+// Escucha real: acumula segundos solo con avance continuo (ignora seeks/pausas); 1 sesión por carga de pista.
+let sess = null, lastT = 0;
+function closeSession(ended) {
+  if (!sess || DS.statsOff) { sess = null; return; }
+  const t = S.tracks.get(sess.id); const d = audio.duration || t?.duration || 0;
+  if (t) {
+    t.listenSec = Math.round((t.listenSec || 0) + sess.sec);
+    if (sess.sec >= 30 || ended) { t.plays = (t.plays || 0) + 1; t.lastPlayed = Date.now(); }
+    if (ended || (d && sess.sec >= d * 0.8)) t.completes = (t.completes || 0) + 1;
+    else if (sess.sec < 30 && sess.sec > 0.5) t.skips = (t.skips || 0) + 1;
+    db.put('tracks', strip(t));
+  }
+  sess = null;
+}
+audio.addEventListener('timeupdate', () => {
+  const c = cur(); if (!c) return;
+  if (!sess || sess.id !== c.id) { closeSession(false); sess = { id: c.id, sec: 0 }; lastT = audio.currentTime; return; }
+  const dt = audio.currentTime - lastT; lastT = audio.currentTime;
+  if (!audio.paused && dt > 0 && dt < 2) sess.sec += dt;
 });
 audio.addEventListener('playing', () => {
   const t = cur(); if (t && S.history[0] !== t.id) { S.history.unshift(t.id); S.history = S.history.slice(0, 200); saveSoon(); }
@@ -821,6 +840,93 @@ async function runEnrichPick(id, c) {
   mini.dataset.id = ''; updateUI(); render(true);
 }
 
+// ---------------- Discovery ----------------
+// Clave: en memoria por defecto; solo se guarda si el usuario lo consiente. Nunca en exportaciones ni logs.
+const DS = { key: '', relay: '', remember: false, consentLib: false, consentStats: false, explore: 0.4, statsOff: false,
+  recs: [], hidden: [], saved: [], feedback: {}, steps: [], running: false, error: '', ctrl: null, conn: '' };
+const saveDS = () => db.put('kv', { relay: DS.relay, remember: DS.remember, key: DS.remember ? DS.key : '', consentLib: DS.consentLib, consentStats: DS.consentStats, explore: DS.explore, statsOff: DS.statsOff, recs: DS.recs, hidden: DS.hidden, saved: DS.saved, feedback: DS.feedback, at: DS.at }, 'discovery');
+const COMPASS = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/></svg>';
+const STEP_LABEL = { library_query: 'Biblioteca consultada', taste_profile: 'Preferencias analizadas', catalog_search: 'Explorando catálogo', recommend: 'Recomendaciones preparadas', request_import: 'Importación solicitada' };
+function renderDiscovery() {
+  let h = `<div class="top"><div class="brand">${EQ(DS.running)} Discovery</div></div><h1>Descubre.</h1>`;
+  if (!DS.key || !DS.relay) {
+    return h + `<div class="group"><div class="it" style="display:block;color:var(--tx2);font-size:14px;line-height:1.55">
+      Discovery usa tu biblioteca y lo que escuchas para encontrarte música nueva con un modelo de NVIDIA. Es opcional: el reproductor funciona igual sin él.<br><br>
+      <b style="color:var(--tx)">1.</b> Crea una cuenta o entra en NVIDIA.<br><b style="color:var(--tx)">2.</b> Genera una API key.<br><b style="color:var(--tx)">3.</b> Pégala aquí con la URL de tu relay.<br><b style="color:var(--tx)">4.</b> Pulsa Conectar.
+      <br><a class="btn ghost" href="https://build.nvidia.com/settings/api-keys" target="_blank" rel="noopener">Obtener API key de NVIDIA</a></div>
+      <div class="it" style="display:block"><input id="dsKey" type="password" placeholder="nvapi-…" autocomplete="off" value="${esc(DS.key)}" class="field">
+      <input id="dsRelay" type="url" placeholder="https://tu-maquina.ts.net/nim" value="${esc(DS.relay)}" class="field" style="margin-top:8px">
+      <label style="display:flex;gap:8px;align-items:center;margin-top:10px;font-size:13px;color:var(--tx2)"><input type="checkbox" id="dsRemember" ${DS.remember ? 'checked' : ''}> Recordar la clave en este dispositivo (queda en el almacenamiento de la app; cualquiera con acceso al teléfono desbloqueado podría verla)</label>
+      <button class="btn" data-act="dsConnect">Conectar Discovery</button>${DS.conn ? `<div class="sub" style="margin-top:10px">${esc(DS.conn)}</div>` : ''}</div>
+      <div class="it" style="display:block;color:var(--tx3);font-size:12px">NVIDIA no permite llamadas directas desde el navegador (CORS), así que hace falta un relay propio: <span style="font-family:var(--mono)">relay/relay.mjs</span> en el repo. Tu clave pasa por ese relay en cada petición; no la guarda. NVIDIA puede cambiar sus límites o condiciones.</div></div>`;
+  }
+  if (!DS.consentLib || !DS.consentStats) {
+    return h + `<div class="group"><div class="it" style="display:block;font-size:14px;color:var(--tx2);line-height:1.5"><b style="color:var(--tx)">¿Qué se comparte con NVIDIA?</b><br>Títulos, artistas, álbumes y géneros de tu biblioteca, y estadísticas agregadas (más escuchados, favoritos, saltos). Nunca el audio, tus archivos, la clave ni tus fotos.</div>
+      <label class="it"><b>Leer metadatos de la biblioteca</b><input type="checkbox" id="dsCLib" ${DS.consentLib ? 'checked' : ''}></label>
+      <label class="it"><b>Leer estadísticas de escucha</b><input type="checkbox" id="dsCStats" ${DS.consentStats ? 'checked' : ''}></label>
+      <button class="it" data-act="dsConsent"><b style="color:var(--ac)">Continuar</b><span></span></button></div>`;
+  }
+  h += `<div class="tools"><span>Experimentar</span><input type="range" min="0" max="100" value="${Math.round(DS.explore * 100)}" data-dsexp style="flex:1;margin:0 12px;accent-color:var(--ac)"><span class="db">${Math.round(DS.explore * 100)}%</span></div>`;
+  h += DS.running ? `<div class="quick" style="grid-template-columns:1fr"><button data-act="dsStop">[x] Detener</button></div>` : `<div class="quick" style="grid-template-columns:1fr"><button data-act="dsRun">${COMPASS} ${DS.recs.length ? 'Nuevas recomendaciones' : 'Descubrir música'}</button></div>`;
+  if (DS.steps.length || DS.error) {
+    const agg = new Map(); for (const s of DS.steps) { const a = agg.get(s.name) || { n: 0, state: s.state, ms: 0, err: 0 }; a.n++; a.state = s.state === 'run' ? 'run' : a.state === 'run' ? s.state : a.state; a.ms += s.ms || 0; if (s.state === 'err') a.err++; agg.set(s.name, a); }
+    h += `<div class="importing" style="display:block;font-family:var(--mono);font-size:12.5px;line-height:1.7;margin-top:14px">${[...agg].map(([n, a]) => `<div>${a.state === 'run' ? '<span style="color:var(--ac)">[&gt;&gt;]</span>' : a.err === a.n ? '[!!]' : '<span style="color:var(--ac)">[OK]</span>'} ${STEP_LABEL[n] || esc(n)}${a.n > 1 ? ` ×${a.n}` : ''}</div>`).join('')}
+      ${DS.error ? `<div style="color:var(--eq1)">[!!] ${esc(DS.error)}</div>` : ''}
+      <details><summary>Detalles</summary><pre>${DS.steps.filter((s) => s.state !== 'run').map((s) => `${s.state.padEnd(6)} ${s.name} ${s.ms}ms ${s.detail || ''}`).join('\n')}</pre></details></div>`;
+  }
+  const recs = DS.recs.filter((r) => !DS.hidden.includes(r.key));
+  if (!recs.length && !DS.running) h += `<div class="empty"><pre>    \   |   /
+  --  (·)  --
+    /   |   \</pre><b>Aún no hay recomendaciones</b>Pulsa Descubrir: tarda uno o dos minutos y puedes seguir escuchando mientras.</div>`;
+  for (const sec of ['Para ti', 'Artistas similares', 'Fuera de tu zona habitual', 'Redescubre tu biblioteca']) {
+    const items = recs.filter((r) => r.section === sec); if (!items.length) continue;
+    h += `<h3>${sec}</h3><div class="rows">${items.map((r) => `<div class="row" style="align-items:flex-start">${coverHTML({ title: r.title, artist: r.artist, album: r.album })}
+      <div class="tx"><b>${esc(r.kind === 'artist' ? r.artist : r.title)}</b><span>${esc(r.kind === 'artist' ? 'Artista' : r.artist)}${r.album ? ' · ' + esc(r.album) : ''}</span><span style="white-space:normal;color:var(--tx3);font-size:12.5px;margin-top:2px">${esc(r.reason)}</span>
+      <div style="display:flex;gap:14px;margin-top:6px;font-size:12.5px"><a style="color:var(--ac)" target="_blank" rel="noopener" href="${r.mbid ? `https://musicbrainz.org/${r.kind === 'artist' ? 'artist' : 'recording'}/${r.mbid}` : `https://musicbrainz.org/search?type=artist&query=${encodeURIComponent(r.artist)}`}">Ver fuente</a>
+      <button data-dsfb="save" data-k="${esc(r.key)}" style="color:var(--tx2)">${DS.saved.includes(r.key) ? '[*] Guardada' : 'Guardar'}</button><button data-dsfb="more" data-k="${esc(r.key)}" style="color:var(--tx2)">Más como esta</button><button data-dsfb="no" data-k="${esc(r.key)}" style="color:var(--tx3)">No me interesa</button></div></div></div>`).join('')}</div>`;
+  }
+  h += `<div class="gtitle" style="margin-top:28px">Privacidad</div><div class="group">
+    <button class="it" data-act="dsStats"><b>Estadísticas de escucha</b><span>${DS.statsOff ? 'Desactivadas' : 'Activadas'}</span></button>
+    <button class="it" data-act="dsForget"><b>Borrar historial de Discovery</b><span>Recomendaciones y feedback</span></button>
+    <button class="it danger" data-act="dsDisconnect"><b>Desconectar</b><span>Olvida la clave</span></button>
+    <details class="it" style="display:block"><summary>Permisos del agente (fijos)</summary><pre>${Object.entries(POLICY).map(([k, v]) => k.padEnd(24) + v).join('\n')}</pre></details></div>`;
+  return h;
+}
+async function dsRun(ask) {
+  if (DS.running) return;
+  Object.assign(DS, { running: true, steps: [], error: '', ctrl: new AbortController() }); render(true);
+  try {
+    const ctx = { tracks: list(), history: S.history, consent: { library: DS.consentLib, stats: DS.consentStats && !DS.statsOff }, explore: DS.explore, feedback: DS.feedback, seen: new Set(DS.hidden) };
+    const r = await runDiscovery({ key: DS.key, relay: DS.relay }, ctx, { signal: DS.ctrl.signal, ask, onStep: (s) => { const i = DS.steps.findIndex((x) => x.id === s.id); i > -1 ? (DS.steps[i] = s) : DS.steps.push(s); if (S.tab === 'discovery') render(true); } });
+    DS.recs = r.items.map((x) => ({ ...x, key: x.mbid || norm(x.artist + ' ' + x.title) })); DS.at = Date.now();
+  } catch (e) { DS.error = e.name === 'AbortError' ? 'Detenido' : e.message || String(e); }
+  DS.running = false; saveDS(); if (S.tab === 'discovery') render(true);
+}
+document.addEventListener('click', async (e) => {
+  const fb = e.target.closest('[data-dsfb]'); if (!fb) return;
+  const k = fb.dataset.k, r = DS.recs.find((x) => x.key === k), kind = fb.dataset.dsfb;
+  if (kind === 'save') DS.saved = DS.saved.includes(k) ? DS.saved.filter((x) => x !== k) : [...DS.saved, k];
+  if (kind === 'no') { DS.hidden.push(k); DS.feedback[`${r.artist} — ${r.title}`] = 'no_interesa'; }
+  if (kind === 'more') { DS.feedback[`${r.artist} — ${r.title}`] = 'mas_como_esta'; saveDS(); return dsRun(`Más como "${r.title}" de ${r.artist}. Recomiéndame música parecida que no tenga.`); }
+  saveDS(); render(true);
+});
+document.addEventListener('input', (e) => { if (e.target.matches('[data-dsexp]')) { DS.explore = e.target.value / 100; e.target.nextElementSibling.textContent = e.target.value + '%'; saveDS(); } });
+Object.assign(ACTIONS_EXTRA, {
+  dsConnect: async () => {
+    DS.key = $('#dsKey').value.trim(); DS.relay = $('#dsRelay').value.trim(); DS.remember = $('#dsRemember').checked;
+    if (!/^https:\/\//.test(DS.relay) && !/^http:\/\/(127\.0\.0\.1|localhost)/.test(DS.relay)) { DS.conn = 'La URL del relay debe ser HTTPS'; DS.key = ''; return render(true); }
+    DS.conn = 'Probando conexión…'; const k = DS.key; DS.key = ''; render(true); DS.key = k;
+    try { const r = await testConnection({ key: DS.key, relay: DS.relay }); DS.conn = ''; toast(`Discovery conectado (${r.ms} ms)`); saveDS(); }
+    catch (e) { DS.conn = 'No se pudo conectar: ' + e.message; DS.key = ''; }
+    render(true);
+  },
+  dsConsent: () => { DS.consentLib = $('#dsCLib').checked; DS.consentStats = $('#dsCStats').checked; if (!DS.consentLib && !DS.consentStats) return toast('Sin ninguno de los dos, Discovery no puede personalizar'); saveDS(); render(true); },
+  dsRun: () => dsRun(), dsStop: () => DS.ctrl?.abort(),
+  dsStats: () => { DS.statsOff = !DS.statsOff; saveDS(); render(true); },
+  dsForget: () => { Object.assign(DS, { recs: [], hidden: [], saved: [], feedback: {}, steps: [], error: '' }); saveDS(); render(true); toast('Historial de Discovery borrado'); },
+  dsDisconnect: () => { Object.assign(DS, { key: '', remember: false, consentLib: false, consentStats: false }); saveDS(); render(true); },
+});
+
 // ---------------- arranque ----------------
 (async () => {
   try {
@@ -830,6 +936,7 @@ async function runEnrichPick(id, c) {
     if (st) { Object.assign(S, { queue: st.queue.filter((id) => S.tracks.has(id)), shuffle: st.shuffle, repeat: st.repeat, history: st.history || [] }); S.qi = Math.min(st.qi, S.queue.length - 1); S.origQueue = S.queue.slice(); if (cur()) loadTrack(cur(), false, st.pos); }
   } catch (e) { console.error(e); toast('No se pudo abrir la biblioteca'); }
   try { Object.assign(E, (await db.get('kv', 'enrich')) || {}); E.force = new Set(); } catch {}
+  try { Object.assign(DS, (await db.get('kv', 'discovery')) || {}); } catch {}
   try { Object.assign(EQS, (await db.get('kv', 'eq')) || {}); if (EQS.on) buildDSP(); } catch {}
   setupMediaSession();
   render();

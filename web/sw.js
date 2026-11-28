@@ -2,8 +2,8 @@
 // Solo caché del shell. Prefijo propio: nunca toca cachés de otros proyectos en el mismo origen
 // (dannybaanks.github.io) ni el audio (OPFS/IndexedDB). Sube V en cada release.
 const P = 'isymusic-shell-';
-const V = P + 'v4';
-const SHELL = ['./', 'index.html', 'app.css', 'app.js', 'db.js', 'meta.js', 'enrich.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
+const V = P + 'v5';
+const SHELL = ['./', 'index.html', 'app.css', 'app.js', 'db.js', 'meta.js', 'enrich.js', 'discovery.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(V).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith(P) && k !== V).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', (e) => {

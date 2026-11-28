@@ -26,3 +26,21 @@ tiempo escuchado y "completa" (>=80 %) sin duplicar por pause/seek. Perfil local
 P2 harness: tool calling con 7 herramientas (library_query, taste_profile, catalog_search vía `web/enrich.js` mbFetch,
 fetch allowlist MusicBrainz/ListenBrainz/CAA, artwork_inspect, recommend, request_import→CAPABILITY_UNAVAILABLE).
 Presupuestos: 12 tool calls/turno, 8 iteraciones. Política Sentinel fija en código (MODIFY/DELETE/SHELL/PRIVATE_NET = DENY).
+
+## 2026-11-28 (2) — implementado (commit siguiente a 41ca0e2)
+| Gate | Estado |
+|---|---|
+| D0 relay: preflight con ACAO, clave inválida → 403 de NVIDIA con CORS, origen ajeno 403, otras rutas 404, log sin cabeceras | DEMONSTRATED (curl) |
+| D0 modelo exacto vía relay: 200 en 0.8 s (NVIDIA reporta `private/nvidia/nemotron-3.5-super-120b-a12b`) | DEMONSTRATED |
+| D1 tool calling nativo (finish_reason=tool_calls, tool_call_id) | DEMONSTRATED (real) |
+| D1 desconocidas/args inválidos/presupuesto/consentimiento/clave fuera de mensajes | DEMONSTRATED con modelo simulado (`tests/discovery.test.mjs`) |
+| D2 E2E real: 13 tool calls, 8/8 recomendaciones con mbid verificado, 205 s | DEMONSTRATED (node, `tests/live_discovery.mjs`) |
+| D4 UI navegador escritorio: onboarding, conectar, consentimiento, actividad [OK]/[>>], Detener | DEMONSTRATED (Playwright, capturas en docs/) |
+| Clave no persiste sin consentimiento | DEMONSTRATED (IndexedDB inspeccionado) |
+| Safari iOS, streaming, artwork_inspect (visión), fetch genérico | NOT_DEMONSTRATED / no implementado |
+
+Pendiente: mostrar recomendaciones guardadas aunque la clave no esté en memoria (hoy el onboarding las tapa);
+artwork_inspect; fetch allowlist; streaming; MusicBrainz es el cuello de botella (1 req/s, ~200 s por corrida) — cachear
+consultas en IndexedDB; probar en iPhone con relay vía `tailscale serve`.
+Listening Intelligence añadida en app.js: sesión por pista, segundos solo con avance continuo (<2 s), plays≥30 s,
+completes (ended o ≥80 %), skips (<30 s), listenSec. Toggle para desactivarla en Discovery → Privacidad.

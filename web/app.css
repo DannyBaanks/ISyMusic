@@ -27,9 +27,9 @@ svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke
 .eq i{width:3px;height:100%;border-radius:1px;background:var(--eq4);transform-origin:bottom}
 .eq i:nth-child(1){background:var(--eq1)}.eq i:nth-child(2){background:var(--eq2)}.eq i:nth-child(3){background:var(--eq3)}.eq i:nth-child(4){background:var(--eq4)}.eq i:nth-child(5){background:var(--eq5)}
 .eq.big{height:44px;gap:5px}.eq.big i{width:9px;border-radius:2px}
-.eq.play i{animation:eq 1s ease-in-out infinite}
-.eq.play i:nth-child(2){animation-delay:-.4s}.eq.play i:nth-child(3){animation-delay:-.7s}.eq.play i:nth-child(4){animation-delay:-.2s}.eq.play i:nth-child(5){animation-delay:-.55s}
-.eq:not(.play) i:nth-child(1){transform:scaleY(.45)}.eq:not(.play) i:nth-child(2){transform:scaleY(.8)}.eq:not(.play) i:nth-child(3){transform:scaleY(.6)}.eq:not(.play) i:nth-child(4){transform:scaleY(1)}.eq:not(.play) i:nth-child(5){transform:scaleY(.35)}
+.eq.anim i{animation:eq 1s ease-in-out infinite}
+.eq.anim i:nth-child(2){animation-delay:-.4s}.eq.anim i:nth-child(3){animation-delay:-.7s}.eq.anim i:nth-child(4){animation-delay:-.2s}.eq.anim i:nth-child(5){animation-delay:-.55s}
+.eq:not(.anim) i:nth-child(1){transform:scaleY(.45)}.eq:not(.anim) i:nth-child(2){transform:scaleY(.8)}.eq:not(.anim) i:nth-child(3){transform:scaleY(.6)}.eq:not(.anim) i:nth-child(4){transform:scaleY(1)}.eq:not(.anim) i:nth-child(5){transform:scaleY(.35)}
 @keyframes eq{0%,100%{transform:scaleY(.25)}50%{transform:scaleY(1)}}
 
 /* vista */
@@ -194,3 +194,6 @@ details pre{white-space:pre-wrap;font-family:var(--mono)}
 .eqgrid input{writing-mode:vertical-lr;direction:rtl;width:26px;height:120px;accent-color:var(--ac)}
 .db{font-family:var(--mono);color:var(--ac);font-size:11px}
 [data-eqpre]{accent-color:var(--ac)}
+.field{width:100%;background:var(--bg3);border:1px solid var(--line);border-radius:8px;color:var(--tx);font:inherit;font-size:16px;padding:11px 12px;outline:0}
+.field:focus{border-color:var(--ac)}
+#tabs button span{white-space:nowrap}
