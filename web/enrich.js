@@ -1,0 +1,71 @@
+// Enriquecimiento: MusicBrainz (grabación/lanzamiento) + Cover Art Archive (portada).
+// Solo se envían título, artista y duración. Nunca audio. 1 petición/seg a MusicBrainz.
+// Asignación automática solo con evidencia fuerte; lo dudoso queda "pendiente de revisión".
+
+const MB = 'https://musicbrainz.org/ws/2';
+const norm = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
+  .replace(/ø/g, 'o').replace(/æ/g, 'ae').replace(/&/g, ' and ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+const VERSION_WORDS = /\b(live|remix|remaster(ed)?|acoustic|demo|edit|version|instrumental|mix|en vivo|directo)\b/;
+
+let last = 0;
+async function mbFetch(path, signal) {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const wait = Math.max(0, last + 1100 - Date.now());
+    if (wait) await new Promise((r) => setTimeout(r, wait));
+    last = Date.now();
+    const r = await fetch(`${MB}${path}${path.includes('?') ? '&' : '?'}fmt=json`, { signal, headers: { Accept: 'application/json' } });
+    if (r.status === 503 || r.status === 429) { last = Date.now() + 3000 * 2 ** attempt; continue; }
+    if (!r.ok) throw new Error(`MusicBrainz HTTP ${r.status}`);
+    return r.json();
+  }
+  throw new Error('MusicBrainz: límite de peticiones, reintenta más tarde');
+}
+
+function score(t, rec) {
+  const artist = (rec['artist-credit'] || []).map((a) => a.name + (a.joinphrase || '')).join('');
+  const sameTitle = norm(rec.title) === norm(t.title);
+  const sameArtist = !!t.artist && (norm(artist) === norm(t.artist) || norm(artist).includes(norm(t.artist)) || norm(t.artist).includes(norm(artist)));
+  const durOK = !t.duration || !rec.length || Math.abs(rec.length / 1000 - t.duration) <= 6;
+  // Una versión (live/remix…) solo cuadra si ambos títulos la mencionan.
+  const versionClash = VERSION_WORDS.test(norm(rec.title)) !== VERSION_WORDS.test(norm(t.title));
+  return { ok: sameTitle && sameArtist && durOK && !versionClash, sameTitle, sameArtist, durOK, artist };
+}
+
+const PREF = (r) => !r ? 99 : (r.status === 'Official' ? 0 : 2) + (r['release-group']?.['primary-type'] === 'Album' ? 0 : 1) + ((r['release-group']?.['secondary-types'] || []).length ? 3 : 0);
+function pickRelease(rec) {
+  const rels = rec.releases || [];
+  const pref = (r) => !r ? 99 : (r.status === 'Official' ? 0 : 2) + (r['release-group']?.['primary-type'] === 'Album' ? 0 : 1) + ((r['release-group']?.['secondary-types'] || []).length ? 2 : 0);
+  return rels.slice().sort((a, b) => pref(a) - pref(b) || String(a.date || '9').localeCompare(String(b.date || '9')))[0];
+}
+
+// -> {status:'match'|'ambiguous'|'none', data?, candidates?}
+export async function identify(t, signal) {
+  const q = `recording:"${t.title.replace(/"/g, '')}"` + (t.artist ? ` AND artist:"${t.artist.replace(/"/g, '')}"` : '');
+  const res = await mbFetch(`/recording?limit=10&query=${encodeURIComponent(q)}`, signal);
+  const recs = (res.recordings || []).filter((r) => (r.score || 0) >= 80);
+  const good = recs.map((r) => ({ r, s: score(t, r) })).filter((x) => x.s.ok);
+  if (!good.length) return { status: recs.length ? 'ambiguous' : 'none', candidates: recs.slice(0, 5).map(brief) };
+  // Varias grabaciones válidas: normal (mismo tema en varios discos). Elegimos el mejor lanzamiento oficial.
+  // Entre grabaciones válidas, la que tenga el mejor lanzamiento (oficial, álbum de estudio, sin "Live"/compilación).
+  good.forEach((x) => { x.rel = pickRelease(x.r); x.p = PREF(x.rel); });
+  good.sort((a, b) => a.p - b.p);
+  const { r, s, rel } = good[0];
+  return {
+    status: 'match',
+    data: {
+      recordingId: r.id, title: r.title, artist: s.artist,
+      album: rel?.title || '', releaseId: rel?.id || '', releaseGroupId: rel?.['release-group']?.id || '',
+      year: (rel?.date || r['first-release-date'] || '').slice(0, 4), duration: r.length ? r.length / 1000 : 0,
+      fetchedAt: Date.now(), source: 'musicbrainz',
+    },
+  };
+}
+const brief = (r) => ({ id: r.id, title: r.title, artist: (r['artist-credit'] || []).map((a) => a.name).join(', '), album: r.releases?.[0]?.title || '', length: r.length });
+
+export async function fetchCover(mb, signal) {
+  for (const path of [mb.releaseId && `release/${mb.releaseId}`, mb.releaseGroupId && `release-group/${mb.releaseGroupId}`].filter(Boolean)) {
+    const r = await fetch(`https://coverartarchive.org/${path}/front-500`, { signal }).catch(() => null);
+    if (r && r.ok) { const b = await r.blob(); if (b.size > 1000 && b.type.startsWith('image/')) return { blob: b, source: `coverartarchive:${path}` }; }
+  }
+  return null;
+}

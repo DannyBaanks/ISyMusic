@@ -189,3 +189,8 @@ details pre{white-space:pre-wrap;font-family:var(--mono)}
   *,*::before,*::after{animation:none!important;transition:none!important}
 }
 @media (min-width:760px){ #view{padding-left:max(18px,calc(50% - 360px));padding-right:max(18px,calc(50% - 360px))} }
+.eqgrid{display:grid;grid-template-columns:repeat(10,1fr);gap:2px;text-align:center;font-size:10.5px;color:var(--tx3)}
+.eqgrid label{display:flex;flex-direction:column;align-items:center;gap:6px}
+.eqgrid input{writing-mode:vertical-lr;direction:rtl;width:26px;height:120px;accent-color:var(--ac)}
+.db{font-family:var(--mono);color:var(--ac);font-size:11px}
+[data-eqpre]{accent-color:var(--ac)}

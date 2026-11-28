@@ -1,5 +1,6 @@
 import { db, saveAudio, loadAudio, deleteAudio, audioBackend } from './db.js';
 import { readMeta } from './meta.js';
+import { identify, fetchCover } from './enrich.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -107,7 +108,7 @@ const EMPTY_ART = `  ┌────────────┐
   └────────────┘`;
 function emptyLib() {
   return `<div class="empty"><pre>${EMPTY_ART}</pre><b>Tu biblioteca está vacía</b>
-  Importa tus canciones desde Archivos (por ejemplo, las que iLoader Music dejó en tu iPhone).<br>Se copian dentro de la app; tus archivos originales no se tocan.
+  Importa tus canciones desde Archivos (por ejemplo, las que iLoader Music dejó en tu iPhone).<br>Se copian dentro de la app; tus archivos originales no se tocan.<br><br><span style="font-size:13px;color:var(--tx3)">Consejo: pon toda tu música en <b>una sola carpeta</b> y selecciónala completa. ISyMusic la ordena sola por artista y álbum (con los tags del archivo, o desde MusicBrainz en Ajustes → Metadatos).</span>
   <br><button class="btn" data-act="import">${I.importI} Importar música</button></div>`;
 }
 function importBanner() {
@@ -234,6 +235,15 @@ async function renderSettings() {
     <div class="it"><b>Almacenamiento persistente</b><span>${persisted ? 'Concedido' : 'No concedido'}</span></div>
     ${persisted ? '' : `<button class="it" data-act="persist"><b>Solicitar persistencia</b><span>Pedir a Safari</span></button>`}
     <div class="it"><b>Motor de audio</b><span>${backend === 'opfs' ? 'Archivos privados (OPFS)' : 'IndexedDB'}</span></div>
+  </div>
+  ${eqHTML()}
+  <div class="gtitle">Metadatos y portadas</div>
+  <div class="group">
+    ${enrichStatus()}
+    <button class="it" data-act="enrichMissing"><b>Completar canciones incompletas</b><span>Sin álbum o portada</span></button>
+    <button class="it" data-act="enrichAll"><b>Enriquecer toda la biblioteca</b><span>${all.length}</span></button>
+    ${E.review.length ? `<button class="it" data-act="review"><b>Revisar pendientes</b><span>${E.review.length}</span></button>` : ''}
+    <div class="it" style="display:block;color:var(--tx2);font-size:13px">Consulta MusicBrainz y Cover Art Archive enviando solo título, artista y duración (nunca el audio). Solo se aplica cuando la coincidencia es clara; tus datos originales se conservan y puedes restaurarlos.</div>
   </div>
   <div class="gtitle">Motores e iLoader</div>
   <div class="group">
@@ -495,6 +505,9 @@ function menu(t) {
     ${t.artist ? `<button class="mi" data-m="artist">${I.user} Ir al artista</button>` : ''}
     ${t.album ? `<button class="mi" data-m="album">${I.disc} Ir al álbum</button>` : ''}
     ${S.sub?.kind === 'playlist' ? `<button class="mi" data-m="unpl">${I.trash} Quitar de esta playlist</button>` : ''}
+    <button class="mi" data-m="cover">${I.disc} Cambiar portada (desde Fotos)</button>
+    <button class="mi" data-m="mb">${I.info} Buscar metadatos y portada</button>
+    ${t.orig ? `<button class="mi" data-m="orig">${I.info} Restaurar información original</button>` : ''}
     <button class="mi" data-m="del" style="color:var(--eq1)">${I.trash} Quitar de la biblioteca</button></div>`;
   document.body.append(m); hydrate(m);
   m.addEventListener('click', async (e) => {
@@ -509,6 +522,9 @@ function menu(t) {
     else if (k === 'artist') go('library', { kind: 'artist', key: t.artist });
     else if (k === 'album') go('library', { kind: 'album', key: t.album });
     else if (k === 'pl') pickPlaylist(t);
+    else if (k === 'cover') pickCover(t);
+    else if (k === 'mb') { E.queue = [t.id, ...E.queue.filter((x) => x !== t.id)]; E.force.add(t.id); runEnrich(); }
+    else if (k === 'orig') { Object.assign(t, t.orig); delete t.orig; delete t.mb; if (t.coverSource === 'user' || t.coverSource?.startsWith('coverart')) { await db.del('covers', t.id); t.hasCover = false; coverURL.delete(t.id); delete t.coverSource; } await db.put('tracks', strip(t)); mini.dataset.id = ''; render(true); updateUI(); }
     else if (k === 'unpl') { const p = S.playlists.find((x) => x.id === S.sub.key); p.trackIds = p.trackIds.filter((x) => x !== t.id); await db.put('playlists', p); render(true); }
     else if (k === 'del') {
       if (!confirm(`¿Quitar «${t.title}» de la app? El archivo original no se toca.`)) return;
@@ -557,6 +573,7 @@ document.addEventListener('click', async (e) => {
     return playList(ids, Math.max(0, ids.indexOf(id)), false);
   }
   const op = e.target.closest('[data-open]'); if (op) { S.sub = { kind: op.dataset.open, key: op.dataset.key }; S.tab = S.tab === 'home' || S.tab === 'search' ? 'library' : S.tab; return render(); }
+  const ep = e.target.closest('[data-eqp]'); if (ep && PRESETS[ep.dataset.eqp]) { EQS.preset = ep.dataset.eqp; EQS.gains = PRESETS[EQS.preset].slice(); EQS.preamp = Math.min(0, -Math.max(...EQS.gains)); applyEQ(); saveEQ(); return render(true); }
   const sg = e.target.closest('[data-seg]'); if (sg) { S.libSeg = sg.dataset.seg; return render(); }
   if (e.target.closest('#mini') && !e.target.closest('[data-act]')) return openPlayer();
   const a = e.target.closest('[data-act]'); if (!a) return;
@@ -576,6 +593,15 @@ document.addEventListener('click', async (e) => {
     persist: async () => { const ok = await navigator.storage.persist?.(); toast(ok ? 'Persistencia concedida' : 'Safari no la concedió (instala la app en inicio y reintenta)'); render(true); },
     export: exportCatalog, restore: () => $('#restore').click(),
     dupes: showDupes,
+    enrichMissing: () => startEnrich(list().filter((t) => !t.mb && (!t.album || !t.hasCover)).map((t) => t.id)),
+    enrichAll: () => startEnrich(list().filter((t) => !t.mb).map((t) => t.id)),
+    enrichPause: () => { E.paused = !E.paused; if (!E.paused) runEnrich(); saveEnrich(); render(true); },
+    enrichCancel: () => { E.queue = []; E.ctrl?.abort(); saveEnrich(); render(true); },
+    review: showReview,
+    eqToggle: async () => {
+      EQS.on = !EQS.on; await saveEQ();
+      if (EQS.on) { buildDSP(); render(true); } else { await persistState(); location.reload(); }
+    },
     wipe: async () => { if (!confirm('¿Borrar TODA la biblioteca de esta app? Tus archivos originales no se tocan.')) return; audio.pause(); for (const t of list()) await deleteAudio(t); S.tracks.clear(); S.queue = []; S.qi = -1; await persistState(); render(); updateUI(); },
   })[act]?.();
 });
@@ -644,6 +670,157 @@ audio.addEventListener('error', () => { const t = cur(); if (t && audio.src) toa
 window.addEventListener('online', () => {}); window.addEventListener('offline', () => toast('Sin conexión: tu música sigue disponible'));
 document.addEventListener('visibilitychange', () => { if (document.hidden) persistState(); });
 
+// ---------------- ecualizador (modo DSP, opcional) ----------------
+// Web Audio solo procesa el audio de ISyMusic (no hay EQS global en iOS). Apagado por defecto:
+// en WebKit el AudioContext puede quedarse mudo tras bloquear la pantalla; al desactivarlo se recarga
+// la app para volver al <audio> directo.
+const BANDS = [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
+const PRESETS = { Plano: [0,0,0,0,0,0,0,0,0,0], Bajos: [6,5,4,2,0,0,0,0,0,0], Vocal: [-2,-1,0,2,4,4,3,1,0,-1], Rock: [4,3,1,-1,-2,0,2,3,4,4], Electrónica: [5,4,2,0,-1,1,0,2,4,3], Psytrance: [5,6,3,-1,-2,0,1,3,4,2], Acústica: [2,2,1,0,1,1,2,3,2,1] };
+const EQS = { on: false, gains: PRESETS.Plano.slice(), preamp: 0, preset: 'Plano' };
+let actx, filters, pre;
+function buildDSP() {
+  if (actx) return;
+  actx = new (window.AudioContext || window.webkitAudioContext)();
+  const src = actx.createMediaElementSource(audio);
+  pre = actx.createGain();
+  filters = BANDS.map((f, i) => { const b = actx.createBiquadFilter(); b.type = i === 0 ? 'lowshelf' : i === BANDS.length - 1 ? 'highshelf' : 'peaking'; b.frequency.value = f; b.Q.value = 1.1; return b; });
+  [src, pre, ...filters].reduce((a, b) => (a.connect(b), b)).connect(actx.destination);
+  audio.addEventListener('play', () => actx.state !== 'running' && actx.resume());
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && actx.state !== 'running') actx.resume(); });
+  applyEQ();
+}
+function applyEQ() {
+  if (!actx) return;
+  pre.gain.value = Math.pow(10, EQS.preamp / 20);
+  filters.forEach((b, i) => { b.gain.value = EQS.gains[i]; });
+}
+const saveEQ = () => db.put('kv', { on: EQS.on, gains: EQS.gains, preamp: EQS.preamp, preset: EQS.preset }, 'eq');
+function eqHTML() {
+  const lab = (f) => f >= 1000 ? f / 1000 + 'k' : f;
+  return `<div class="gtitle">Ecualizador</div><div class="group">
+    <button class="it" data-act="eqToggle"><b>Modo DSP (experimental)</b><span>${EQS.on ? 'Activado' : 'Desactivado'}</span></button>
+    ${EQS.on ? `<div class="it" style="display:block">
+      <div class="chips" style="margin:0 0 14px">${Object.keys(PRESETS).map((k) => `<button class="chip ${EQS.preset === k ? 'on' : ''}" data-eqp="${k}">${k}</button>`).join('')}</div>
+      <div class="eqgrid">${BANDS.map((f, i) => `<label><span class="db">${EQS.gains[i] > 0 ? '+' : ''}${EQS.gains[i]}</span><input type="range" min="-12" max="12" step="1" value="${EQS.gains[i]}" data-eqb="${i}" orient="vertical"><span>${lab(f)}</span></label>`).join('')}</div>
+      <div style="display:flex;align-items:center;gap:10px;margin-top:12px;font-size:13px;color:var(--tx2)">Preamp <input type="range" min="-12" max="6" step="1" value="${EQS.preamp}" data-eqpre style="flex:1"><span class="db">${EQS.preamp} dB</span></div>
+    </div>` : ''}
+    <div class="it" style="display:block;color:var(--tx2);font-size:13px">Solo afecta a ISyMusic, sin internet. Es experimental en iPhone: si al bloquear la pantalla se corta el sonido, desactívalo (la app vuelve al modo directo, el más compatible).</div>
+  </div>`;
+}
+document.addEventListener('input', (e) => {
+  const b = e.target.dataset.eqb, p = e.target.hasAttribute?.('data-eqpre');
+  if (b == null && !p) return;
+  if (p) EQS.preamp = +e.target.value; else { EQS.gains[+b] = +e.target.value; EQS.preset = 'Personalizado'; }
+  e.target.parentElement.querySelector('.db').textContent = p ? `${EQS.preamp} dB` : `${e.target.value > 0 ? '+' : ''}${e.target.value}`;
+  applyEQ(); saveEQ();
+});
+
+// ---------------- portada personalizada ----------------
+function pickCover(t) {
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*';
+  inp.onchange = async () => {
+    const f = inp.files[0]; if (!f) return;
+    // Reescalar a 600px (las fotos del iPhone pesan MB); queda solo en este dispositivo.
+    const bmp = await createImageBitmap(f).catch(() => null);
+    if (!bmp) return toast('No se pudo leer la imagen');
+    const s = Math.min(bmp.width, bmp.height), c = document.createElement('canvas'); c.width = c.height = 600;
+    c.getContext('2d').drawImage(bmp, (bmp.width - s) / 2, (bmp.height - s) / 2, s, s, 0, 0, 600, 600);
+    const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.88));
+    if (!t.orig) t.orig = { title: t.title, artist: t.artist, album: t.album, year: t.year };
+    t.origHadCover = t.origHadCover ?? (t.hasCover && !t.coverSource);
+    await db.put('covers', blob, t.id); t.hasCover = true; t.coverSource = 'user'; coverURL.delete(t.id);
+    await db.put('tracks', strip(t)); mini.dataset.id = ''; updateUI(); if (cur()?.id === t.id) setMediaSession(t); render(true); toast('Portada actualizada');
+  };
+  inp.click();
+}
+
+// ---------------- enriquecimiento ----------------
+const E = { queue: [], total: 0, ok: 0, none: 0, review: [], paused: false, running: false, error: '', force: new Set() };
+const saveEnrich = () => db.put('kv', { queue: E.queue, total: E.total, ok: E.ok, none: E.none, review: E.review, paused: E.paused }, 'enrich');
+function bar(p) { const n = Math.round(p * 20); return '[' + '#'.repeat(n) + '.'.repeat(20 - n) + ']'; }
+function enrichStatus() {
+  if (!E.total) return '';
+  const done = E.total - E.queue.length, p = E.total ? done / E.total : 0;
+  return `<div class="it" style="display:block;font-family:var(--mono);font-size:12.5px;line-height:1.6">
+    <div style="color:var(--tx)">${E.queue.length ? (E.paused ? 'En pausa' : '<span class="spin" id="espin">⠋</span> Enriqueciendo biblioteca') : 'Listo'}</div>
+    <div style="color:var(--ac)">${bar(p)} ${Math.round(p * 100)}%</div>
+    <div>${done} / ${E.total} canciones</div>
+    <div>[OK] ${E.ok} coincidencias</div><div>[--] ${E.none} sin resultados</div><div>[??] ${E.review.length} pendientes de revisión</div>
+    ${E.error ? `<details><summary>Último error</summary><pre>${esc(E.error)}</pre></details>` : ''}
+    ${E.queue.length ? `<div style="display:flex;gap:8px;margin-top:8px"><button class="btn ghost" style="margin:0;padding:8px 16px" data-act="enrichPause">${E.paused ? 'Reanudar' : 'Pausar'}</button><button class="btn ghost" style="margin:0;padding:8px 16px" data-act="enrichCancel">Cancelar</button></div>` : ''}
+  </div>`;
+}
+function startEnrich(ids) {
+  if (!ids.length) return toast('No hay canciones por completar');
+  if (!navigator.onLine) return toast('Sin conexión: el enriquecimiento necesita internet');
+  Object.assign(E, { queue: ids, total: ids.length, ok: 0, none: 0, paused: false, error: '' });
+  saveEnrich(); render(true); runEnrich();
+}
+async function applyMatch(t, data) {
+  if (!t.orig) t.orig = { title: t.title, artist: t.artist, album: t.album, year: t.year };
+  t.mb = data;
+  // Los tags del archivo mandan; MusicBrainz solo rellena huecos (y corrige si el usuario lo pidió).
+  const force = E.force.has(t.id);
+  if (force || !t.album) t.album = data.album;
+  if (force || !t.year) t.year = data.year;
+  if (force) { t.title = data.title; t.artist = data.artist; }
+  if (!t.hasCover || force && t.coverSource?.startsWith('coverart')) {
+    const c = await fetchCover(data, E.ctrl?.signal).catch(() => null);
+    if (c) { await db.put('covers', c.blob, t.id); t.hasCover = true; t.coverSource = c.source; coverURL.delete(t.id); }
+  }
+  t._n = norm(`${t.title} ${t.artist} ${t.album}`);
+  await db.put('tracks', strip(t));
+}
+async function runEnrich() {
+  if (E.running) return; E.running = true;
+  let f = 0; const sp = setInterval(() => { const el = $('#espin'); if (el) el.textContent = SPIN[f++ % SPIN.length]; }, 90);
+  try {
+    while (E.queue.length && !E.paused) {
+      if (!navigator.onLine) { E.error = 'Sin conexión: en pausa hasta que vuelva internet'; E.paused = true; break; }
+      const id = E.queue[0], t = S.tracks.get(id);
+      E.ctrl = new AbortController();
+      if (t) {
+        try {
+          const r = await identify(t, E.ctrl.signal);
+          if (r.status === 'match') { await applyMatch(t, r.data); E.ok++; }
+          else if (r.status === 'ambiguous') { E.review = [...E.review.filter((x) => x.id !== id), { id, candidates: r.candidates }]; }
+          else E.none++;
+          if (cur()?.id === id) { mini.dataset.id = ''; updateUI(); setMediaSession(t); }
+        } catch (e) {
+          if (e.name === 'AbortError') break;
+          E.error = `${t.title}: ${e.message}`; E.none++;
+        }
+      }
+      E.force.delete(id); E.queue.shift(); saveEnrich();
+      if (S.tab === 'settings') render(true);
+    }
+  } finally { clearInterval(sp); E.running = false; saveEnrich(); if (S.tab === 'settings' || S.tab === 'library') render(true); }
+  if (!E.queue.length && E.total) toast(`Metadatos: ${E.ok} completadas · ${E.review.length} por revisar`);
+}
+function showReview() {
+  const m = document.createElement('div'); m.className = 'menu';
+  m.innerHTML = `<div style="max-height:78vh;overflow:auto"><div class="mh"><div><b>Pendientes de revisión</b><span>Elige la coincidencia correcta o descártala. Nada se aplica sin tu confirmación.</span></div></div>
+  ${E.review.map((r) => { const t = S.tracks.get(r.id); if (!t) return ''; return `<div style="padding:8px 10px 14px;border-bottom:1px solid var(--line)"><b>${esc(t.title)}</b> <span class="sub">${esc(t.artist || '—')} · ${fmt(t.duration)}</span>
+    ${r.candidates.map((c, i) => `<button class="mi" data-rv="${r.id}" data-i="${i}">[ ] ${esc(c.title)} — ${esc(c.artist)}${c.album ? ' · ' + esc(c.album) : ''} · ${c.length ? fmt(c.length / 1000) : '?'}</button>`).join('')}
+    <button class="mi" data-rv="${r.id}" data-i="-1" style="color:var(--tx3)">[x] Ninguna, conservar lo actual</button></div>`; }).join('') || '<div class="empty"><b>Nada pendiente</b></div>'}</div>`;
+  document.body.append(m);
+  m.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-rv]'); if (!b) { if (e.target === m) m.remove(); return; }
+    const id = b.dataset.rv, i = +b.dataset.i, r = E.review.find((x) => x.id === id);
+    E.review = E.review.filter((x) => x.id !== id); saveEnrich(); m.remove();
+    if (i >= 0) { E.force.add(id); E.queue = [id, ...E.queue]; E.total = Math.max(E.total, 1); E.reviewPick = { id, recording: r.candidates[i].id }; }
+    if (i >= 0) runEnrichPick(id, r.candidates[i]); else render(true);
+  });
+}
+async function runEnrichPick(id, c) {
+  // Re-identificar usando el título/artista elegidos (la búsqueda devolverá esa grabación como coincidencia exacta).
+  const t = S.tracks.get(id); E.queue = E.queue.filter((x) => x !== id);
+  const r = await identify({ ...t, title: c.title, artist: c.artist, duration: c.length ? c.length / 1000 : t.duration }).catch((e) => ({ status: 'err', e }));
+  if (r.status === 'match') { E.force.add(id); await applyMatch(t, r.data); E.force.delete(id); toast('Información aplicada'); }
+  else toast('No se pudo aplicar; queda como estaba');
+  mini.dataset.id = ''; updateUI(); render(true);
+}
+
 // ---------------- arranque ----------------
 (async () => {
   try {
@@ -652,8 +829,11 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) persi
     S.playlists = pls.sort((a, b) => a.createdAt - b.createdAt);
     if (st) { Object.assign(S, { queue: st.queue.filter((id) => S.tracks.has(id)), shuffle: st.shuffle, repeat: st.repeat, history: st.history || [] }); S.qi = Math.min(st.qi, S.queue.length - 1); S.origQueue = S.queue.slice(); if (cur()) loadTrack(cur(), false, st.pos); }
   } catch (e) { console.error(e); toast('No se pudo abrir la biblioteca'); }
+  try { Object.assign(E, (await db.get('kv', 'enrich')) || {}); E.force = new Set(); } catch {}
+  try { Object.assign(EQS, (await db.get('kv', 'eq')) || {}); if (EQS.on) buildDSP(); } catch {}
   setupMediaSession();
-  render(); updateUI();
+  render();
+  if (E.queue.length && !E.paused) runEnrich(); updateUI();
   setTimeout(() => $('#splash').classList.add('out'), 250);
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
