@@ -17,3 +17,10 @@ Demo pública: NO activar sin G5 + autorización explícita de Danny.
 - Media Session en iOS muestra ±10 s en vez de anterior/siguiente (captura de Danny): pendiente investigar (quitar seekbackward/forward ya se hace; quizá requiere no definir seekto).
 - Pendiente P3: editar texto a mano, preferir álbum de estudio sobre compilaciones, AcoustID en Engine.
 - EQ DSP: NOT_DEMONSTRATED en iPhone (bloqueo, Bluetooth).
+
+## 2026-11-28 (3) — Recs guardadas visibles, relay en iPhone (commit 1d01d7a, Pages v6)
+- `renderDiscovery` usa `dsRecsHTML(live)`: las recomendaciones guardadas se ven aunque falte clave/consentimiento; "Más como esta" sin clave solo guarda feedback.
+- iPhone: la pestaña Discovery tardó en aparecer porque el SW sirvió la versión cacheada (no hay recarga en `controllerchange`). Pendiente: recargar al activarse un SW nuevo (`web/app.js`, registro en ~línea 951).
+- iPhone: "Load failed" = relay apagado. `tailscale serve` ya expone `/nim -> 127.0.0.1:8797`; relay relanzado a mano (`ALLOW_ORIGIN=https://dannybaanks.github.io node relay/relay.mjs`), preflight vía ts.net = 204 + ACAO. No es servicio persistente (systemd --user no autorizado): tras reiniciar hay que relanzarlo. El iPhone necesita Tailscale conectado.
+- NOT_DEMONSTRATED: una corrida Discovery completa desde el iPhone (Danny aún no había pegado la clave).
+- Siguiente: recarga por SW nuevo; caché de consultas MusicBrainz en IndexedDB; Media Session ±10 s; AcoustID (fase 2); edición manual de tags.
