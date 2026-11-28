@@ -1,0 +1,163 @@
+// Lector mínimo de metadatos: MP4/M4A (átomos iTunes) e ID3v2 (MP3).
+// Lee sólo los trozos necesarios del File (no carga el audio entero).
+
+const td = (enc) => new TextDecoder(enc);
+const latin1 = (u8) => td('latin1').decode(u8);
+
+async function slice(file, a, b) {
+  return new Uint8Array(await file.slice(a, b).arrayBuffer());
+}
+const u32 = (u8, o) => ((u8[o] << 24) | (u8[o + 1] << 16) | (u8[o + 2] << 8) | u8[o + 3]) >>> 0;
+
+// ---------- MP4 ----------
+async function findTopAtom(file, name) {
+  let off = 0;
+  while (off + 8 <= file.size) {
+    const h = await slice(file, off, off + 16);
+    let size = u32(h, 0);
+    const type = latin1(h.subarray(4, 8));
+    let hdr = 8;
+    if (size === 1) { size = u32(h, 8) * 2 ** 32 + u32(h, 12); hdr = 16; }
+    else if (size === 0) size = file.size - off;
+    if (size < 8) return null;
+    if (type === name) return { off, size, hdr };
+    off += size;
+  }
+  return null;
+}
+
+function* children(u8, start, end) {
+  let o = start;
+  while (o + 8 <= end) {
+    const size = u32(u8, o);
+    const type = latin1(u8.subarray(o + 4, o + 8));
+    if (size < 8 || o + size > end) return;
+    yield { type, start: o + 8, end: o + size };
+    o += size;
+  }
+}
+function child(u8, start, end, type) {
+  for (const c of children(u8, start, end)) if (c.type === type) return c;
+  return null;
+}
+
+async function readMP4(file) {
+  const moovH = await findTopAtom(file, 'moov');
+  if (!moovH) return null;
+  const u8 = await slice(file, moovH.off, moovH.off + moovH.size);
+  const out = {};
+  const s = moovH.hdr, e = u8.length;
+  const mvhd = child(u8, s, e, 'mvhd');
+  if (mvhd) {
+    const v = u8[mvhd.start];
+    if (v === 1) {
+      const ts = u32(u8, mvhd.start + 20);
+      const dur = u32(u8, mvhd.start + 24) * 2 ** 32 + u32(u8, mvhd.start + 28);
+      if (ts) out.duration = dur / ts;
+    } else {
+      const ts = u32(u8, mvhd.start + 12);
+      const dur = u32(u8, mvhd.start + 16);
+      if (ts) out.duration = dur / ts;
+    }
+  }
+  const udta = child(u8, s, e, 'udta');
+  const meta = udta && child(u8, udta.start, udta.end, 'meta');
+  const ilst = meta && child(u8, meta.start + 4, meta.end, 'ilst');
+  if (ilst) {
+    const keys = { '\xa9nam': 'title', '\xa9ART': 'artist', '\xa9alb': 'album', aART: 'albumArtist', '\xa9gen': 'genre', '\xa9day': 'year' };
+    for (const item of children(u8, ilst.start, ilst.end)) {
+      const data = child(u8, item.start, item.end, 'data');
+      if (!data) continue;
+      const kind = u32(u8, data.start) & 0xffffff;
+      const payload = u8.subarray(data.start + 8, data.end);
+      if (item.type === 'covr') {
+        out.cover = new Blob([payload.slice()], { type: kind === 14 ? 'image/png' : 'image/jpeg' });
+      } else if (keys[item.type]) {
+        out[keys[item.type]] = td('utf-8').decode(payload).trim();
+      }
+    }
+  }
+  return out;
+}
+
+// ---------- ID3v2 ----------
+const syncsafe = (u8, o) => (u8[o] << 21) | (u8[o + 1] << 14) | (u8[o + 2] << 7) | u8[o + 3];
+
+function decText(enc, u8) {
+  let s;
+  if (enc === 0) s = latin1(u8);
+  else if (enc === 1) s = td('utf-16').decode(u8);
+  else if (enc === 2) s = td('utf-16be').decode(u8);
+  else s = td('utf-8').decode(u8);
+  return s.replace(/\0+$/, '').split('\0')[0].trim();
+}
+
+async function readID3(file) {
+  const h = await slice(file, 0, 10);
+  if (latin1(h.subarray(0, 3)) !== 'ID3') return null;
+  const ver = h[3];
+  const size = syncsafe(h, 6);
+  const u8 = await slice(file, 10, 10 + size);
+  const out = {};
+  const map = { TIT2: 'title', TPE1: 'artist', TALB: 'album', TPE2: 'albumArtist', TCON: 'genre', TYER: 'year', TDRC: 'year' };
+  let o = 0;
+  while (o + 10 <= u8.length) {
+    const id = latin1(u8.subarray(o, o + 4));
+    if (!/^[A-Z0-9]{4}$/.test(id)) break;
+    const fs = ver === 4 ? syncsafe(u8, o + 4) : u32(u8, o + 4);
+    const body = u8.subarray(o + 10, o + 10 + fs);
+    if (map[id]) out[map[id]] = decText(body[0], body.subarray(1));
+    else if (id === 'APIC' && !out.cover) {
+      const enc = body[0];
+      let p = 1; while (p < body.length && body[p] !== 0) p++;
+      const mime = latin1(body.subarray(1, p)) || 'image/jpeg';
+      p += 2; // \0 + picture type
+      if (enc === 1 || enc === 2) { while (p + 1 < body.length && !(body[p] === 0 && body[p + 1] === 0)) p += 2; p += 2; }
+      else { while (p < body.length && body[p] !== 0) p++; p++; }
+      out.cover = new Blob([body.slice(p)], { type: mime.includes('/') ? mime : 'image/' + mime.toLowerCase() });
+    }
+    o += 10 + fs;
+  }
+  if (out.genre) out.genre = out.genre.replace(/^\((\d+)\)$/, '').trim() || undefined;
+  return out;
+}
+
+// ---------- Nombre físico -> presentación ----------
+// "Kensuke Ushio - HIS Heart [dQw4w9WgXcQ] (1).m4a" -> {artist, title}
+export function parseFileName(name) {
+  let base = name.replace(/\.[a-z0-9]{2,4}$/i, '');
+  base = base
+    .replace(/\s*\[[A-Za-z0-9_-]{6,}\]/g, '')       // [id youtube / fingerprint]
+    .replace(/\s*\{[0-9a-f]{6,}\}/gi, '')
+    .replace(/\s*[_-]?[0-9a-f]{12,}$/i, '')          // sufijo hash
+    .replace(/\s*\((\d{1,2})\)$/, '')                // sufijo colisión (1)
+    .replace(/\s*~\d{1,2}$/, '')
+    .replace(/_/g, ' ')
+    .trim();
+  const m = base.match(/^(.+?)\s+[-–—]\s+(.+)$/);
+  return m ? { artist: m[1].trim(), title: m[2].trim() } : { title: base };
+}
+
+export function cleanTitle(s) {
+  return s ? s.replace(/\s*\[[A-Za-z0-9_-]{8,}\]/g, '').trim() : s;
+}
+
+export async function readMeta(file) {
+  let tags = null;
+  try {
+    tags = (await readID3(file)) || (/\.(m4a|mp4|m4b|aac|alac|mov)$/i.test(file.name) || /mp4|m4a/.test(file.type) ? await readMP4(file) : null);
+  } catch (e) { tags = null; }
+  tags = tags || {};
+  const fromName = parseFileName(file.name);
+  return {
+    title: cleanTitle(tags.title) || fromName.title || file.name,
+    artist: tags.artist || fromName.artist || '',
+    album: tags.album || '',
+    albumArtist: tags.albumArtist || '',
+    genre: tags.genre || '',
+    year: tags.year || '',
+    duration: tags.duration || 0,
+    cover: tags.cover && tags.cover.size > 100 ? tags.cover : null,
+    tagged: !!(tags.title || tags.artist),
+  };
+}
