@@ -1,0 +1,70 @@
+{
+  "schema": "ip2pwa.agent-manifest.v0",
+  "producer": "ip2pwa",
+  "artifact": {
+    "name": "ISyWebKit",
+    "version": "0.1.0",
+    "kind": "ipa (unsigned, our own build)",
+    "arch": "arm64",
+    "platform": "IOS",
+    "ipa_sha256": "2c2cba2460c1ba84f40130721324c123f94ff29d19d504662d5eb6e91c0619b8",
+    "symbol": "ip2pwa_probe",
+    "vaddr": "100037714",
+    "section": "__TEXT.__text"
+  },
+  "runtime": {
+    "engine": "wasm32 (WebAssembly MVP)",
+    "entry": "run(a:i64,b:i64,c:i64)->i64",
+    "translation": "aot-arm64-to-wasm-block-dispatch",
+    "abi": "C (@_cdecl in the app source)"
+  },
+  "translated": {
+    "instructions": 40,
+    "blocks": 1,
+    "op_histogram": {
+      "movk": 7,
+      "ret": 1,
+      "lsr_imm": 1,
+      "csel": 1,
+      "eor_reg": 5,
+      "sub_reg": 1,
+      "lsl_imm": 5,
+      "movz": 4,
+      "ror_imm": 1,
+      "subs_imm": 1,
+      "add_reg": 8,
+      "add_imm": 1,
+      "umulh": 1,
+      "msub": 1,
+      "subs_reg": 1,
+      "csneg": 1
+    },
+    "image_orig_base": 4294967296,
+    "image_new_base": 4096,
+    "chained_fixups": 1383,
+    "bounds_zeroed": 933,
+    "memory_pages": 16
+  },
+  "modules": [
+    {
+      "file": "program.wasm",
+      "sha256": "338a0bb80c10aaa22d9be1c06e9d480e1b5a16ccd93f2efc4821a9390b1c1a05",
+      "bytes": 936082
+    }
+  ],
+  "limitations": {
+    "bounds_zeroed": 933,
+    "notes": [
+      "no Objective-C dispatch",
+      "no Foundation / UIKit",
+      "no Metal",
+      "one function per module",
+      "imported symbols (bind fixups) are zeroed, not resolved"
+    ]
+  },
+  "evidence": {
+    "native_reference": "swiftc -O ISyWebKit/Core/ip2pwa_probe.swift (same source, Linux)",
+    "classification": "DEMONSTRATED for this function; NOT_DEMONSTRATED for the rest of the app"
+  },
+  "authority": "none: this manifest describes a build, it grants nothing"
+}

@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ISyMusic · runtime de artefactos</title>
+<meta name="theme-color" content="#0b0e14">
+<style>
+  :root { color-scheme: dark; --bg:#0b0e14; --card:#10151d; --line:#232a36;
+          --fg:#d7dde8; --dim:#7d8798; --ok:#3fb950; --bad:#f85149; --warn:#e3b341; --acc:#79c0ff; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg);
+         font:16px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace;
+         padding: max(1rem, env(safe-area-inset-top)) 1rem calc(2rem + env(safe-area-inset-bottom)); }
+  main { max-width: 46rem; margin: 0 auto; }
+  h1 { font-size:.95rem; letter-spacing:.12em; text-transform:uppercase; color:var(--dim); font-weight:600; margin:0 0 .25rem; }
+  .sub { color:var(--dim); font-size:.85rem; margin:0 0 1.25rem; }
+  .card { border:1px solid var(--line); border-radius:12px; padding:1rem 1.1rem; margin:0 0 1rem; background:var(--card); }
+  .row { display:flex; justify-content:space-between; gap:.75rem; padding:.22rem 0; align-items:baseline; }
+  .k { color:var(--dim); flex:0 0 auto; }
+  .v { text-align:right; overflow-wrap:anywhere; }
+  .big { font-size:2.1rem; color:var(--ok); }
+  .ok { color:var(--ok); } .bad { color:var(--bad); } .warn { color:var(--warn); }
+  code { color:var(--acc); }
+  input { font:inherit; width:5.2rem; background:var(--bg); color:var(--fg);
+          border:1px solid var(--line); border-radius:8px; padding:.3rem .45rem; }
+  button { font:inherit; background:#1f6feb; color:#fff; border:0; border-radius:8px;
+           padding:.4rem .85rem; cursor:pointer; }
+  button:disabled { background:#30363d; color:#8b949e; cursor:default; }
+  h2 { font-size:.8rem; letter-spacing:.1em; text-transform:uppercase; color:var(--dim);
+       margin:0 0 .6rem; font-weight:600; }
+  ul { margin:.2rem 0 0; padding-left:1.1rem; color:var(--dim); font-size:.88rem; }
+  a { color:var(--acc); }
+</style>
+</head>
+<body>
+<main>
+  <h1>ISyMusic · runtime de artefactos</h1>
+  <p class="sub">Código compilado de una app iOS, ejecutado como WebAssembly dentro de esta PWA.</p>
+
+  <div class="card">
+    <div class="row"><span class="k">artefacto</span><span class="v" id="art">…</span></div>
+    <div class="row"><span class="k">función</span><span class="v"><code id="sym">…</code></span></div>
+    <div class="row"><span class="k">wasm</span><span class="v" id="sha">…</span></div>
+    <div class="row"><span class="k">estado</span><span class="v" id="status">cargando…</span></div>
+  </div>
+
+  <div class="card">
+    <h2>Ejecutar</h2>
+    <div class="row">
+      <span class="k">run(a,b,c)</span>
+      <span class="v">
+        <input id="a" value="7" inputmode="numeric"> <input id="b" value="11" inputmode="numeric">
+        <input id="c" value="13" inputmode="numeric"> <button id="go" disabled>ejecutar</button>
+      </span>
+    </div>
+    <div class="row"><span class="k">resultado</span><span class="v big" id="out">—</span></div>
+    <div class="row"><span class="k">vía</span><span class="v" id="prov">—</span></div>
+  </div>
+
+  <div class="card">
+    <h2>Qué es esto</h2>
+    <p style="margin:.2rem 0 .5rem">El número de arriba lo calcula WebAssembly generado a partir de
+    instrucciones ARM64 del binario de <strong>ISyWebKit</strong>. Ningún JavaScript reimplementa el algoritmo.</p>
+    <p class="warn" style="margin:.5rem 0">Lo que <em>no</em> está demostrado: UIKit, Objective-C, Foundation,
+    Metal, más de una función, heap. Los símbolos importados por la app
+    (<span id="bounds">—</span>) se anulan a cero a propósito: si el código los toca, falla en vez de mentir.</p>
+    <p style="margin:.5rem 0 0"><a href="../">← volver a ISyMusic</a></p>
+  </div>
+</main>
+<script src="./runtime.js"></script>
+</body>
+</html>
