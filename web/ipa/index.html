@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>ISyMusic · runtime de artefactos</title>
+<title>ISyMusic · navegador de artefactos</title>
 <meta name="theme-color" content="#0b0e14">
 <style>
   :root { color-scheme: dark; --bg:#0b0e14; --card:#10151d; --line:#232a36;
@@ -22,7 +22,7 @@
   .big { font-size:2.1rem; color:var(--ok); }
   .ok { color:var(--ok); } .bad { color:var(--bad); } .warn { color:var(--warn); }
   code { color:var(--acc); }
-  input { font:inherit; width:5.2rem; background:var(--bg); color:var(--fg);
+  input[type=number], input[type=text] { font:inherit; width:5.2rem; background:var(--bg); color:var(--fg);
           border:1px solid var(--line); border-radius:8px; padding:.3rem .45rem; }
   button { font:inherit; background:#1f6feb; color:#fff; border:0; border-radius:8px;
            padding:.4rem .85rem; cursor:pointer; }
@@ -31,18 +31,39 @@
        margin:0 0 .6rem; font-weight:600; }
   ul { margin:.2rem 0 0; padding-left:1.1rem; color:var(--dim); font-size:.88rem; }
   a { color:var(--acc); }
+  .verdict { font-size:1.05rem; letter-spacing:.04em; }
+  .note { color:var(--dim); font-size:.85rem; margin:.5rem 0 0; }
 </style>
 </head>
 <body>
 <main>
-  <h1>ISyMusic · runtime de artefactos</h1>
-  <p class="sub">Código compilado de una app iOS, ejecutado como WebAssembly dentro de esta PWA.</p>
+  <h1>ISyMusic · navegador de artefactos</h1>
+  <p class="sub">Abre un <code>.ipa</code> y ejecuta código compilado de una app iOS como WebAssembly.</p>
 
   <div class="card">
-    <div class="row"><span class="k">artefacto</span><span class="v" id="art">…</span></div>
-    <div class="row"><span class="k">función</span><span class="v"><code id="sym">…</code></span></div>
-    <div class="row"><span class="k">wasm</span><span class="v" id="sha">…</span></div>
-    <div class="row"><span class="k">estado</span><span class="v" id="status">cargando…</span></div>
+    <h2>Abrir un artefacto</h2>
+    <div class="row">
+      <span class="k">archivo</span>
+      <span class="v">
+        <input type="file" id="file" accept=".ipa,application/zip,application/octet-stream" hidden>
+        <button id="pick">elegir .ipa</button>
+        <span class="k" id="fname"></span>
+      </span>
+    </div>
+    <div class="row"><span class="k">estado</span><span class="v" id="istatus">sin artefacto</span></div>
+    <div id="report" hidden>
+      <div class="row"><span class="k">veredicto</span><span class="v verdict" id="verdict">—</span></div>
+      <div class="row"><span class="k">motivo</span><span class="v" id="why">—</span></div>
+      <div class="row"><span class="k">app</span><span class="v" id="app">—</span></div>
+      <div class="row"><span class="k">plataforma</span><span class="v" id="plat">—</span></div>
+      <div class="row"><span class="k">cifrado</span><span class="v" id="enc">—</span></div>
+      <div class="row"><span class="k">importaciones</span><span class="v" id="imp">—</span></div>
+      <div class="row"><span class="k">clases ObjC · Swift</span><span class="v" id="sym">—</span></div>
+      <div class="row"><span class="k">sha256</span><span class="v" id="hsh">—</span></div>
+      <div class="row"><span class="k">dependencias</span><span class="v" id="deps">—</span></div>
+    </div>
+    <p class="note">El análisis lo hace el mismo código Zig que el CLI, compilado a WebAssembly.
+    Nada se reimplementa en JavaScript.</p>
   </div>
 
   <div class="card">
@@ -56,15 +77,16 @@
     </div>
     <div class="row"><span class="k">resultado</span><span class="v big" id="out">—</span></div>
     <div class="row"><span class="k">vía</span><span class="v" id="prov">—</span></div>
+    <div class="row"><span class="k">módulo</span><span class="v" id="meta">cargando…</span></div>
   </div>
 
   <div class="card">
     <h2>Qué es esto</h2>
-    <p style="margin:.2rem 0 .5rem">El número de arriba lo calcula WebAssembly generado a partir de
-    instrucciones ARM64 del binario de <strong>ISyWebKit</strong>. Ningún JavaScript reimplementa el algoritmo.</p>
-    <p class="warn" style="margin:.5rem 0">Lo que <em>no</em> está demostrado: UIKit, Objective-C, Foundation,
-    Metal, más de una función, heap. Los símbolos importados por la app
-    (<span id="bounds">—</span>) se anulan a cero a propósito: si el código los toca, falla en vez de mentir.</p>
+    <p style="margin:.2rem 0 .5rem">El número de arriba lo calcula WebAssembly generado de instrucciones
+    ARM64 de <strong>ISyWebKit</strong>. Ningún JavaScript reimplementa el algoritmo.</p>
+    <p class="warn" style="margin:.5rem 0">No demostrado: UIKit, Objective-C, Foundation, Metal,
+    más de una función, heap. Los símbolos importados de la app
+    (<span id="bounds">—</span>) se anulan a cero: si el código los toca, falla en vez de mentir.</p>
     <p style="margin:.5rem 0 0"><a href="../">← volver a ISyMusic</a></p>
   </div>
 </main>
