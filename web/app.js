@@ -2,6 +2,7 @@ import { db, saveAudio, loadAudio, deleteAudio, audioBackend } from './db.js';
 import { readMeta } from './meta.js';
 import { identify, fetchCover } from './enrich.js';
 import { runDiscovery, testConnection, POLICY } from './discovery.js';
+import { createOrbVisualizer } from './orb.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -423,6 +424,7 @@ function positionState() {
 
 // ---------------- UI del reproductor ----------------
 const mini = $('#mini'), player = $('#player');
+const orb = createOrbVisualizer({ player, audio });
 async function paintCover(el, t) {
   el.className = el.className.replace(/\bgen\b/g, '').trim();
   if (t.hasCover) {
@@ -472,8 +474,8 @@ const seekEl = $('.seek input');
 seekEl.addEventListener('input', () => { seeking = true; const d = audio.duration || 0; seekEl.style.setProperty('--p', seekEl.value / 10 + '%'); $('.cur').textContent = fmt((seekEl.value / 1000) * d); $('.rem').textContent = '-' + fmt(d - (seekEl.value / 1000) * d); });
 seekEl.addEventListener('change', () => { const d = audio.duration || 0; if (d) audio.currentTime = (seekEl.value / 1000) * d; seeking = false; positionState(); });
 
-function openPlayer() { if (!cur()) return; player.classList.add('open'); player.setAttribute('aria-hidden', 'false'); tick(); }
-function closePlayer() { player.classList.remove('open'); player.setAttribute('aria-hidden', 'true'); $('.p-sheet').hidden = true; }
+function openPlayer() { if (!cur()) return; player.classList.add('open'); player.setAttribute('aria-hidden', 'false'); tick(); orb.sync(); }
+function closePlayer() { player.classList.remove('open'); player.setAttribute('aria-hidden', 'true'); $('.p-sheet').hidden = true; orb.sync(); }
 
 function showQueue() {
   const sheet = $('.p-sheet'); sheet.hidden = false; sheet.dataset.kind = 'queue';
@@ -703,7 +705,15 @@ function buildDSP() {
   const src = actx.createMediaElementSource(audio);
   pre = actx.createGain();
   filters = BANDS.map((f, i) => { const b = actx.createBiquadFilter(); b.type = i === 0 ? 'lowshelf' : i === BANDS.length - 1 ? 'highshelf' : 'peaking'; b.frequency.value = f; b.Q.value = 1.1; return b; });
-  [src, pre, ...filters].reduce((a, b) => (a.connect(b), b)).connect(actx.destination);
+  const tail = [src, pre, ...filters].reduce((a, b) => (a.connect(b), b));
+  tail.connect(actx.destination);
+  try {
+    const analyser = actx.createAnalyser();
+    analyser.fftSize = 2048;
+    analyser.smoothingTimeConstant = .65;
+    tail.connect(analyser);
+    orb.attach(analyser, actx);
+  } catch (error) { console.warn('Visualizer unavailable', error); }
   audio.addEventListener('play', () => actx.state !== 'running' && actx.resume());
   document.addEventListener('visibilitychange', () => { if (!document.hidden && actx.state !== 'running') actx.resume(); });
   applyEQ();
@@ -948,5 +958,21 @@ Object.assign(ACTIONS_EXTRA, {
   render();
   if (E.queue.length && !E.paused) runEnrich(); updateUI();
   setTimeout(() => $('#splash').classList.add('out'), 250);
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  if ('serviceWorker' in navigator) {
+    let updateReloadPending = false, updateReloading = false;
+    const reloadWhenPaused = async () => {
+      if (!updateReloadPending || !audio.paused || updateReloading) return;
+      updateReloading = true;
+      updateReloadPending = false;
+      try { await persistState(); } catch {}
+      location.reload();
+    };
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (updateReloadPending || updateReloading) return;
+      updateReloadPending = true;
+      if (audio.paused) reloadWhenPaused();
+      else audio.addEventListener('pause', reloadWhenPaused, { once: true });
+    });
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  }
 })();
