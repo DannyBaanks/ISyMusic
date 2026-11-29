@@ -4,9 +4,10 @@
 "section": "__TEXT.__text",
 "vaddr": "100037714",
 "instructions": 40,
+"functions": 1,
 "blocks": 1,
-"wasm_bytes": 936082,
-"wasm_sha256": "338a0bb80c10aaa22d9be1c06e9d480e1b5a16ccd93f2efc4821a9390b1c1a05",
+"wasm_bytes": 936728,
+"wasm_sha256": "3dcd0f0ed981c24dc0f3c5d1dd890aaef511bfaf147738fffd45b9163cce92c6",
 "image_orig_base": 4294967296,
 "image_new_base": 4096,
 "fixups_applied": 1383,
@@ -14,6 +15,6 @@
 "classic_rebases": 0,
 "bounds_zeroed": 933,
 "memory_pages": 16,
-"stack_top": 1037568,
+"stack_top": 1037824,
 "op_histogram": {"movk": 7, "ret": 1, "lsr_imm": 1, "csel": 1, "eor_reg": 5, "sub_reg": 1, "lsl_imm": 5, "movz": 4, "ror_imm": 1, "subs_imm": 1, "add_reg": 8, "add_imm": 1, "umulh": 1, "msub": 1, "subs_reg": 1, "csneg": 1}
 }

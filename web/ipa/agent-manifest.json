@@ -48,8 +48,8 @@
   "modules": [
     {
       "file": "program.wasm",
-      "sha256": "338a0bb80c10aaa22d9be1c06e9d480e1b5a16ccd93f2efc4821a9390b1c1a05",
-      "bytes": 936082
+      "sha256": "3dcd0f0ed981c24dc0f3c5d1dd890aaef511bfaf147738fffd45b9163cce92c6",
+      "bytes": 936728
     }
   ],
   "limitations": {
