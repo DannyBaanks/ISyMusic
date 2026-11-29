@@ -350,23 +350,27 @@ function findDupes() {
 }
 
 // ---------------- reproductor ----------------
-let loadedId = null, objURL = null;
+let loadedId = null, objURL = null, loadEpoch = 0;
 async function loadTrack(t, autoplay = true, at = 0) {
   if (!t) return;
+  const epoch = ++loadEpoch;
   try {
     if (loadedId !== t.id) {
       const f = await loadAudio(t);
+      if (epoch !== loadEpoch || cur()?.id !== t.id) return;
       if (!f) throw new Error('El archivo ya no está en el almacenamiento de la app');
       if (objURL) URL.revokeObjectURL(objURL);
       objURL = URL.createObjectURL(f.type ? f : new Blob([f], { type: t.mime || 'audio/mp4' }));
       audio.src = objURL; loadedId = t.id;
-      if (at) audio.addEventListener('loadedmetadata', () => { audio.currentTime = at; }, { once: true });
+      if (at) audio.addEventListener('loadedmetadata', () => { if (epoch === loadEpoch && loadedId === t.id) audio.currentTime = at; }, { once: true });
     }
     if (autoplay) await audio.play();
   } catch (e) {
+    if (epoch !== loadEpoch || cur()?.id !== t.id) return;
     if (e.name === 'NotAllowedError') return; // iOS: necesita gesto; se queda listo
     toast('No se pudo reproducir «' + t.title + '»'); console.error(e);
   }
+  if (epoch !== loadEpoch || cur()?.id !== t.id) return;
   updateUI(); setMediaSession(t);
 }
 function playList(ids, start = 0, shuffle = false) {
@@ -400,13 +404,13 @@ function cycleRepeat() { S.repeat = { off: 'all', all: 'one', one: 'off' }[S.rep
 async function toggleFav(id) { const t = S.tracks.get(id); if (!t) return; t.fav = !t.fav; await db.put('tracks', strip(t)); updateUI(); if (S.tab !== 'search') render(true); else refreshRows(); }
 
 function setMediaSession(t) {
-  if (!('mediaSession' in navigator) || !t) return;
+  if (!('mediaSession' in navigator) || !t || cur()?.id !== t.id) return;
   const art = coverURL.get(t.id);
   navigator.mediaSession.metadata = new MediaMetadata({
     title: t.title, artist: t.artist || '', album: t.album || '',
     artwork: art ? [{ src: art, sizes: '512x512', type: 'image/jpeg' }] : [{ src: 'icons/icon-512.png', sizes: '512x512', type: 'image/png' }],
   });
-  if (t.hasCover && !art) getCoverURL(t.id).then(() => setMediaSession(t));
+  if (t.hasCover && !coverURL.has(t.id)) getCoverURL(t.id).then((u) => { if (u && cur()?.id === t.id) setMediaSession(t); }).catch(console.warn);
 }
 function setupMediaSession() {
   if (!('mediaSession' in navigator)) return;
@@ -425,10 +429,14 @@ function positionState() {
 // ---------------- UI del reproductor ----------------
 const mini = $('#mini'), player = $('#player');
 const orb = createOrbVisualizer({ player, audio });
+const coverPaintEpoch = new WeakMap();
 async function paintCover(el, t) {
+  const epoch = (coverPaintEpoch.get(el) || 0) + 1;
+  coverPaintEpoch.set(el, epoch);
   el.className = el.className.replace(/\bgen\b/g, '').trim();
   if (t.hasCover) {
     const u = await getCoverURL(t.id);
+    if (coverPaintEpoch.get(el) !== epoch || cur()?.id !== t.id) return null;
     el.innerHTML = `<img alt="" src="${u}">`; el.style.removeProperty('--h');
     return u;
   }
@@ -455,6 +463,7 @@ async function updateUI() {
     mini.dataset.id = t.id;
     paintCover($('.mini-cover', mini), t);
     const u = await paintCover($('.p-cover', player), t);
+    if (u === null || cur()?.id !== t.id) return;
     $('.p-bg', player).style.backgroundImage = u ? `url("${u}")` : `linear-gradient(hsl(${hue(t.album || t.artist || t.title)} 40% 30%),transparent)`;
   }
   const sheet = $('.p-sheet'); if (!sheet.hidden && sheet.dataset.kind === 'queue') showQueue();
