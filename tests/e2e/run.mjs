@@ -175,11 +175,11 @@ try {
     const center = async (sel) => { const b = await page.locator(sel).first().boundingBox(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
     const touch = (type, p) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: p.x, y: p.y }] });
     const hold = async (sel, ms = 700, dy = 0) => { const p = await center(sel); await touch('touchStart', p); for (let i = 1; dy && i <= 4; i++) { await settle(30); await touch('touchMove', { x: p.x, y: p.y + (dy * i) / 4 }); } await settle(ms); await touch('touchEnd', { x: p.x, y: p.y + dy }); await settle(350); };
-    const idOf = (title) => page.evaluate((t) => [...document.querySelectorAll('.row[data-play]')].find((r) => r.textContent.includes(t))?.dataset.play, title);
     await tab('library'); await page.evaluate(() => document.querySelector('#view').scrollTo(0, 0));
     const before = await dbg(() => ISyMusicDebug.loaded().id);
-    const agudo = await idOf('Tono Agudo');
-    await hold('.row[data-play]:has-text("Tono Agudo")');
+    // «Tono Agudo» se renombró en la sección de edición: se localiza por su id (SHA nuevo).
+    const agudo = E5.id;
+    await hold(`.row[data-play="${agudo}"]`);
     const m1 = await page.evaluate(() => ({ open: !!document.querySelector('.menu'), text: document.querySelector('.menu')?.textContent || '', sel: String(getSelection()) }));
     await shot(page, '08-menu-cancion-toque-largo');
     check('toque largo en una canción abre su menú (sin selección de texto)', m1.open && m1.text.includes('Reproducir ahora') && m1.text.includes('Reproducir a continuación') && m1.sel === '', JSON.stringify({ ...m1, text: m1.text.slice(0, 120) }));
