@@ -244,3 +244,25 @@ details pre{white-space:pre-wrap;font-family:var(--mono)}
 #player.has-err .p-art .p-cover{max-height:30vh}
 .p-err details pre{max-height:22vh}
 #toast{border-radius:14px;text-align:center}
+
+/* ---------- V3: reproductor a pantalla completa ---------- */
+/* --app-h lo fija viewport.js (corrige el alto corto de la PWA en iOS). El reproductor ocupa la
+   pantalla entera; el contenido respeta safe areas y la portada se encoge para que todo quepa
+   sin desplazar: los controles y la cola quedan siempre visibles. */
+#player{top:0;bottom:auto;height:100vh;height:var(--app-h,100lvh);padding-left:max(22px,env(safe-area-inset-left));padding-right:max(22px,env(safe-area-inset-right));padding-bottom:calc(var(--sb) + 10px)}
+#player::after{background:linear-gradient(transparent 0,var(--bg) 92%)}
+.p-main{justify-content:flex-start}
+.p-art,#player .p-cover{max-width:min(100%,52vh,calc(var(--app-h,100vh) - var(--st) - var(--sb) - 410px));max-height:none}
+.p-art{width:100%;margin:clamp(6px,2vh,18px) auto clamp(10px,2.6vh,22px)}
+.p-foot{margin-top:auto;padding-top:12px}
+.p-main>.p-foot{flex-shrink:0}
+#player.has-err .p-art,#player.has-err .p-art .p-cover{max-width:min(30vh,60%)}
+
+/* ---------- V3: bola con bruma ---------- */
+/* La esfera es fija; dentro se mueve la bruma (orb-mist.js) con los colores de la portada. */
+.p-orb{--orb-c0:rgb(156,105,250);--orb-c2:rgb(74,37,151);background:radial-gradient(ellipse at 50% 52%,color-mix(in srgb,var(--orb-c2) 38%,#0b0a10) 0,#0d0c12 66%,#09080c 100%);transition:background .8s}
+.orb-halo{width:80%;background:radial-gradient(circle,color-mix(in srgb,var(--orb-c0) 34%,transparent) 0,transparent 66%);transform:none;opacity:calc(.5 + .4 * var(--orb-high));transition:background .8s}
+.orb-ball,.p-orb.live .orb-ball,.p-orb:not(.live) .orb-ball{width:64%;transform:none;background:radial-gradient(circle at 35% 30%,var(--orb-c0),var(--orb-c2) 75%);box-shadow:0 0 calc(24px + 26px * var(--orb-high)) color-mix(in srgb,var(--orb-c0) 45%,transparent);overflow:hidden;isolation:isolate}
+.orb-mist{position:absolute;inset:0;width:100%;height:100%;border-radius:50%;display:block}
+@media(prefers-reduced-motion:reduce){.orb-ball{box-shadow:0 0 24px color-mix(in srgb,var(--orb-c0) 40%,transparent)}}
+.p-main>.p-art{margin-top:auto}

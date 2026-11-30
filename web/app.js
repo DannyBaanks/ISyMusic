@@ -3,6 +3,8 @@ import { readMeta } from './meta.js';
 import { identify, fetchCover, mergeMatch } from './enrich.js';
 import { runDiscovery, testConnection, POLICY } from './discovery.js';
 import { createOrbVisualizer } from './orb.js';
+import { paletteFromURL, paletteFromHue } from './palette.js';
+import { installViewportFix } from './viewport.js';
 import { BUILD } from './build-info.js';
 import { createLoader, sniffContainer, classify, explain, buildDiagnostic, formatDiagnostic, pushBounded } from './playback.js';
 import { createUpdater, describeUpdate, busyReason, BUSY_TEXT } from './update.js';
@@ -513,6 +515,7 @@ function positionState() {
 
 // ---------------- UI del reproductor ----------------
 const mini = $('#mini'), player = $('#player');
+installViewportFix();
 const orb = createOrbVisualizer({ player, audio, onNeedDSP: () => showDSPHelp() });
 function showDSPHelp() {
   const m = document.createElement('div'); m.className = 'menu';
@@ -566,6 +569,9 @@ async function updateUI() {
     const u = await paintCover($('.p-cover', player), t);
     if (u === null || cur()?.id !== t.id) return;
     $('.p-bg', player).style.backgroundImage = u ? `url("${u}")` : `linear-gradient(hsl(${hue(t.album || t.artist || t.title)} 40% 30%),transparent)`;
+    // La bruma de la bola toma los colores de la misma portada que tiñe el fondo.
+    const pal = u ? await paletteFromURL(u) : paletteFromHue(hue(t.album || t.artist || t.title));
+    if (cur()?.id === t.id) orb.setPalette(pal);
   }
   const sheet = $('.p-sheet'); if (!sheet.hidden && sheet.dataset.kind === 'queue') showQueue();
   refreshRows();
@@ -1177,7 +1183,7 @@ Object.assign(ACTIONS_EXTRA, {
 
 // Superficie de QA de solo lectura (sin red, sin escritura): la usan las pruebas E2E y el diagnóstico.
 Object.defineProperty(window, 'ISyMusicDebug', { value: Object.freeze({
-  build: BUILD, orbStats: () => orb.stats(), orbReset: () => orb.resetStats(), orbRunning: () => orb.running,
+  build: BUILD, orbStats: () => orb.stats(), orbReset: () => orb.resetStats(), orbRunning: () => orb.running, orbRenderer: () => orb.renderer, orbPalette: () => orb.palette,
   loaded: () => ({ id: loader.loadedId, gen: loader.gen, cur: cur()?.id || null, title: cur()?.title || null }),
   update: () => ({ ...updater.st }), errors: () => ERRLOG.slice(), tracks: () => S.tracks.size, engine: () => engineText(),
 }) });

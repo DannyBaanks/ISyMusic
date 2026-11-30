@@ -3,6 +3,9 @@
 // Presupuesto: muestreo FFT y pintura limitados a MAX_HZ, cero asignaciones por frame,
 // parada total cuando el reproductor está cerrado, en pausa, oculto o con movimiento reducido.
 
+import { createMist } from './orb-mist.js';
+import { FALLBACK_PALETTE, toCss } from './palette.js';
+
 export const MAX_HZ = 30;
 const BANDS = { bass: [30, 160], mid: [160, 2000], high: [2000, 8000] };
 
@@ -53,12 +56,20 @@ export function createOrbVisualizer({ player, audio, onNeedDSP = () => {}, clock
   let analyser = null, context = null, bins = null, reader = null, frame = null, enabled = readPref(), last = 0;
   const raw = { bass: 0, mid: 0, high: 0 }, energy = { bass: 0, mid: 0, high: 0 };
   const stats = { samples: 0, workMs: 0, maxWorkMs: 0, since: 0 };
+  // Bruma (WebGL/2D) dentro de la bola: se crea al mostrarse por primera vez; sin DOM real (tests) no existe.
+  let mist = null, palette = FALLBACK_PALETTE;
+  const canMount = () => typeof document.createElement === 'function';
+  function tint() {
+    panel.style.setProperty('--orb-c0', toCss(palette[0]));
+    panel.style.setProperty('--orb-c2', toCss(palette[2]));
+  }
 
-  function paint() {
+  function paint(live = false) {
     ball.style.setProperty('--orb-bass', energy.bass.toFixed(3));
     ball.style.setProperty('--orb-mid', energy.mid.toFixed(3));
     ball.style.setProperty('--orb-high', energy.high.toFixed(3));
     if (halo) halo.style.setProperty('--orb-high', energy.high.toFixed(3));
+    if (live && mist) mist.frame(energy, clock());
   }
   function allowed() {
     return orbCanAnimate({ enabled: enabled && !!analyser, visible: !document.hidden,
@@ -71,6 +82,7 @@ export function createOrbVisualizer({ player, audio, onNeedDSP = () => {}, clock
     frame = null;
     energy.bass = energy.mid = energy.high = 0;
     paint();
+    mist?.still();
     panel.classList.remove('live');
   }
   function draw(ts) {
@@ -83,7 +95,7 @@ export function createOrbVisualizer({ player, audio, onNeedDSP = () => {}, clock
       analyser.getByteFrequencyData(bins);
       reader.read(bins, raw);
       energy.bass = smooth(energy.bass, raw.bass); energy.mid = smooth(energy.mid, raw.mid); energy.high = smooth(energy.high, raw.high);
-      paint();
+      paint(true);
       const w = clock() - t0; stats.samples++; stats.workMs += w; if (w > stats.maxWorkMs) stats.maxWorkMs = w;
     }
     frame = requestAnimationFrame(draw);
@@ -97,6 +109,7 @@ export function createOrbVisualizer({ player, audio, onNeedDSP = () => {}, clock
     button.setAttribute('aria-label', showing ? 'Mostrar portada' : (dsp ? 'Mostrar visualizador' : 'Visualizador: requiere Modo DSP'));
     button.classList.toggle('needs-dsp', !dsp);
     panel.hidden = !showing;
+    if (showing && !mist && canMount()) { mist = createMist(ball); mist.setPalette(palette); tint(); }
     player.classList.toggle('orb-on', showing);
     if (allowed()) { if (frame === null) { panel.classList.add('live'); frame = requestAnimationFrame(draw); } }
     else stop();
@@ -112,6 +125,10 @@ export function createOrbVisualizer({ player, audio, onNeedDSP = () => {}, clock
   sync();
   return {
     sync,
+    /** Colores de la portada actual ([r,g,b] ×4). La transición es gradual mientras suena. */
+    setPalette(p) { if (!Array.isArray(p) || p.length < 4) return; palette = p; tint(); if (mist) { mist.setPalette(p); if (frame === null) mist.still(); } },
+    get palette() { return palette; },
+    get renderer() { return mist ? mist.kind : 'none'; },
     get attached() { return !!analyser; },
     get enabled() { return enabled; },
     setEnabled(v) { enabled = !!v; writePref(enabled); sync(); },
