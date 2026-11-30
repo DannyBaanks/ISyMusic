@@ -4,6 +4,7 @@ import { identify, fetchCover, mergeMatch } from './enrich.js';
 import { runDiscovery, testConnection, POLICY } from './discovery.js';
 import { createOrbVisualizer } from './orb.js';
 import { createDspRoute } from './dsp-route.js';
+import { FEATURES } from './features.js';
 import { BUILD } from './build-info.js';
 import { createLoader, sniffContainer, classify, explain, buildDiagnostic, formatDiagnostic, pushBounded } from './playback.js';
 import { createUpdater, describeUpdate, busyReason, BUSY_TEXT } from './update.js';
@@ -285,7 +286,7 @@ async function renderSettings() {
     ${persisted ? '' : `<button class="it" data-act="persist"><b>Solicitar persistencia</b><span>Pedir a Safari</span></button>`}
     <div class="it"><b>Almacenamiento de audio</b><span>${backend === 'opfs' ? 'Archivos privados (OPFS)' : 'IndexedDB'}</span></div>
   </div>
-  ${eqHTML()}
+  ${FEATURES.dsp ? eqHTML() : ''}
   <div class="gtitle">Metadatos y portadas</div>
   <div class="group">
     ${enrichStatus()}
@@ -517,6 +518,8 @@ function positionState() {
 // ---------------- UI del reproductor ----------------
 const mini = $('#mini'), player = $('#player');
 const orb = createOrbVisualizer({ player, audio, onNeedDSP: () => showDSPHelp(), live: () => dsp.route === 'dsp' });
+// Sin DSP en la PWA no hay visualizador: el botón desaparece (el panel ya queda oculto sin analizador).
+if (!FEATURES.dsp) player.querySelector('.orb-toggle')?.remove();
 function showDSPHelp() {
   const m = document.createElement('div'); m.className = 'menu';
   m.innerHTML = `<div><div class="mh"><div><b>El visualizador necesita Modo DSP</b><span>Analiza graves, medios y agudos del audio real.</span></div></div>
@@ -915,7 +918,7 @@ const dsp = createDspRoute({
   },
   onChange: () => orb.sync(),
 });
-function enableDSP() { dsp.enable(); applyEQ(); }
+function enableDSP() { if (!FEATURES.dsp) return; dsp.enable(); applyEQ(); }
 function disableDSP() { orb.detach(); dsp.disable(); filters = pre = null; }
 function applyEQ() {
   if (!pre || !filters) return;
@@ -1157,7 +1160,7 @@ Object.assign(ACTIONS_EXTRA, {
   try { ERRLOG = (await db.get('kv', 'errlog')) || []; } catch {}
   try { Object.assign(E, (await db.get('kv', 'enrich')) || {}); E.force = new Set(); } catch {}
   try { Object.assign(DS, (await db.get('kv', 'discovery')) || {}); } catch {}
-  try { Object.assign(EQS, (await db.get('kv', 'eq')) || {}); if (EQS.on) enableDSP(); } catch {}
+  try { Object.assign(EQS, (await db.get('kv', 'eq')) || {}); if (EQS.on && FEATURES.dsp) enableDSP(); } catch {}
   setupMediaSession();
   render();
   if (E.queue.length && !E.paused) runEnrich(); updateUI();
@@ -1179,5 +1182,5 @@ Object.assign(ACTIONS_EXTRA, {
 Object.defineProperty(window, 'ISyMusicDebug', { value: Object.freeze({
   build: BUILD, orbStats: () => orb.stats(), orbReset: () => orb.resetStats(), orbRunning: () => orb.running,
   loaded: () => ({ id: loader.loadedId, gen: loader.gen, cur: cur()?.id || null, title: cur()?.title || null }),
-  update: () => ({ ...updater.st }), errors: () => ERRLOG.slice(), tracks: () => S.tracks.size, engine: () => engineText(), dspRoute: () => dsp.state(),
+  update: () => ({ ...updater.st }), errors: () => ERRLOG.slice(), tracks: () => S.tracks.size, engine: () => engineText(), dspRoute: () => dsp.state(), features: () => ({ ...FEATURES }), eqSaved: () => ({ ...EQS }),
 }) });
