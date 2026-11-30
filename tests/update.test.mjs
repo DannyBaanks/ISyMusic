@@ -21,7 +21,7 @@ test('precache: todos los archivos existen y todo módulo importado por app.js e
   const app = readFileSync('web/app.js', 'utf8');
   const imports = [...app.matchAll(/from '\.\/([^']+)'/g)].map((m) => m[1]);
   for (const f of new Set(imports)) assert.ok(SHELL.includes(f), `app.js importa ${f} y no está en SHELL`);
-  for (const f of ['orb.js', 'playback.js', 'update.js', 'ipa-link.js', 'index.html', 'app.css']) assert.ok(SHELL.includes(f), f);
+  for (const f of ['orb.js', 'dsp-route.js', 'playback.js', 'update.js', 'ipa-link.js', 'index.html', 'app.css']) assert.ok(SHELL.includes(f), f);
   for (const m of [...readFileSync('web/index.html', 'utf8').matchAll(/(?:src|href)="([^":]+)"/g)].map((x) => x[1]))
     assert.ok(SHELL.includes(m), `index.html referencia ${m} fuera del precache`);
 });
