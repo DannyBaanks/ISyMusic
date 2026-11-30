@@ -49,6 +49,15 @@ Demo pública: NO activar sin G5 + autorización explícita de Danny.
 - «Testarudo Y Al Rescate»: causa NOT_DEMONSTRATED; hipótesis INFERRED: MP3 en OPFS sin `type` declarado como `audio/mp4`. V2 usa el MIME del contenedor detectado.
 - Siguiente: protocolo iPhone en `docs/V2-REPORT.md` §8; con el diagnóstico copiado, cerrar la causa del error. Luego V3 (iLoader).
 
+## 2026-11-30 — Onboarding de la URL del relay en Discovery
+- La pantalla de Discovery explicaba solo la API key. Ahora: paso 1 clave, paso 2 URL del relay con el formato
+  `https://<tu-pc>.<tu-red>.ts.net/nim`, y un desplegable "Cómo poner en marcha el relay" (node relay/relay.mjs,
+  tailscale serve --set-path /nim 8797, Tailscale en el teléfono, comprobación /nim/health).
+- `normalizeRelay()` (web/discovery.js): quita `/v1/chat/completions`, `/v1`, `/health` y barras finales, añade https://
+  si falta, rechaza http no local y la URL de NVIDIA. `relayError()` traduce 403 origin / 404 / 401 / 502 / fallo de red.
+- relay/README.md reescrito como guía completa (formatos de URL, variables, problemas frecuentes).
+- Tests: 68/68 unitarios, 29/29 E2E (Chromium). Copia NO validada en iPhone físico.
+
 ## 2026-11-30 (6) — EQ sin cortar la reproducción en segundo plano (Claude)
 
 - Síntoma (Danny, iPhone): con Modo DSP activo, la música se detiene al salir de la app o bloquear la pantalla.
@@ -58,6 +67,17 @@ Demo pública: NO activar sin G5 + autorización explícita de Danny.
 - Pruebas: 80/80 unitarias (`tests/dsp-route.test.mjs` incluye invariante aleatorio «si el principal suena, se oye algo y nunca doble»). E2E Chromium 30/31: 3 checks nuevos de ruta DSP PASS; el FAIL `page.reload ERR_ABORTED` (migración desde build antiguo) ocurre igual sin este cambio en este contenedor.
 - NOT_DEMONSTRATED en iPhone: que WebKit deje sonar el principal tras el unmute en `visibilitychange`, Centro de control con el principal en mute, auriculares Bluetooth, llamadas. `ISyMusicDebug.dspRoute()` y «Motor de audio» en Ajustes muestran la ruta.
 
+## 2026-11-30 — Guía ilustrada de Discovery (PR #1)
+- Botón "Ver guía paso a paso" en el onboarding de Discovery: abre `web/guia-discovery.html` en una hoja a pantalla
+  completa (iframe, no navega fuera de la app, la música sigue). 10 pasos: API key (1-4) y relay (5-9) con ilustraciones
+  SVG propias (las webs de NVIDIA/Tailscale pueden cambiar; se marcan como referencia) y captura real de ISyMusic con datos
+  ficticios (paso 10). Tabla de problemas frecuentes.
+- PDF A4: `web/guia-discovery.pdf` (enlace "Descargar PDF" en la guía). Regenerar ambos recursos con
+  `node scripts/build-guide.mjs` tras cambiar la guía o la pantalla de Discovery.
+- Guía y captura en el precache del SW (offline); el PDF se cachea al abrirlo.
+- Tests: 86/86 unitarios (`tests/guide.test.mjs`). E2E 30/31: el FAIL `page.reload ERR_ABORTED` se reproduce igual sin
+  estos cambios en este contenedor. NOT_DEMONSTRATED en iPhone físico (iframe, descarga del PDF).
+
 ## 2026-11-30 (7) — Ecualizador y visualizador retirados de la PWA (Claude)
 
 - Danny probó `00d0c93` en iPhone: con EQ activo, al salir y volver a la app el audio se trababa/repetía. Decisión de Danny: retirar EQ y botón Visualizador de la PWA y dejarlos para la integración nativa (isymusic.ipa). La bola nueva (PR #3) queda aparcada.
@@ -65,7 +85,19 @@ Demo pública: NO activar sin G5 + autorización explícita de Danny.
 - Pruebas: 83/83 unitarias; E2E Chromium 27/27 (incluye usuario con EQ guardado activo → motor directo, y salir/volver sin saltos).
 - NOT_DEMONSTRATED en iPhone hasta que Danny lo confirme.
 
-## 2026-11-30 (8) — Mantener presionado: menú contextual en canciones, artistas, álbumes y mini player (Claude)
+## 2026-11-30 (8) — Editar título y artista, con escritura en el archivo y SHA nuevo (Claude)
+
+- Menú ··· de una canción y hoja *Información* del reproductor → **Editar título y artista**.
+- Siempre se guarda en la biblioteca (`applyLibraryEdit`: `orig` una sola vez, `userEdited`; MusicBrainz forzado no lo pisa; si `albumArtist` seguía al artista, lo acompaña para el agrupado). Listas, mini, reproductor, Media Session y Artistas se repintan.
+- Casilla *Guardar también en el archivo* (activa por defecto en MP3/M4A/MP4): `web/tag-write.js` reescribe solo la zona de metadatos.
+  - ID3v2.3/2.4 (TIT2/TPE1/TPE2), conserva el resto de tramas (portada incluida) y reutiliza el relleno si cabe; actualiza ID3v1 si existe; crea v2.3 si el MP3 no tenía. Desincronización, cabecera extendida, pie o v2.2 → no se toca.
+  - MP4: `moov>udta>meta>ilst` (©nam/©ART/aART), crea la estructura si falta y desplaza `stco`/`co64` cuando el moov va antes del mdat. Fragmentado (moof/sidx) o cajas inválidas → no se toca.
+  - FLAC/OGG/WAV: solo biblioteca (la hoja lo dice).
+- Verificación antes de confirmar: el Blob nuevo se relee con `readMeta`; si no coincide se conserva el original. Luego SHA-256 nuevo y `rehashTrack`: marcador `kv.rehash` → audio nuevo → portada → registro nuevo → remapeo (cola, historial, playlists, cola/revisión de enriquecimiento, sesión de escucha, loader) → borrado del viejo. Fallo antes del registro nuevo = rollback; interrupción después = `resumeRehash` al arrancar. El audio viejo que está sonando se apunta en `kv.audioGC` y se borra al cambiar de fuente (no corta la reproducción). `prevIds` en la pista: reimportar el archivo original cuenta como duplicado y los catálogos exportados antes siguen casando.
+- Pruebas: 94/94 unitarias (`tests/tag-write.test.mjs`, 14 nuevas: ffprobe lee las etiquetas nuevas y el PCM decodificado es idéntico bit a bit; fallos inyectados en cada paso de la migración). E2E Chromium: 9 checks nuevos PASS (edición mientras suena, Media Session, favorito/historial migrados, ID3 en OPFS, sin huérfanos, alias, agrupado). El FAIL intermitente `page.reload ERR_ABORTED` del baseline sigue apareciendo a veces.
+- NOT_DEMONSTRATED en iPhone: escritura OPFS/IDB del archivo nuevo en Safari, que la reproducción siga sin corte al editar la pista que suena, teclado iOS sobre la hoja.
+
+## 2026-11-30 (9) — Mantener presionado: menú contextual en canciones, artistas, álbumes y mini player (Claude)
 
 - Pedido de Danny (capturas iPhone): mantener presionado una fila o tarjeta activaba la selección de texto de iOS (Copiar/Consultar/Traducir) en vez de tratar el elemento como un todo.
 - `web/longpress.js`: único propietario del gesto. `createPress` (máquina de estados pura, 450 ms, 10 px de tolerancia) + `attachLongPress` con Pointer Events. `pointercancel`/scroll/movimiento cancelan (no compite con el desplazamiento). El click de soltar se suprime en fase de captura (no reproduce ni cierra el menú). `contextmenu` cubre clic derecho y Android sin doble apertura. Háptica: `navigator.vibrate` (Android) o `<input type=checkbox switch>` oculto (Safari 18+); si no hay, solo el hundimiento visual.

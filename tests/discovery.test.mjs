@@ -55,3 +55,25 @@ test('la clave nunca va en mensajes al modelo y la política es inmutable', asyn
   assert.throws(() => { 'use strict'; POLICY.EXECUTE_SHELL = 'ALLOW'; });
   assert.equal(POLICY.MODIFY_LIBRARY, 'DENY');
 });
+
+test('normalizeRelay acepta lo que la gente pega y rechaza errores típicos', async () => {
+  const { normalizeRelay } = await import('../web/discovery.js');
+  assert.equal(normalizeRelay('https://mi-pc.tail1234.ts.net/nim').url, 'https://mi-pc.tail1234.ts.net/nim');
+  assert.equal(normalizeRelay('  https://mi-pc.tail1234.ts.net/nim/ ').url, 'https://mi-pc.tail1234.ts.net/nim');
+  assert.equal(normalizeRelay('https://mi-pc.tail1234.ts.net/nim/v1/chat/completions').url, 'https://mi-pc.tail1234.ts.net/nim');
+  assert.equal(normalizeRelay('https://mi-pc.tail1234.ts.net/nim/health').url, 'https://mi-pc.tail1234.ts.net/nim');
+  assert.equal(normalizeRelay('mi-pc.tail1234.ts.net/nim').url, 'https://mi-pc.tail1234.ts.net/nim');
+  assert.equal(normalizeRelay('https://mi-pc.tail1234.ts.net').url, 'https://mi-pc.tail1234.ts.net');
+  assert.equal(normalizeRelay('http://127.0.0.1:8797').url, 'http://127.0.0.1:8797');
+  assert.ok(normalizeRelay('').error);
+  assert.match(normalizeRelay('http://mi-pc.tail1234.ts.net/nim').error, /https/);
+  assert.match(normalizeRelay('https://integrate.api.nvidia.com/v1/chat/completions').error, /NVIDIA/);
+});
+
+test('relayError traduce respuestas del relay a mensajes accionables', async () => {
+  const { relayError } = await import('../web/discovery.js');
+  assert.match(relayError(403, { error: 'origin not allowed' }), /ALLOW_ORIGIN/);
+  assert.match(relayError(404, { error: 'only POST /v1/chat/completions' }), /\/nim/);
+  assert.match(relayError(401, {}), /clave/);
+  assert.match(relayError(502, { error: 'upstream error' }), /NVIDIA/);
+});
