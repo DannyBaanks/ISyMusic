@@ -13,7 +13,9 @@ import { createLoader, sniffContainer, classify, explain, buildDiagnostic, forma
 import { createUpdater, describeUpdate, busyReason, BUSY_TEXT } from './update.js';
 import { createMbCache, cachedIdentify } from './mb-cache.js';
 import { createExclusive, commitTrack } from './importer.js';
+import { installViewportFix } from './viewport.js';
 
+installViewportFix(); // alto real de la PWA en iPhone (ver viewport.js)
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const norm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();

@@ -262,3 +262,22 @@ details pre{white-space:pre-wrap;font-family:var(--mono)}
 #player.has-err .p-art .p-cover{max-height:30vh}
 .p-err details pre{max-height:22vh}
 #toast{border-radius:14px;text-align:center}
+
+/* ---------- V3: reproductor a pantalla completa ---------- */
+/* --app-h lo fija viewport.js (corrige el alto corto de la PWA en iOS). El reproductor ocupa la
+   pantalla entera; el contenido respeta safe areas y la portada se encoge para que todo quepa
+   sin desplazar: los controles y la cola quedan siempre visibles. */
+#player{top:0;bottom:auto;height:100vh;height:var(--app-h,100lvh);padding-left:max(22px,env(safe-area-inset-left));padding-right:max(22px,env(safe-area-inset-right));padding-bottom:calc(var(--sb) + 10px)}
+#player::after{background:linear-gradient(transparent 0,var(--bg) 92%)}
+.p-main{justify-content:flex-start}
+.p-art,#player .p-cover{max-width:min(100%,52vh,calc(var(--app-h,100vh) - var(--st) - var(--sb) - 410px));max-height:none}
+.p-art{width:100%;margin:clamp(6px,2vh,18px) auto clamp(10px,2.6vh,22px)}
+.p-foot{margin-top:auto;padding-top:12px}
+.p-main>.p-foot{flex-shrink:0}
+#player.has-err .p-art,#player.has-err .p-art .p-cover{max-width:min(30vh,60%)}
+.p-main>.p-art{margin-top:auto}
+/* En la PWA de iPhone con alto corto, lo anclado abajo baja hasta el borde real de la pantalla
+   (--app-dy = alto real - innerHeight; 0 en cualquier otro caso). */
+#view{bottom:calc(-1 * var(--app-dy,0px))}
+#tabs{bottom:calc(-1 * var(--app-dy,0px))}
+#mini{bottom:calc(var(--nav) + var(--sb) + 6px - var(--app-dy,0px))}
