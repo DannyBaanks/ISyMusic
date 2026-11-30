@@ -852,9 +852,9 @@ let updDismissed = null;
 const editing = () => !!document.querySelector('.menu') || !!document.querySelector('.p-sheet:not([hidden])[data-kind=edit]');
 const updater = createUpdater({
   build: BUILD,
-  isBusy: () => busyReason({ playing: !audio.paused, importing: importLock.busy, editing: editing() }),
+  isBusy: () => busyReason({ playing: !audio.paused, importing: importLock.busy, editing: editing(), enriching: E.running }),
   // Antes de activar el build nuevo: cola, pista, posición y si sonaba quedan en IndexedDB.
-  beforeApply: async () => { const wasPlaying = !audio.paused; if (wasPlaying) audio.pause(); await persistState({ resume: wasPlaying, updatedFrom: BUILD.sha }); },
+  beforeApply: async () => { const wasPlaying = !audio.paused; if (wasPlaying) audio.pause(); clearTimeout(saveT); await persistState({ resume: wasPlaying, updatedFrom: BUILD.sha }); },
   onChange: () => { paintUpdateBanner(); if (S.tab === 'settings') render(true); },
 });
 function swText() {
@@ -872,11 +872,11 @@ function paintUpdateBanner() {
   $('span', el).textContent = `Versión nueva lista (${shortOf(st.waitingBuild) || 'build nuevo'}). Tu biblioteca se conserva.`;
 }
 async function applyUpdate() {
-  const why = busyReason({ importing: importLock.busy, editing: editing() });
+  const why = busyReason({ importing: importLock.busy, editing: editing(), enriching: E.running });
   if (why) return toast(BUSY_TEXT[why] + ': aplica la actualización al terminar');
   // La reproducción no bloquea una aplicación pedida por el usuario: se pausa y se guarda la posición.
   const r = await updater.apply({ force: true });
-  if (!r.ok) toast(r.reason === 'none' ? 'No hay actualización pendiente' : BUSY_TEXT[r.reason] || 'No se pudo aplicar');
+  if (!r.ok) toast(r.reason === 'none' ? 'No hay actualización pendiente' : r.reason === 'persistence' ? 'No se pudo guardar el estado; vuelve a intentarlo' : BUSY_TEXT[r.reason] || 'No se pudo aplicar');
 }
 document.addEventListener('change', (e) => { if (e.target.matches('[data-sort]')) { S.sort = e.target.value; render(true); } });
 let qT; document.addEventListener('input', (e) => { if (e.target.id === 'q') { S.q = e.target.value; clearTimeout(qT); qT = setTimeout(renderResults, 80); } });
@@ -1446,7 +1446,7 @@ Object.assign(ACTIONS_EXTRA, {
   await updater.register('sw.js');
   // Punto seguro: recién abierta, sin reproducción, importación ni edición. Un intento por sesión.
   let tried = false; try { tried = sessionStorage.getItem('isymusic.launchApply') === '1'; sessionStorage.setItem('isymusic.launchApply', '1'); } catch {}
-  if (!tried && updater.st.waiting && !busyReason({ playing: !audio.paused, importing: importLock.busy, editing: editing() })) updater.apply();
+  if (!tried && updater.st.waiting && !busyReason({ playing: !audio.paused, importing: importLock.busy, editing: editing(), enriching: E.running })) updater.apply();
 })();
 
 // Superficie de QA de solo lectura (sin red, sin escritura): la usan las pruebas E2E y el diagnóstico.

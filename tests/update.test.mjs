@@ -131,3 +131,23 @@ test('SW fetch: ignora otros proyectos del mismo origen, POST y el sondeo de bui
   assert.equal(hit('https://x.test/ISyMusic/build.json?probe=1'), false);
   assert.equal(hit('https://x.test/ISyMusic/app.js'), true);
 });
+
+test('updater falla cerrado en error de persistencia y permite reintentar, incluso forzado', async () => {
+  const { sw, reg } = fakeSW(); let fail = true;
+  const u = createUpdater({ build: { sha: 'old' }, sw, isBusy: () => 'playing', beforeApply: async () => { if (fail) throw new Error('quota'); } });
+  await u.register(); reg.waiting = new FakeWorker({ sha: 'new' });
+  assert.equal((await u.apply({ force: true })).reason, 'persistence');
+  assert.ok(!reg.waiting.msgs.includes('SKIP_WAITING')); assert.match(u.st.error, /quota/);
+  fail = false; assert.equal((await u.apply({ force: true })).ok, true);
+  assert.ok(reg.waiting.msgs.includes('SKIP_WAITING'));
+});
+
+test('updater comprueba actividad otra vez tras persistir y fuerza solo reproducción', async () => {
+  const { sw, reg } = fakeSW(); let busy = null, release;
+  const u = createUpdater({ build: { sha: 'old' }, sw, isBusy: () => busy, beforeApply: () => new Promise((r) => { release = r; }) });
+  await u.register(); reg.waiting = new FakeWorker({ sha: 'new' });
+  const p = u.apply(); busy = 'enriching'; release();
+  assert.equal((await p).reason, 'enriching'); assert.ok(!reg.waiting.msgs.includes('SKIP_WAITING'));
+  assert.equal((await u.apply({ force: true })).reason, 'enriching');
+  busy = 'importing'; assert.equal((await u.apply({ force: true })).reason, 'importing');
+});

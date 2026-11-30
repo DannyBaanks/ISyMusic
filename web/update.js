@@ -89,12 +89,22 @@ export function createUpdater({ build, isBusy = () => null, beforeApply = async 
   /** Aplica el build en espera si es seguro. Devuelve {ok, reason}. */
   async function apply({ force = false } = {}) {
     if (!reg?.waiting) return { ok: false, reason: 'none' };
-    const why = isBusy();
-    if (why && !force) return { ok: false, reason: why };
-    applying = true;
-    try { await beforeApply(); } catch (e) { console.warn('beforeApply', e); }
-    reg.waiting.postMessage({ type: 'SKIP_WAITING' });
-    return { ok: true };
+    if (applying) return { ok: false, reason: 'applying' };
+    const blocked = () => { const why = isBusy(); return why && !(force && why === 'playing') ? why : null; };
+    const why = blocked();
+    if (why) return { ok: false, reason: why };
+    applying = true; st.error = ''; emit();
+    const worker = reg.waiting;
+    try {
+      await beforeApply();
+      const now = blocked();
+      if (now || reg.waiting !== worker) { applying = false; return { ok: false, reason: now || 'none' }; }
+      worker.postMessage({ type: 'SKIP_WAITING' });
+      return { ok: true };
+    } catch (e) {
+      applying = false; st.error = `No se pudo guardar el estado: ${e.message || String(e)}`; emit();
+      return { ok: false, reason: 'persistence' };
+    }
   }
 
   return { st, register, check, apply, refresh, get registration() { return reg; } };
