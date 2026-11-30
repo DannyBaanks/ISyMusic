@@ -145,5 +145,7 @@ export function createLoader({ media, readFile, createURL, revokeURL, sniff = as
   function reset() { gen++; if (url) revokeURL(url); url = null; loadedId = null; }
   /** Fuerza recargar la misma pista (reintento). */
   function invalidate() { loadedId = null; }
-  return { load, owns, reset, invalidate, state, get gen() { return gen; }, get loadedId() { return loadedId; } };
+  /** La pista cargada cambió de id (SHA recalculado tras editar etiquetas): misma fuente, id nuevo. */
+  function rename(oldId, newId) { if (loadedId === oldId) { loadedId = newId; return true; } return false; }
+  return { load, owns, reset, invalidate, rename, state, get gen() { return gen; }, get loadedId() { return loadedId; } };
 }

@@ -11,6 +11,7 @@ import { createUpdater, describeUpdate, busyReason, BUSY_TEXT } from './update.j
 import { createMbCache, cachedIdentify } from './mb-cache.js';
 import { createExclusive, commitTrack } from './importer.js';
 import { installViewportFix } from './viewport.js';
+import { writeTags, applyLibraryEdit, remapIds, rehashTrack, resumeRehash } from './tag-write.js';
 
 installViewportFix(); // alto real de la PWA en iPhone (ver viewport.js)
 const $ = (s, r = document) => r.querySelector(s);
@@ -31,6 +32,7 @@ const I = {
   plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
   queue: '<svg viewBox="0 0 24 24"><path d="M4 6h12M4 12h12M4 18h7M17 15v6l4-3z"/></svg>',
   list: '<svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg>',
+  edit: '<svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"/></svg>',
   trash: '<svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>',
   user: '<svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/></svg>',
   disc: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/></svg>',
@@ -343,7 +345,8 @@ function refreshRows() {
   view.querySelectorAll('.row[data-play]').forEach((el) => {
     const is = c && el.dataset.play === c.id;
     if (is !== el.classList.contains('cur')) {
-      const t = S.tracks.get(el.dataset.play); el.outerHTML = row(t, el.dataset.ctx);
+      const t = S.tracks.get(el.dataset.play); if (!t) return; // fila de un id ya migrado: la repinta render()
+      el.outerHTML = row(t, el.dataset.ctx);
     } else if (is) el.querySelector('.eq')?.classList.toggle('anim', !audio.paused);
   });
   hydrate(view);
@@ -369,11 +372,13 @@ async function importBatch(files) {
   S.importing = { done: 0, total: files.length, dup: 0, bad: 0, errors: [] };
   let f = 0; const spinT = setInterval(() => { const el = $('#spin'); if (el) el.textContent = SPIN[f++ % SPIN.length]; }, 90);
   render(true);
+  // SHA de versiones anteriores de pistas editadas: reimportar el archivo original no la duplica.
+  const aliases = new Set(list().flatMap((t) => t.prevIds || []));
   for (const file of files) {
     try {
       if (!/^audio\/|^video\/mp4/.test(file.type) && !/\.(m4a|mp3|mp4|aac|wav|flac|ogg|opus|alac|m4b)$/i.test(file.name)) { S.importing.bad++; S.importing.errors.push(`${file.name}: formato no reconocido`); continue; }
       const id = await sha256(file);
-      if (S.tracks.has(id)) { S.importing.dup++; continue; }
+      if (S.tracks.has(id) || aliases.has(id)) { S.importing.dup++; continue; }
       const est = await navigator.storage.estimate?.();
       if (est && est.quota && est.usage + file.size * 1.1 > est.quota) throw new Error('Almacenamiento insuficiente');
       const m = await readMeta(file);
@@ -428,7 +433,9 @@ let playErr = null; // { trackId, gen, code, diag }
 async function loadTrack(t, autoplay = true, at = 0) {
   if (!t) return;
   clearPlayError();
+  const prevURL = loader.state().url;
   const r = await loader.load(t, { autoplay, at });
+  if (loader.state().url !== prevURL) gcAudio();
   if (r.status === 'stale' || cur()?.id !== t.id) return; // una selección más reciente manda
   if (r.status === 'error') reportPlayError(t, { code: r.code, error: r.error });
   updateUI(); setMediaSession(t);
@@ -610,7 +617,10 @@ function showInfo() {
   <dl><dt>Título</dt><dd>${esc(t.title)}</dd><dt>Artista</dt><dd>${esc(t.artist || '—')}</dd><dt>Álbum</dt><dd>${esc(t.album || '—')}</dd>
   ${t.genre ? `<dt>Género</dt><dd>${esc(t.genre)}</dd>` : ''}<dt>Duración</dt><dd>${fmt(audio.duration || t.duration)}</dd><dt>Formato</dt><dd>${esc(t.format.toUpperCase())} · ${bytes(t.size)}</dd>
   <dt>Archivo</dt><dd>${esc(t.fileName)}</dd><dt>Añadida</dt><dd>${new Date(t.addedAt).toLocaleString()}</dd><dt>Reproducciones</dt><dd>${t.plays || 0}</dd>
-  ${t.sourceId ? `<dt>Origen</dt><dd>${esc(t.sourceId)}</dd>` : ''}<dt>SHA-256</dt><dd style="font-family:var(--mono);font-size:11px">${t.id}</dd></dl>`;
+  ${t.sourceId ? `<dt>Origen</dt><dd>${esc(t.sourceId)}</dd>` : ''}<dt>SHA-256</dt><dd style="font-family:var(--mono);font-size:11px">${t.id}</dd>
+  ${t.userEdited ? `<dt>Etiquetas</dt><dd>${t.tagsNote ? `Editadas solo en la biblioteca<br><span class="sub">${esc(t.tagsNote)}</span>` : t.tagsWrittenAt ? 'Editadas en la biblioteca y en el archivo' : 'Editadas en la biblioteca'}</dd>` : ''}
+  ${t.prevIds?.length ? `<dt>SHA anterior</dt><dd style="font-family:var(--mono);font-size:11px">${esc(t.prevIds[t.prevIds.length - 1])}</dd>` : ''}</dl>
+  <div class="btnrow" style="margin-top:12px"><button class="btn ghost" data-act="editCur">${I.edit} Editar título y artista</button></div>`;
 }
 
 // ---------------- menús ----------------
@@ -624,6 +634,7 @@ function menu(t) {
     ${t.artist ? `<button class="mi" data-m="artist">${I.user} Ir al artista</button>` : ''}
     ${t.album ? `<button class="mi" data-m="album">${I.disc} Ir al álbum</button>` : ''}
     ${S.sub?.kind === 'playlist' ? `<button class="mi" data-m="unpl">${I.trash} Quitar de esta playlist</button>` : ''}
+    <button class="mi" data-m="edit">${I.edit} Editar título y artista</button>
     <button class="mi" data-m="cover">${I.disc} Cambiar portada (desde Fotos)</button>
     <button class="mi" data-m="mb">${I.info} Buscar metadatos y portada</button>
     ${t.orig ? `<button class="mi" data-m="orig">${I.info} Restaurar información original</button>` : ''}
@@ -642,8 +653,9 @@ function menu(t) {
     else if (k === 'album') go('library', { kind: 'album', key: t.album });
     else if (k === 'pl') pickPlaylist(t);
     else if (k === 'cover') pickCover(t);
+    else if (k === 'edit') editTrack(t);
     else if (k === 'mb') { E.queue = [t.id, ...E.queue.filter((x) => x !== t.id)]; E.force.add(t.id); runEnrich(); }
-    else if (k === 'orig') { Object.assign(t, t.orig); delete t.orig; delete t.mb; if (t.coverSource === 'user' || t.coverSource?.startsWith('coverart')) { await db.del('covers', t.id); t.hasCover = false; dropCover(t.id); delete t.coverSource; } await db.put('tracks', strip(t)); mini.dataset.id = ''; render(true); updateUI(); }
+    else if (k === 'orig') { Object.assign(t, t.orig); delete t.orig; delete t.mb; delete t.userEdited; t._n = norm(`${t.title} ${t.artist} ${t.album}`); if (cur()?.id === t.id) setMediaSession(t); if (t.coverSource === 'user' || t.coverSource?.startsWith('coverart')) { await db.del('covers', t.id); t.hasCover = false; dropCover(t.id); delete t.coverSource; } await db.put('tracks', strip(t)); mini.dataset.id = ''; render(true); updateUI(); }
     else if (k === 'unpl') { const p = S.playlists.find((x) => x.id === S.sub.key); p.trackIds = p.trackIds.filter((x) => x !== t.id); await db.put('playlists', p); render(true); }
     else if (k === 'del') {
       if (!confirm(`¿Quitar «${t.title}» de la app? El archivo original no se toca.`)) return;
@@ -700,7 +712,7 @@ document.addEventListener('click', async (e) => {
   ({
     import: () => $('#picker').click(),
     toggle, next: () => next(false), prev, close: closePlayer, fav: () => cur() && toggleFav(cur().id),
-    shuffle: toggleShuffle, repeat: cycleRepeat, queue: showQueue, info: showInfo,
+    shuffle: toggleShuffle, repeat: cycleRepeat, queue: showQueue, info: showInfo, editCur: () => cur() && editTrack(cur()),
     sheetClose: () => { $('.p-sheet').hidden = true; },
     back: () => { S.sub = null; render(); },
     shuffleAll: () => { const ids = list().map((t) => t.id); playList(ids, Math.floor(Math.random() * ids.length), true); },
@@ -831,8 +843,9 @@ async function restoreCatalog(txt) {
   try {
     const d = JSON.parse(txt); if (d.app !== 'isymusic') throw new Error('No es un respaldo de ISyMusic');
     let n = 0;
-    for (const r of d.tracks || []) { const t = S.tracks.get(r.id); if (t) { t.fav = r.fav; t.plays = Math.max(t.plays || 0, r.plays || 0); await db.put('tracks', strip(t)); n++; } }
-    for (const p of d.playlists || []) if (!S.playlists.find((x) => x.id === p.id)) { await db.put('playlists', p); S.playlists.push(p); }
+    const byId = (id) => S.tracks.get(id) || list().find((x) => x.prevIds?.includes(id));
+    for (const r of d.tracks || []) { const t = byId(r.id); if (t) { t.fav = r.fav; t.plays = Math.max(t.plays || 0, r.plays || 0); await db.put('tracks', strip(t)); n++; } }
+    for (const p of d.playlists || []) if (!S.playlists.find((x) => x.id === p.id)) { p.trackIds = [...new Set(p.trackIds.map((i) => byId(i)?.id || i))]; await db.put('playlists', p); S.playlists.push(p); }
     S.history = [...new Set([...(d.history || []), ...S.history])].slice(0, 200); saveSoon();
     const missing = (d.tracks || []).length - n;
     toast(`Restaurado: ${n} canciones${missing ? ` · ${missing} faltan (impórtalas)` : ''}`); render();
@@ -966,6 +979,132 @@ function pickCover(t) {
 }
 
 // ---------------- enriquecimiento ----------------
+// ---------------- edición de título y artista ----------------
+// 1) Siempre: la edición queda en la biblioteca (listas, reproductor, Media Session, agrupado).
+// 2) Si el formato lo permite (MP3/ID3, M4A/MP4) y el usuario lo deja marcado: las etiquetas se
+//    escriben en el archivo guardado en la app, se verifica releyéndolo, se recalcula el SHA-256 y
+//    se migran favoritos, reproducciones, portada, playlists, historial y cola al id nuevo.
+//    Si algo falla, el archivo y el id anteriores quedan intactos (ver tag-write.js).
+const canWriteFile = (t) => ['mp3', 'm4a', 'mp4'].includes(t.container) || /^(mp3|m4a|mp4|m4b)$/i.test(t.format || '');
+function editTrack(t) {
+  if (!t) return;
+  const m = document.createElement('div'); m.className = 'menu';
+  const fileOK = canWriteFile(t);
+  m.innerHTML = `<div><form class="edit-f" autocomplete="off">
+    <div class="mh">${coverHTML(t)}<div><b>Editar información</b><span>${esc(t.fileName || '')}</span></div></div>
+    <label>Título<input name="title" required maxlength="300" value="${esc(t.title)}" enterkeyhint="next"></label>
+    <label>Artista<input name="artist" maxlength="300" value="${esc(t.artist || '')}" enterkeyhint="done"></label>
+    <label class="chk"><input type="checkbox" name="file" ${fileOK ? 'checked' : 'disabled'}><span><b>Guardar también en el archivo</b>
+      ${fileOK ? 'Escribe las etiquetas en la copia de la app y recalcula su SHA-256. El audio no se toca.' : `El formato ${esc((t.format || '').toUpperCase())} solo se edita en la biblioteca.`}</span></label>
+    <div class="btnrow"><button type="button" class="btn ghost" data-x>Cancelar</button><button class="btn">Guardar</button></div>
+  </form></div>`;
+  document.body.append(m); hydrate(m);
+  const f = $('form', m);
+  m.addEventListener('click', (e) => { if (e.target === m || e.target.closest('[data-x]')) m.remove(); });
+  f.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const title = f.title.value.trim(), artist = f.artist.value.trim();
+    if (!title) return f.title.focus();
+    m.remove();
+    const same = title === t.title && artist === (t.artist || '');
+    // Sin cambios de texto solo se hace algo si se pide escribir el archivo y aún no refleja la edición.
+    if (same && (!f.file.checked || (t.tagsWrittenAt && t.tagsWrittenAt >= (t.editedAt || 0)))) return toast('Sin cambios');
+    await saveEdit(t, { title, artist }, f.file.checked);
+  });
+  setTimeout(() => f.title.focus(), 50);
+}
+function refreshTrackViews(t) {
+  t._n = norm(`${t.title} ${t.artist} ${t.album}`);
+  mini.dataset.id = ''; updateUI(); if (cur()?.id === t.id) setMediaSession(t);
+  render(true);
+  const sh = $('.p-sheet'); if (!sh.hidden && sh.dataset.kind === 'info') showInfo();
+}
+async function saveEdit(t, tags, toFile) {
+  // Exclusión con la importación: ambos escriben en el almacenamiento de audio.
+  const r = await importLock.run(async () => {
+    applyLibraryEdit(t, tags);
+    delete t.tagsNote;
+    await db.put('tracks', strip(t));
+    refreshTrackViews(t);
+    if (!toFile) return 'library';
+    return writeFileTags(t);
+  });
+  if (r === null) return toast('Espera a que termine la importación');
+  toast({ library: 'Guardado en la biblioteca', file: 'Guardado en la biblioteca y en el archivo', skip: 'Guardado en la biblioteca (el archivo no se modificó)' }[r] || 'Guardado');
+}
+async function writeFileTags(t) {
+  const note = async (why) => { t.tagsNote = why; await db.put('tracks', strip(t)); return 'skip'; };
+  try {
+    const f = await loadAudio(t);
+    if (!f) return note('No se encontró el audio en la app');
+    const container = t.container && t.container !== 'unknown' ? t.container : sniffContainer(new Uint8Array(await f.slice(0, 16).arrayBuffer()));
+    const tags = { title: t.title, artist: t.artist || '' };
+    if (t.albumArtist && t.orig && t.albumArtist !== t.orig.albumArtist) tags.albumArtist = t.albumArtist;
+    const w = await writeTags(f, tags, container);
+    if (!w.blob) return note(w.skip);
+    // Verificación: el archivo nuevo debe releerse con lo que el usuario escribió.
+    const back = await readMeta(new File([w.blob], t.fileName || 'x', { type: f.type }));
+    if (back.title !== t.title || (t.artist && back.artist !== t.artist)) return note('La verificación del archivo reescrito no coincidió; se conserva el original');
+    const est = await navigator.storage.estimate?.().catch(() => null);
+    if (est && est.quota && est.usage + w.blob.size * 1.1 > est.quota) return note('Almacenamiento insuficiente para reescribir el archivo');
+    const newId = await sha256(w.blob);
+    const res = await rehashTrack({ track: strip(t), blob: w.blob, newId, deps: rehashDeps() });
+    if (res.status === 'collision') return note('Ya existe en la biblioteca un archivo idéntico al resultado');
+    if (res.status === 'error') return note(`No se pudo guardar el archivo nuevo: ${res.error?.message || res.error}`);
+    if (res.status === 'same') return 'file';
+    refreshTrackViews(S.tracks.get(newId));
+    return 'file';
+  } catch (e) {
+    console.warn('writeFileTags', e);
+    return note(`Error al escribir el archivo: ${e.message || e}`);
+  }
+}
+/** Dependencias reales de rehashTrack/resumeRehash (IndexedDB/OPFS + estado en memoria). */
+function rehashDeps() {
+  return {
+    saveAudio, removeAudio: (id, st) => removeAudio(id, st),
+    getCover: (id) => db.get('covers', id), putCover: (id, b) => db.put('covers', b, id), delCover: (id) => db.del('covers', id),
+    getTrack: (id) => db.get('tracks', id), putTrack: (x) => db.put('tracks', strip(x)), delTrack: (id) => db.del('tracks', id),
+    setPending: (p) => (p ? db.put('kv', p, 'rehash') : db.del('kv', 'rehash')),
+    migrateRefs: async (oldId, newId, nt) => {
+      const old = S.tracks.get(oldId);
+      const t = Object.assign(old || {}, nt); t._n = norm(`${t.title} ${t.artist} ${t.album}`);
+      S.tracks.delete(oldId); S.tracks.set(newId, t);
+      const r = remapIds({ queue: S.queue, qi: S.qi, history: S.history, playlists: S.playlists, enrich: { queue: E.queue, review: E.review } }, oldId, newId);
+      S.queue = r.queue; S.history = r.history; S.playlists = r.playlists;
+      if (S.origQueue) S.origQueue = S.origQueue.map((x) => (x === oldId ? newId : x));
+      E.queue = r.enrich.queue; E.review = r.enrich.review;
+      if (E.force.delete(oldId)) E.force.add(newId);
+      for (const id of r.changedPlaylists) await db.put('playlists', S.playlists.find((p) => p.id === id));
+      for (const k in ctxLists) ctxLists[k] = ctxLists[k].map((x) => (x === oldId ? newId : x));
+      if (sess?.id === oldId) sess.id = newId;
+      if (playErr?.trackId === oldId) playErr.trackId = newId;
+      // El <audio> puede seguir sonando desde el archivo viejo: mismo Object URL, id nuevo.
+      if (loader.rename(oldId, newId)) liveOld = oldId;
+      if (coverURL.has(oldId)) { coverURL.set(newId, coverURL.get(oldId)); coverURL.delete(oldId); }
+      if (mini.dataset.id === oldId) mini.dataset.id = '';
+      await persistState(); await saveEnrich();
+      render(true);
+    },
+    dropOld: async ({ oldId, oldStorage }) => {
+      await db.del('tracks', oldId); await db.del('covers', oldId);
+      // Borrar el archivo que está sonando corta la reproducción en WebKit: se difiere hasta el siguiente cambio de fuente.
+      if (liveOld === oldId) { const gc = (await db.get('kv', 'audioGC')) || []; gc.push({ id: oldId, storage: oldStorage }); await db.put('kv', gc, 'audioGC'); return; }
+      await removeAudio(oldId, oldStorage).catch(() => {});
+    },
+  };
+}
+let liveOld = null;
+async function gcAudio() {
+  try {
+    const gc = (await db.get('kv', 'audioGC')) || []; if (!gc.length) return;
+    liveOld = null;
+    // Nunca se borra el audio de una pista que exista en la biblioteca.
+    for (const x of gc) if (!S.tracks.has(x.id)) await removeAudio(x.id, x.storage).catch(() => {});
+    await db.del('kv', 'audioGC');
+  } catch (e) { console.warn('gcAudio', e); }
+}
+
 const E = { queue: [], total: 0, ok: 0, none: 0, review: [], paused: false, running: false, error: '', force: new Set() };
 const saveEnrich = () => db.put('kv', { queue: E.queue, total: E.total, ok: E.ok, none: E.none, review: E.review, paused: E.paused }, 'enrich');
 function bar(p) { const n = Math.round(p * 20); return '[' + '#'.repeat(n) + '.'.repeat(20 - n) + ']'; }
@@ -1183,6 +1322,9 @@ Object.assign(ACTIONS_EXTRA, {
   } catch (e) { console.error(e); toast('No se pudo abrir la biblioteca'); }
   try { ERRLOG = (await db.get('kv', 'errlog')) || []; } catch {}
   try { Object.assign(E, (await db.get('kv', 'enrich')) || {}); E.force = new Set(); } catch {}
+  // Una edición con SHA nuevo interrumpida (app cerrada a mitad) se completa o se descarta aquí.
+  try { const pend = await db.get('kv', 'rehash'); if (pend) console.info('rehash pendiente:', await resumeRehash(pend, rehashDeps())); } catch (e) { console.warn('rehash', e); }
+  gcAudio();
   try { Object.assign(DS, (await db.get('kv', 'discovery')) || {}); } catch {}
   try { Object.assign(EQS, (await db.get('kv', 'eq')) || {}); if (EQS.on && FEATURES.dsp) enableDSP(); } catch {}
   setupMediaSession();
