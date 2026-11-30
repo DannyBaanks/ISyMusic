@@ -16,6 +16,8 @@
 "bounds_zeroed": 933,
 "memory_pages": 16,
 "stack_top": 1037824,
+"foreign_modules": [],
+"foreign_types": [],
 "externals": [],
 "op_histogram": {"movk": 7, "ret": 1, "lsr_imm": 1, "csel": 1, "eor_reg": 5, "sub_reg": 1, "lsl_imm": 5, "movz": 4, "ror_imm": 1, "subs_imm": 1, "add_reg": 8, "add_imm": 1, "umulh": 1, "msub": 1, "subs_reg": 1, "csneg": 1}
 }
