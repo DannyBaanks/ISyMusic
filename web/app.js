@@ -501,7 +501,7 @@ function toggleShuffle() {
   updateUI(); saveSoon(); toast(S.shuffle ? 'Aleatorio activado' : 'Aleatorio desactivado');
 }
 function cycleRepeat() { S.repeat = { off: 'all', all: 'one', one: 'off' }[S.repeat]; updateUI(); saveSoon(); toast({ off: 'Repetir: no', all: 'Repetir cola', one: 'Repetir canción' }[S.repeat]); }
-async function toggleFav(id) { const t = S.tracks.get(id); if (!t) return; t.fav = !t.fav; await db.put('tracks', strip(t)); updateUI(); if (S.tab !== 'search') render(true); else refreshRows(); }
+async function toggleFav(id) { const t = S.tracks.get(id); if (!t) return; t.fav = !t.fav; await db.replaceTrack(strip(t)); updateUI(); if (S.tab !== 'search') render(true); else refreshRows(); }
 
 function setMediaSession(t) {
   if (!('mediaSession' in navigator) || !t || cur()?.id !== t.id) return;
@@ -665,7 +665,7 @@ function menu(t, opts = {}) {
     else if (k === 'cover') pickCover(t);
     else if (k === 'edit') editTrack(t);
     else if (k === 'mb') { E.queue = [t.id, ...E.queue.filter((x) => x !== t.id)]; E.force.add(t.id); runEnrich(); }
-    else if (k === 'orig') { Object.assign(t, t.orig); delete t.orig; delete t.mb; delete t.userEdited; t._n = norm(`${t.title} ${t.artist} ${t.album}`); if (cur()?.id === t.id) setMediaSession(t); if (t.coverSource === 'user' || t.coverSource?.startsWith('coverart')) { await db.del('covers', t.id); t.hasCover = false; dropCover(t.id); delete t.coverSource; } await db.put('tracks', strip(t)); mini.dataset.id = ''; render(true); updateUI(); }
+    else if (k === 'orig') { Object.assign(t, t.orig); delete t.orig; delete t.mb; delete t.userEdited; t._n = norm(`${t.title} ${t.artist} ${t.album}`); if (cur()?.id === t.id) setMediaSession(t); if (t.coverSource === 'user' || t.coverSource?.startsWith('coverart')) { await db.del('covers', t.id); t.hasCover = false; dropCover(t.id); delete t.coverSource; } await db.replaceTrack(strip(t)); mini.dataset.id = ''; render(true); updateUI(); }
     else if (k === 'unpl') { const p = S.playlists.find((x) => x.id === S.sub.key); p.trackIds = p.trackIds.filter((x) => x !== t.id); await db.put('playlists', p); render(true); }
     else if (k === 'del') {
       if (!confirm(`¿Quitar «${t.title}» de la app? El archivo original no se toca.`)) return;
@@ -909,7 +909,7 @@ async function restoreCatalog(txt) {
     const d = JSON.parse(txt); if (d.app !== 'isymusic') throw new Error('No es un respaldo de ISyMusic');
     let n = 0;
     const byId = (id) => S.tracks.get(id) || list().find((x) => x.prevIds?.includes(id));
-    for (const r of d.tracks || []) { const t = byId(r.id); if (t) { t.fav = r.fav; t.plays = Math.max(t.plays || 0, r.plays || 0); await db.put('tracks', strip(t)); n++; } }
+    for (const r of d.tracks || []) { const t = byId(r.id); if (t) { t.fav = r.fav; t.plays = Math.max(t.plays || 0, r.plays || 0); await db.replaceTrack(strip(t)); n++; } }
     for (const p of d.playlists || []) if (!S.playlists.find((x) => x.id === p.id)) { p.trackIds = [...new Set(p.trackIds.map((i) => byId(i)?.id || i))]; await db.put('playlists', p); S.playlists.push(p); }
     S.history = [...new Set([...(d.history || []), ...S.history])].slice(0, 200); saveSoon();
     const missing = (d.tracks || []).length - n;
@@ -953,7 +953,7 @@ async function removeDuplicate(t, keep) {
   if (cur()?.id === t.id) return toast('Está sonando: cambia de canción primero');
   const r = transferRefs({ drop: t, keep, playlists: S.playlists, queue: S.queue, qi: S.qi, history: S.history });
   for (const p of r.playlists) { await db.put('playlists', p); const i = S.playlists.findIndex((x) => x.id === p.id); if (i > -1) S.playlists[i] = p; }
-  Object.assign(keep, r.keepPatch); await db.put('tracks', strip(keep));
+  Object.assign(keep, r.keepPatch); await db.replaceTrack(strip(keep));
   S.queue = r.queue; S.qi = r.qi; S.history = r.history; S.origQueue = (S.origQueue || []).map((id) => (id === t.id ? keep.id : id)).filter((id, i, a) => a.indexOf(id) === i);
   await deleteAudio(t); S.tracks.delete(t.id);
   await persistState(); toast('Copia quitada'); render(true); updateUI();
@@ -966,7 +966,7 @@ audio.addEventListener('timeupdate', () => { tick(); if (Math.floor(audio.curren
 audio.addEventListener('loadedmetadata', async () => {
   positionState();
   // La duración se atribuye a la pista realmente cargada, no a la seleccionada en ese instante.
-  const t = S.tracks.get(loader.loadedId); if (t && loader.owns(t.id) && isFinite(audio.duration) && Math.abs((t.duration || 0) - audio.duration) > 1) { t.duration = audio.duration; db.put('tracks', strip(t)); }
+  const t = S.tracks.get(loader.loadedId); if (t && loader.owns(t.id) && isFinite(audio.duration) && Math.abs((t.duration || 0) - audio.duration) > 1) { t.duration = audio.duration; db.replaceTrack(strip(t)); }
 });
 audio.addEventListener('ended', () => { closeSession(true); next(true); });
 // Escucha real: acumula segundos solo con avance continuo (ignora seeks/pausas); 1 sesión por carga de pista.
@@ -979,7 +979,7 @@ function closeSession(ended) {
     if (sess.sec >= 30 || ended) { t.plays = (t.plays || 0) + 1; t.lastPlayed = Date.now(); }
     if (ended || (d && sess.sec >= d * 0.8)) t.completes = (t.completes || 0) + 1;
     else if (sess.sec < 30 && sess.sec > 0.5) t.skips = (t.skips || 0) + 1;
-    db.put('tracks', strip(t));
+    db.replaceTrack(strip(t));
   }
   sess = null;
 }
@@ -1072,7 +1072,7 @@ function pickCover(t) {
     if (!t.orig) t.orig = { title: t.title, artist: t.artist, album: t.album, year: t.year };
     t.origHadCover = t.origHadCover ?? (t.hasCover && !t.coverSource);
     await db.put('covers', blob, t.id); t.hasCover = true; t.coverSource = 'user'; dropCover(t.id);
-    await db.put('tracks', strip(t)); mini.dataset.id = ''; updateUI(); if (cur()?.id === t.id) setMediaSession(t); render(true); toast('Portada actualizada');
+    await db.replaceTrack(strip(t)); mini.dataset.id = ''; updateUI(); if (cur()?.id === t.id) setMediaSession(t); render(true); toast('Portada actualizada');
   };
   inp.click();
 }
@@ -1123,7 +1123,7 @@ async function saveEdit(t, tags, toFile) {
   const r = await importLock.run(async () => {
     applyLibraryEdit(t, tags);
     delete t.tagsNote;
-    await db.put('tracks', strip(t));
+    await db.replaceTrack(strip(t));
     refreshTrackViews(t);
     if (!toFile) return 'library';
     return writeFileTags(t);
@@ -1132,7 +1132,7 @@ async function saveEdit(t, tags, toFile) {
   toast({ library: 'Guardado en la biblioteca', file: 'Guardado en la biblioteca y en el archivo', skip: 'Guardado en la biblioteca (el archivo no se modificó)' }[r] || 'Guardado');
 }
 async function writeFileTags(t) {
-  const note = async (why) => { t.tagsNote = why; await db.put('tracks', strip(t)); return 'skip'; };
+  const note = async (why) => { t.tagsNote = why; await db.replaceTrack(strip(t)); return 'skip'; };
   try {
     const f = await loadAudio(t);
     if (!f) return note('No se encontró el audio en la app');
@@ -1229,17 +1229,23 @@ function startEnrich(ids) {
 const mbCache = createMbCache({ store: { get: (k) => db.get('kv', k), set: (k, v) => db.put('kv', v, k), del: (k) => db.del('kv', k) } });
 const identifyCached = cachedIdentify(identify, mbCache);
 async function applyMatch(t, data, signal) {
-  // Los tags del archivo mandan; MusicBrainz solo rellena huecos (y corrige si el usuario lo pidió).
-  // Se trabaja sobre una copia: si se cancela a mitad, la pista no queda a medio escribir.
-  const draft = { ...t };
-  const { needsCover } = mergeMatch(draft, data, { force: E.force.has(t.id) });
+  // Fetch outside the transaction; merge into the latest record inside it.
+  const preview = { ...t };
+  const { needsCover } = mergeMatch(preview, data, { force: E.force.has(t.id) });
   let cover = null;
   if (needsCover) cover = await fetchCover(data, signal).catch((e) => { if (e.name === 'AbortError') throw e; return null; });
   if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-  if (cover) { await db.put('covers', cover.blob, t.id); draft.hasCover = true; draft.coverSource = cover.source; dropCover(t.id); }
-  Object.assign(t, draft);
-  t._n = norm(`${t.title} ${t.artist} ${t.album}`);
-  await db.put('tracks', strip(t));
+  let usedCover = false;
+  const updated = await db.changeTrack(t.id, (latest) => {
+    const { needsCover: stillNeeded } = mergeMatch(latest, data, { force: E.force.has(t.id) });
+    if (cover && stillNeeded) { latest.hasCover = true; latest.coverSource = cover.source; usedCover = true; }
+    return latest;
+  }, () => usedCover ? cover.blob : null);
+  if (!updated) return false;
+  if (S.tracks.get(t.id) !== t) return false;
+  Object.assign(t, updated); t._n = norm(`${t.title} ${t.artist} ${t.album}`);
+  if (usedCover) dropCover(t.id);
+  return true;
 }
 async function runEnrich() {
   if (E.running) return; E.running = true;
