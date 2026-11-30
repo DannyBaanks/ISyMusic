@@ -293,7 +293,11 @@ try {
     const mctx = await browser.newContext({ viewport: iphone.viewport, deviceScaleFactor: 1, isMobile: true, hasTouch: true, locale: 'es-ES' });
     const mp = await mctx.newPage(); const merr = []; mp.on('pageerror', (e) => merr.push(e.message));
     current = OLD;
-    await mp.goto(APP); await mp.evaluate(() => navigator.serviceWorker.ready); await mp.reload(); await mp.waitForTimeout(1200);
+    await mp.goto(APP); await mp.evaluate(() => navigator.serviceWorker.ready);
+    // v7 recarga su propia página en controllerchange (clients.claim): esperar a que eso termine
+    // antes de nuestra recarga, si no ambas navegaciones chocan (ERR_ABORTED intermitente).
+    await mp.waitForFunction(() => !!navigator.serviceWorker.controller, null, { timeout: 15000 }); await mp.waitForLoadState('load'); await mp.waitForTimeout(600);
+    await mp.reload(); await mp.waitForTimeout(1200);
     await mp.setInputFiles('#picker', [join(aud, 'tono-agudo.mp3'), join(aud, 'tono-medio.mp3')]);
     await mp.waitForFunction(() => !document.querySelector('.importing') && document.body.innerText.includes('Tono'), null, { timeout: 20000 }); await mp.waitForTimeout(800);
     const legacy = await mp.evaluate(async () => ({ caches: await caches.keys(), v2: !!window.ISyMusicDebug }));
