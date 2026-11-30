@@ -7,9 +7,9 @@
     "kind": "ipa (unsigned, our own build)",
     "arch": "arm64",
     "platform": "IOS",
-    "ipa_sha256": "2c2cba2460c1ba84f40130721324c123f94ff29d19d504662d5eb6e91c0619b8",
+    "ipa_sha256": "21d1d8a9d9960855f2ac47d580fb503612eceeda470c882e412dba7e289d6b31",
     "symbol": "ip2pwa_probe",
-    "vaddr": "100037714",
+    "vaddr": "100037d60",
     "section": "__TEXT.__text"
   },
   "runtime": {
@@ -41,19 +41,19 @@
     },
     "image_orig_base": 4294967296,
     "image_new_base": 4096,
-    "chained_fixups": 1383,
-    "bounds_zeroed": 933,
+    "chained_fixups": 1394,
+    "bounds_zeroed": 935,
     "memory_pages": 16
   },
   "modules": [
     {
       "file": "program.wasm",
-      "sha256": "9853ea4e9b8b8ae2c9a688729961bad888bac5de6b73c07f475e23ad7dc58a07",
-      "bytes": 936771
+      "sha256": "b57d9fd60c93161d1ff5eb918bf4962f912ee06faa041dd7b3fcaac2a68041fa",
+      "bytes": 940219
     }
   ],
   "limitations": {
-    "bounds_zeroed": 933,
+    "bounds_zeroed": 935,
     "notes": [
       "no Objective-C dispatch",
       "no Foundation / UIKit",
@@ -61,6 +61,11 @@
       "one function per module",
       "imported symbols (bind fixups) are zeroed, not resolved"
     ]
+  },
+  "catalog": {
+    "path": "catalog/catalog.json",
+    "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+    "schema_version": 1
   },
   "evidence": {
     "native_reference": "swiftc -O ISyWebKit/Core/ip2pwa_probe.swift (same source, Linux)",

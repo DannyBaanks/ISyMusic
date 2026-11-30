@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ISyWebKit Runtime · Execution Catalog</title>
+<meta name="theme-color" content="#0b0e14">
+<style>
+  :root { color-scheme: dark; --bg:#0b0e14; --card:#10151d; --line:#232a36;
+          --fg:#d7dde8; --dim:#7d8798; --ok:#3fb950; --bad:#f85149; --warn:#e3b341; --acc:#79c0ff; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg);
+         font:15px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+         padding: max(1rem, env(safe-area-inset-top)) 1rem calc(2rem + env(safe-area-inset-bottom)); }
+  main { max-width: 62rem; margin: 0 auto; }
+  h1 { font-size:.9rem; letter-spacing:.12em; text-transform:uppercase; color:var(--dim); font-weight:600; margin:0 0 .2rem; }
+  .sub { color:var(--dim); font-size:.82rem; margin:0 0 1rem; }
+  .card { border:1px solid var(--line); border-radius:12px; padding:.9rem 1rem; margin:0 0 .9rem; background:var(--card); }
+  h2 { font-size:.75rem; letter-spacing:.1em; text-transform:uppercase; color:var(--dim); margin:0 0 .6rem; font-weight:600; }
+  .grid { display:grid; grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); gap:.5rem; }
+  .stat { border:1px solid var(--line); border-radius:9px; padding:.45rem .6rem; }
+  .stat b { display:block; font-size:1.25rem; }
+  .stat span { color:var(--dim); font-size:.72rem; letter-spacing:.06em; text-transform:uppercase; }
+  .row { display:flex; gap:.5rem; align-items:center; flex-wrap:wrap; }
+  input[type=search], input[type=text] { font:inherit; background:var(--bg); color:var(--fg);
+         border:1px solid var(--line); border-radius:8px; padding:.35rem .5rem; }
+  input[type=search] { flex:1; min-width:12rem; }
+  input[type=text] { width:8rem; }
+  button { font:inherit; background:#1f6feb; color:#fff; border:0; border-radius:8px; padding:.35rem .7rem; cursor:pointer; }
+  button.ghost { background:transparent; border:1px solid var(--line); color:var(--fg); }
+  button:disabled { background:#30363d; color:#8b949e; cursor:default; }
+  .chip { font:inherit; background:transparent; border:1px solid var(--line); color:var(--dim);
+          border-radius:999px; padding:.2rem .6rem; cursor:pointer; }
+  .chip.on { border-color:var(--acc); color:var(--acc); }
+  ul.list { list-style:none; margin:.6rem 0 0; padding:0; }
+  ul.list li { display:flex; justify-content:space-between; gap:.75rem; padding:.35rem .2rem;
+               border-bottom:1px solid var(--line); cursor:pointer; font-size:.85rem; }
+  ul.list li:hover { background:#141a24; }
+  ul.list li .sym { overflow-wrap:anywhere; }
+  .ok{color:var(--ok)} .bad{color:var(--bad)} .warn{color:var(--warn)} .dim{color:var(--dim)}
+  pre { white-space:pre-wrap; overflow-wrap:anywhere; font-size:.78rem; color:var(--dim); margin:.3rem 0 0; }
+  .kv { display:flex; justify-content:space-between; gap:.5rem; padding:.12rem 0; font-size:.85rem; }
+  .kv span:first-child { color:var(--dim); }
+</style>
+</head>
+<body>
+<main>
+  <h1>ISyWebKit Runtime · Execution Catalog</h1>
+  <p class="sub">Clausuras extraídas de <code>ISyWebKit.ipa</code> y traducidas por ip2pwa.
+  <a href="../">← runtime</a> · <a href="../../">ISyMusic</a></p>
+
+  <div class="card">
+    <h2>Resumen</h2>
+    <div class="grid" id="stats"></div>
+    <div id="identity" class="dim" style="margin-top:.6rem;font-size:.75rem"></div>
+  </div>
+
+  <div class="card">
+    <h2>Explorador</h2>
+    <div class="row">
+      <input type="search" id="q" placeholder="símbolo, módulo, tipo (URL, SwiftUI, Combine)">
+      <button class="chip on" data-filter="all">todas</button>
+      <button class="chip" data-filter="invocable">invocables</button>
+      <button class="chip" data-filter="linkable">enlazables</button>
+      <button class="chip" data-filter="blocked">bloqueadas</button>
+    </div>
+    <div id="count" class="dim" style="margin-top:.5rem;font-size:.78rem"></div>
+    <ul class="list" id="list"></ul>
+    <div class="row" style="margin-top:.5rem">
+      <button class="ghost" id="more" hidden>mostrar más</button>
+    </div>
+  </div>
+
+  <div class="card" id="inspector" hidden>
+    <h2>Inspector</h2>
+    <div id="insp-body"></div>
+  </div>
+
+  <div class="card">
+    <h2>Recibos de ejecución</h2>
+    <div class="row"><button class="ghost" id="export">exportar JSON</button>
+      <span class="dim" id="receipt-count" style="font-size:.78rem">0 ejecuciones</span></div>
+    <pre id="receipts"></pre>
+  </div>
+</main>
+<script src="./catalog.js"></script>
+</body>
+</html>
