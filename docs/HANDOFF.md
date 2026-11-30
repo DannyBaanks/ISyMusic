@@ -58,7 +58,14 @@ Demo pública: NO activar sin G5 + autorización explícita de Danny.
 - Pruebas: 80/80 unitarias (`tests/dsp-route.test.mjs` incluye invariante aleatorio «si el principal suena, se oye algo y nunca doble»). E2E Chromium 30/31: 3 checks nuevos de ruta DSP PASS; el FAIL `page.reload ERR_ABORTED` (migración desde build antiguo) ocurre igual sin este cambio en este contenedor.
 - NOT_DEMONSTRATED en iPhone: que WebKit deje sonar el principal tras el unmute en `visibilitychange`, Centro de control con el principal en mute, auriculares Bluetooth, llamadas. `ISyMusicDebug.dspRoute()` y «Motor de audio» en Ajustes muestran la ruta.
 
-## 2026-11-30 (7) — Editar título y artista, con escritura en el archivo y SHA nuevo (Claude)
+## 2026-11-30 (7) — Ecualizador y visualizador retirados de la PWA (Claude)
+
+- Danny probó `00d0c93` en iPhone: con EQ activo, al salir y volver a la app el audio se trababa/repetía. Decisión de Danny: retirar EQ y botón Visualizador de la PWA y dejarlos para la integración nativa (isymusic.ipa). La bola nueva (PR #3) queda aparcada.
+- `web/features.js`: `FEATURES.dsp = false`. Sin sección de ecualizador en Ajustes, sin botón Visualizador, sin `AudioContext` ni `<audio>` sombra aunque el ajuste `eq` guardado diga `on: true` (se conserva intacto en IndexedDB). El código de `dsp-route.js`/`orb.js` y sus pruebas siguen en el repo.
+- Pruebas: 83/83 unitarias; E2E Chromium 27/27 (incluye usuario con EQ guardado activo → motor directo, y salir/volver sin saltos).
+- NOT_DEMONSTRATED en iPhone hasta que Danny lo confirme.
+
+## 2026-11-30 (8) — Editar título y artista, con escritura en el archivo y SHA nuevo (Claude)
 
 - Menú ··· de una canción y hoja *Información* del reproductor → **Editar título y artista**.
 - Siempre se guarda en la biblioteca (`applyLibraryEdit`: `orig` una sola vez, `userEdited`; MusicBrainz forzado no lo pisa; si `albumArtist` seguía al artista, lo acompaña para el agrupado). Listas, mini, reproductor, Media Session y Artistas se repintan.

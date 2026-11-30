@@ -89,10 +89,8 @@ try {
   await page.click('.row[data-play] >> text=Tono Grave'); await page.waitForFunction(() => { const a = document.querySelector('#audio'); return a.currentTime > 0.3 && !a.paused; }, null, { timeout: 10000 });
   check('reproduce M4A sintético (modo directo)', true, await dbg(() => ISyMusicDebug.engine()));
   await page.click('#mini'); await settle(700); await shot(page, '02-reproductor');
-  check('botón del visualizador visible en el reproductor', await page.isVisible('.orb-toggle'));
-  await page.click('.orb-toggle'); await settle(500); await shot(page, '03-visualizador-requiere-dsp');
-  check('sin DSP: el botón explica cómo activarlo', await page.isVisible('.menu >> text=El visualizador necesita Modo DSP'));
-  await page.click('.menu [data-m=cancel]'); await page.click('#player [data-act=close]'); await settle(500);
+  check('PWA sin DSP: no hay botón Visualizador en el reproductor', (await page.locator('.orb-toggle').count()) === 0);
+  await page.click('#player [data-act=close]'); await settle(500);
 
   // ---------- 4. concurrencia real: ráfaga de selecciones ----------
   const titles = ['Tono Agudo', 'Tono Medio', 'Tono Grave', 'Tono Agudo', 'Tono Medio'];
@@ -153,44 +151,28 @@ try {
   check('editar: agrupado por artista actualizado', await page.isVisible('text=Tino El Pingüino'));
   await page.click('[data-seg=songs]').catch(() => {}); await settle(300);
 
-  // ---------- 6. DSP + visualizador + métricas ----------
-  await tab('settings'); await page.click('[data-act=eqToggle]'); await settle(500);
-  await tab('library'); await page.click('.row[data-play] >> text=Tono Grave'); await page.waitForFunction(() => !document.querySelector('#audio').paused, null, { timeout: 8000 });
-  await page.click('#mini'); await settle(500);
-  const cdp = await ctx.newCDPSession(page); await cdp.send('Performance.enable');
-  const task = async () => (await cdp.send('Performance.getMetrics')).metrics.find((m) => m.name === 'TaskDuration').value;
-  const frameProbe = (ms) => page.evaluate((ms) => new Promise((res) => { const ts = []; const t0 = performance.now(); const f = (t) => { ts.push(t); if (t - t0 < ms) requestAnimationFrame(f); else { const d = ts.slice(1).map((x, i) => x - ts[i]); d.sort((a, b) => a - b); res({ frames: ts.length, p50: d[Math.floor(d.length / 2)], p95: d[Math.floor(d.length * 0.95)], max: d[d.length - 1] }); } }; requestAnimationFrame(f); }), ms);
-  const t0 = await task(); const fOff = await frameProbe(5000); const t1 = await task();
-  await page.click('.orb-toggle'); await settle(300);
-  await dbg(() => ISyMusicDebug.orbReset());
-  const t2 = await task(); const fOn = await frameProbe(5000); const t3 = await task();
-  const os = await dbg(() => ISyMusicDebug.orbStats());
-  await shot(page, '05-visualizador');
-  check('visualizador animando con DSP', await dbg(() => ISyMusicDebug.orbRunning()) && os.samples > 0, JSON.stringify(os));
-  check('muestreo FFT ≤ 30 Hz', os.samples / os.seconds <= 31, `${(os.samples / os.seconds).toFixed(1)} Hz`);
-  R.metrics.orb = { note: 'Chromium headless en contenedor Linux; no extrapolar a iPhone', taskSecPer5s_off: +(t1 - t0).toFixed(4), taskSecPer5s_on: +(t3 - t2).toFixed(4), framesOff: fOff, framesOn: fOn, orbStats: os, sampleHz: +(os.samples / os.seconds).toFixed(2) };
-  await page.click('#player [data-act=toggle]'); await settle(300);
-  check('en pausa el visualizador se detiene', !(await dbg(() => ISyMusicDebug.orbRunning())));
-  await page.click('#player [data-act=toggle]'); await settle(300); await page.click('#player [data-act=close]'); await settle(500);
-  check('reproductor cerrado: visualizador detenido', !(await dbg(() => ISyMusicDebug.orbRunning())));
-  check('una sola instancia de AudioContext (motor DSP)', /Web Audio DSP \(running\)/.test(await dbg(() => ISyMusicDebug.engine())));
-  // Segundo plano simulado (Chromium no suspende el contexto como iOS: aquí se valida la lógica, no WebKit).
+  // ---------- 6. DSP retirado de la PWA (vuelve con isymusic.ipa) ----------
+  // Usuario que tenía el ecualizador activado: su ajuste se conserva, pero no se crea ningún AudioContext.
+  await page.evaluate(() => new Promise((res, rej) => { const r = indexedDB.open('isymusic'); r.onerror = rej; r.onsuccess = () => { const tx = r.result.transaction('kv', 'readwrite'); tx.objectStore('kv').put({ on: true, gains: [6,5,4,2,0,0,0,0,0,0], preamp: -6, preset: 'Bajos' }, 'eq'); tx.oncomplete = () => { r.result.close(); res(); }; tx.onerror = rej; }; }));
+  await page.reload(); await page.waitForFunction(() => !!window.ISyMusicDebug, null, { timeout: 15000 }); await settle(800);
+  check('ajuste del ecualizador guardado se conserva', (await dbg(() => ISyMusicDebug.eqSaved())).preset === 'Bajos');
+  await tab('settings'); await settle(300);
+  check('Ajustes sin sección de ecualizador', (await page.locator('[data-act=eqToggle]').count()) === 0);
+  await tab('library'); await page.click('.row[data-play] >> text=Tono Grave'); await page.waitForFunction(() => { const a = document.querySelector('#audio'); return a.currentTime > 0.3 && !a.paused; }, null, { timeout: 10000 });
+  const st = await page.evaluate(() => ({ engine: ISyMusicDebug.engine(), route: ISyMusicDebug.dspRoute(), muted: document.querySelector('#audio').muted, shadows: document.querySelectorAll('audio').length }));
+  check('con EQ guardado activo: motor directo, sin AudioContext ni audio sombra', st.engine === 'HTMLAudioElement directo' && !st.route.enabled && st.route.context === 'none' && !st.muted && st.shadows === 1, JSON.stringify(st));
   const hide = (h) => page.evaluate((h) => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => h }); document.dispatchEvent(new Event('visibilitychange')); }, h);
-  const routeNow = () => page.evaluate(() => ({ ...ISyMusicDebug.dspRoute(), mainMuted: document.querySelector('#audio').muted, mainPaused: document.querySelector('#audio').paused }));
-  const fgBefore = await routeNow();
-  check('DSP visible: suena la ruta ecualizada (principal en mute)', fgBefore.route === 'dsp' && fgBefore.mainMuted && !fgBefore.mainPaused, JSON.stringify(fgBefore));
-  await hide(true); const bg = await routeNow(); await settle(600); const bg2 = await routeNow();
-  check('DSP al salir de la app: principal sin mute y sonando, sombra en pausa', bg.route === 'direct' && !bg.mainMuted && !bg2.mainPaused && bg2.shadowPaused, JSON.stringify(bg2));
-  await hide(false); await page.waitForFunction(() => ISyMusicDebug.dspRoute().route === 'dsp', null, { timeout: 5000 }).catch(() => {});
-  const fg = await routeNow();
-  check('DSP al volver: ecualizador reanudado y sincronizado', fg.route === 'dsp' && fg.drift <= 0.25 && !fg.mainPaused, JSON.stringify(fg));
+  const bgT0 = await page.evaluate(() => document.querySelector('#audio').currentTime);
+  await hide(true); await settle(1500); await hide(false); await settle(1500);
+  const bgBack = await page.evaluate(() => { const a = document.querySelector('#audio'); return { t: a.currentTime, paused: a.paused, muted: a.muted }; });
+  check('salir y volver a la app: el audio sigue avanzando sin saltos atrás', !bgBack.paused && !bgBack.muted && bgBack.t > bgT0 + 2 && bgBack.t < bgT0 + 6, JSON.stringify({ bgT0, ...bgBack }));
   await page.evaluate(() => { delete document.hidden; });
 
   // ---------- 7. Ajustes con identidad ----------
   await tab('settings'); await page.evaluate(() => { const v = document.querySelector('#view'); v.scrollTop = v.scrollHeight; }); await settle(400);
   await shot(page, '01-ajustes-build');
   const appText = await page.textContent('.group.diag');
-  check('Ajustes muestra SHA, caché, SW, almacenamiento y motor', appText.includes('a1a1a1a') && appText.includes('isymusic-shell-2.0.0-a1a1a1a') && /Motor de audio\s*Web Audio DSP/.test(appText) && /Almacenamiento(OPFS|IndexedDB)/.test(appText.replace(/\s+/g, '')), appText.replace(/\s+/g, ' ').slice(0, 400));
+  check('Ajustes muestra SHA, caché, SW, almacenamiento y motor', appText.includes('a1a1a1a') && appText.includes('isymusic-shell-2.0.0-a1a1a1a') && /Motor de audio\s*HTMLAudioElement directo/.test(appText) && /Almacenamiento(OPFS|IndexedDB)/.test(appText.replace(/\s+/g, '')), appText.replace(/\s+/g, ' ').slice(0, 400));
   check('etiqueta corregida: IndexedDB ya no figura como motor de audio', !/Motor de audio\s*IndexedDB/.test(appText));
 
   // ---------- 8. SW no intercepta otros proyectos ----------
