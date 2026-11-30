@@ -1,8 +1,13 @@
-import { db, saveAudio, loadAudio, deleteAudio, audioBackend } from './db.js';
+import { db, saveAudio, loadAudio, deleteAudio, removeAudio, audioBackend } from './db.js';
 import { readMeta } from './meta.js';
-import { identify, fetchCover } from './enrich.js';
+import { identify, fetchCover, mergeMatch } from './enrich.js';
 import { runDiscovery, testConnection, POLICY } from './discovery.js';
 import { createOrbVisualizer } from './orb.js';
+import { BUILD } from './build-info.js';
+import { createLoader, sniffContainer, classify, explain, buildDiagnostic, formatDiagnostic, pushBounded } from './playback.js';
+import { createUpdater, describeUpdate, busyReason, BUSY_TEXT } from './update.js';
+import { createMbCache, cachedIdentify } from './mb-cache.js';
+import { createExclusive, commitTrack } from './importer.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -40,8 +45,12 @@ const S = {
 const audio = $('#audio');
 const coverURL = new Map();
 
-async function persistState() {
-  await db.put('kv', { queue: S.queue, qi: S.qi, shuffle: S.shuffle, repeat: S.repeat, pos: audio.currentTime || 0, history: S.history.slice(0, 200) }, 'state');
+async function persistState(extra = {}) {
+  // La posición solo se guarda si pertenece a la pista vigente (no a una carga anterior).
+  const c = cur(), owned = c && loader.loadedId === c.id;
+  const prev = owned ? null : await db.get('kv', 'state').catch(() => null);
+  const pos = owned ? audio.currentTime || 0 : (prev && prev.queue?.[prev.qi] === c?.id ? prev.pos || 0 : 0);
+  await db.put('kv', { queue: S.queue, qi: S.qi, shuffle: S.shuffle, repeat: S.repeat, pos, trackId: c?.id || null, history: S.history.slice(0, 200), ...extra }, 'state');
 }
 let saveT; const saveSoon = () => { clearTimeout(saveT); saveT = setTimeout(persistState, 600); };
 
@@ -56,11 +65,24 @@ function coverHTML(t, cls = '') {
   const key = t ? (t.album || t.artist || t.title) : '';
   return `<div class="cover gen ${cls}" style="--h:${hue(key)}"><span>${esc(t ? initials(t) : '')}</span></div>`;
 }
-async function getCoverURL(id) {
-  if (coverURL.has(id)) return coverURL.get(id);
-  const b = await db.get('covers', id);
-  const u = b ? URL.createObjectURL(b) : '';
-  coverURL.set(id, u); return u;
+const coverInflight = new Map();
+// Un solo Object URL por portada aunque varias vistas la pidan a la vez; se revoca al reemplazarla.
+function getCoverURL(id) {
+  if (coverURL.has(id)) return Promise.resolve(coverURL.get(id));
+  let p = coverInflight.get(id); if (p) return p;
+  p = db.get('covers', id).then((b) => {
+    if (coverInflight.get(id) !== p) return getCoverURL(id); // invalidada mientras se leía: releer
+    coverInflight.delete(id);
+    const u = b ? URL.createObjectURL(b) : '';
+    coverURL.set(id, u); return u;
+  }, (e) => { if (coverInflight.get(id) === p) coverInflight.delete(id); throw e; });
+  coverInflight.set(id, p);
+  return p;
+}
+function dropCover(id) {
+  coverInflight.delete(id);
+  const u = coverURL.get(id); coverURL.delete(id);
+  if (u) setTimeout(() => URL.revokeObjectURL(u), 4000); // margen para <img> que aún la decodifican
 }
 const io = new IntersectionObserver((ents) => {
   for (const e of ents) if (e.isIntersecting) {
@@ -69,7 +91,10 @@ const io = new IntersectionObserver((ents) => {
     getCoverURL(e.target.dataset.cover).then((u) => { if (u) img.src = u; else e.target.classList.add('gen'); });
   }
 }, { rootMargin: '300px' });
-function hydrate(root = document) { root.querySelectorAll('[data-cover]').forEach((el) => { if (!el.querySelector('img').src) io.observe(el); }); }
+function hydrate(root = document) {
+  root.querySelectorAll('[data-cover]').forEach((el) => { if (!el.querySelector('img').src) io.observe(el); });
+  root.querySelectorAll('[data-more]').forEach((el) => moreIO.observe(el));
+}
 
 // ---------------- datos derivados ----------------
 const list = () => [...S.tracks.values()];
@@ -101,7 +126,26 @@ function row(t, ctx) {
   </div>`;
 }
 let ctxLists = {};
-function rows(arr, ctx) { ctxLists[ctx] = arr.map((t) => t.id); return `<div class="rows">${arr.map((t) => row(t, ctx)).join('')}</div>`; }
+// Renderizado incremental: listas largas pintan por bloques al acercarse al final (sin dependencias).
+const ROW_CHUNK = 120;
+const pendingRows = new Map(); let rowSeq = 0, rowsKeep = 0;
+const moreIO = new IntersectionObserver((ents) => {
+  for (const e of ents) if (e.isIntersecting) appendRows(e.target);
+}, { rootMargin: '900px' });
+function appendRows(sentinel) {
+  const p = pendingRows.get(sentinel.dataset.more); if (!p) return sentinel.remove();
+  const next = p.arr.slice(p.i, p.i + ROW_CHUNK); p.i += next.length;
+  sentinel.insertAdjacentHTML('beforebegin', next.map((t) => row(t, p.ctx)).join(''));
+  hydrate(sentinel.parentElement);
+  if (p.i >= p.arr.length) { moreIO.unobserve(sentinel); pendingRows.delete(sentinel.dataset.more); sentinel.remove(); }
+}
+function rows(arr, ctx) {
+  ctxLists[ctx] = arr.map((t) => t.id);
+  const first = Math.max(ROW_CHUNK * 2, rowsKeep);
+  if (arr.length <= first) return `<div class="rows">${arr.map((t) => row(t, ctx)).join('')}</div>`;
+  const key = 'r' + (++rowSeq); pendingRows.set(key, { arr, ctx, i: first });
+  return `<div class="rows">${arr.slice(0, first).map((t) => row(t, ctx)).join('')}<div class="rows-more" data-more="${key}" aria-hidden="true"></div></div>`;
+}
 const tile = (title, sub, t, attrs, round) => `<button class="tile ${round ? 'round' : ''}" ${attrs}>${coverHTML(t)}<b>${esc(title)}</b><span>${esc(sub)}</span></button>`;
 
 const EMPTY_ART = `  ┌────────────┐
@@ -236,7 +280,7 @@ async function renderSettings() {
     <div class="bar"><i style="width:${pct}%"></i></div>
     <div class="it"><b>Almacenamiento persistente</b><span>${persisted ? 'Concedido' : 'No concedido'}</span></div>
     ${persisted ? '' : `<button class="it" data-act="persist"><b>Solicitar persistencia</b><span>Pedir a Safari</span></button>`}
-    <div class="it"><b>Motor de audio</b><span>${backend === 'opfs' ? 'Archivos privados (OPFS)' : 'IndexedDB'}</span></div>
+    <div class="it"><b>Almacenamiento de audio</b><span>${backend === 'opfs' ? 'Archivos privados (OPFS)' : 'IndexedDB'}</span></div>
   </div>
   ${eqHTML()}
   <div class="gtitle">Metadatos y portadas</div>
@@ -258,16 +302,29 @@ async function renderSettings() {
     <button class="it" data-act="restore"><b>Restaurar catálogo</b><span>.json</span></button>
   </div>
   <div class="gtitle">App</div>
-  <div class="group">
+  <div class="group diag">
+    <div class="it"><b>Versión</b><span class="m">${esc(BUILD.version)}</span></div>
+    <div class="it"><b>Build</b><span class="m">${esc(shortOf(BUILD))}</span></div>
+    <div class="it"><b>Fecha del build</b><span>${BUILD.builtAt ? esc(new Date(BUILD.builtAt).toLocaleString()) : 'desarrollo'}</span></div>
+    <div class="it"><b>Caché activa</b><span class="m">${esc(BUILD.cache)}</span></div>
+    <div class="it"><b>Service Worker</b><span class="m">${esc(swText())}</span></div>
+    <div class="it"><b>Actualización</b><span class="pill ${updPill()}">${esc(describeUpdate(updater.st, BUILD).text)}</span></div>
+    ${updater.st.serverBuild && updater.st.serverBuild.sha !== BUILD.sha ? `<div class="it"><b>Build publicado</b><span class="m">${esc(shortOf(updater.st.serverBuild))}</span></div>` : ''}
     <div class="it"><b>Instalada en inicio</b><span>${standalone ? 'Sí' : 'No'}</span></div>
     ${standalone ? '' : `<div class="it" style="display:block;color:var(--tx2);font-size:13px">En Safari: botón Compartir → «Añadir a pantalla de inicio». Así se abre a pantalla completa y conserva tu biblioteca.</div>`}
-    <div class="it"><b>Versión</b><span>0.1.0 · sin cuentas, sin anuncios</span></div>
+    <div class="it"><b>Almacenamiento</b><span>${backend === 'opfs' ? 'OPFS' : 'IndexedDB'}</span></div>
+    <div class="it"><b>Motor de audio</b><span class="m">${esc(engineText())}</span></div>
+    <div class="btnrow"><button class="btn ghost" data-act="updCheck">${updater.st.checking ? '<span class="spin" id="uspin">⠋</span>' : ''}Buscar actualizaciones</button>${describeUpdate(updater.st, BUILD).canApply ? '<button class="btn" data-act="updApply">Aplicar actualización</button>' : ''}<button class="btn ghost" data-act="copyDiag">Copiar diagnóstico</button></div>
+    ${ERRLOG.length ? `<button class="it" data-act="errLog"><b>Errores de reproducción recientes</b><span>${ERRLOG.length}</span></button>` : ''}
+    <div class="it"><b>Privacidad</b><span>Sin cuentas ni anuncios</span></div>
     <button class="it danger" data-act="wipe"><b>Borrar biblioteca de la app</b><span>No toca tus originales</span></button>
   </div>`;
 }
 
 async function render(keepScroll) {
   const y = view.scrollTop;
+  rowsKeep = keepScroll ? view.querySelectorAll('.row[data-play]').length : 0;
+  pendingRows.clear(); moreIO.disconnect();
   ctxLists = Object.fromEntries(Object.entries(ctxLists).filter(([k]) => k === 'queueSrc'));
   const r = { home: renderHome, library: renderLibrary, search: renderSearch, settings: renderSettings, discovery: renderDiscovery }[S.tab];
   view.innerHTML = await r();
@@ -296,9 +353,14 @@ async function sha256(file) {
   return [...new Uint8Array(h)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 const SPIN = '⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏';
+const importLock = createExclusive();
 async function importFiles(files) {
   files = [...files];
   if (!files.length) return;
+  if (importLock.busy) return toast('Ya hay una importación en curso; espera a que termine');
+  return importLock.run(() => importBatch(files));
+}
+async function importBatch(files) {
   try { await navigator.storage.persist?.(); } catch {}
   S.importing = { done: 0, total: files.length, dup: 0, bad: 0, errors: [] };
   let f = 0; const spinT = setInterval(() => { const el = $('#spin'); if (el) el.textContent = SPIN[f++ % SPIN.length]; }, 90);
@@ -311,17 +373,18 @@ async function importFiles(files) {
       const est = await navigator.storage.estimate?.();
       if (est && est.quota && est.usage + file.size * 1.1 > est.quota) throw new Error('Almacenamiento insuficiente');
       const m = await readMeta(file);
-      const storage = await saveAudio(id, file);
-      if (m.cover) await db.put('covers', m.cover, id);
       const dir = (file.webkitRelativePath || '').split('/').slice(0, -1).join('/');
-      const t = {
+      const container = sniffContainer(new Uint8Array(await file.slice(0, 16).arrayBuffer()));
+      // Audio -> portada -> catálogo; si falla un paso se revierte lo escrito por ESTA importación.
+      const t = await commitTrack({ id, file, meta: m, deps: {
+        saveAudio, removeAudio, putCover: (k, b) => db.put('covers', b, k), delCover: (k) => db.del('covers', k), putTrack: (x) => db.put('tracks', strip(x)),
+      }, build: (storage) => ({
         id, title: m.title, artist: m.artist, album: m.album, albumArtist: m.albumArtist, genre: m.genre, year: m.year,
-        duration: m.duration, format: (file.name.split('.').pop() || '').toLowerCase(), mime: file.type, size: file.size,
+        duration: m.duration, format: (file.name.split('.').pop() || '').toLowerCase(), mime: file.type, container, size: file.size,
         fileName: file.name, folder: dir || '', hasCover: !!m.cover, addedAt: Date.now(), storage,
         fav: false, plays: 0, lastPlayed: 0, sourceId: (file.name.match(/\[([A-Za-z0-9_-]{6,})\]/) || [])[1] || '',
-      };
+      }) });
       t._n = norm(`${t.title} ${t.artist} ${t.album}`);
-      await db.put('tracks', strip(t));
       S.tracks.set(id, t);
     } catch (e) {
       S.importing.errors.push(`${file.name}: ${e.message || e}`);
@@ -350,28 +413,50 @@ function findDupes() {
 }
 
 // ---------------- reproductor ----------------
-let loadedId = null, objURL = null, loadEpoch = 0;
+// app.js es el único propietario del <audio>. `loader` aplica "la última intención válida gana".
+const loader = createLoader({
+  media: audio, readFile: loadAudio,
+  createURL: (b) => URL.createObjectURL(b), revokeURL: (u) => URL.revokeObjectURL(u),
+  sniff: async (f) => sniffContainer(new Uint8Array(await f.slice(0, 16).arrayBuffer())),
+});
+let ERRLOG = [];
+let playErr = null; // { trackId, gen, code, diag }
 async function loadTrack(t, autoplay = true, at = 0) {
   if (!t) return;
-  const epoch = ++loadEpoch;
-  try {
-    if (loadedId !== t.id) {
-      const f = await loadAudio(t);
-      if (epoch !== loadEpoch || cur()?.id !== t.id) return;
-      if (!f) throw new Error('El archivo ya no está en el almacenamiento de la app');
-      if (objURL) URL.revokeObjectURL(objURL);
-      objURL = URL.createObjectURL(f.type ? f : new Blob([f], { type: t.mime || 'audio/mp4' }));
-      audio.src = objURL; loadedId = t.id;
-      if (at) audio.addEventListener('loadedmetadata', () => { if (epoch === loadEpoch && loadedId === t.id) audio.currentTime = at; }, { once: true });
-    }
-    if (autoplay) await audio.play();
-  } catch (e) {
-    if (epoch !== loadEpoch || cur()?.id !== t.id) return;
-    if (e.name === 'NotAllowedError') return; // iOS: necesita gesto; se queda listo
-    toast('No se pudo reproducir «' + t.title + '»'); console.error(e);
-  }
-  if (epoch !== loadEpoch || cur()?.id !== t.id) return;
+  clearPlayError();
+  const r = await loader.load(t, { autoplay, at });
+  if (r.status === 'stale' || cur()?.id !== t.id) return; // una selección más reciente manda
+  if (r.status === 'error') reportPlayError(t, { code: r.code, error: r.error });
   updateUI(); setMediaSession(t);
+}
+function engineText() { return actx ? `Web Audio DSP (${actx.state})` : 'HTMLAudioElement directo'; }
+function shortOf(b) { return !b ? '' : b.sha === 'dev' ? 'dev (sin estampar)' : (b.short || String(b.sha).slice(0, 7)); }
+function reportPlayError(t, { code, error, mediaError }) {
+  if (code === 'SUPERSEDED' || code === 'AUTOPLAY_BLOCKED') return;
+  const mine = loader.loadedId === t.id && loader.owns(t.id);
+  // El MediaError nativo es la evidencia más fiable: si existe para esta fuente, manda.
+  if (!mediaError && mine && audio.error) { mediaError = audio.error; code = classify({ mediaError }); }
+  // play() rechazado y evento 'error' describen el MISMO fallo: un solo registro por carga.
+  const dup = playErr && playErr.trackId === t.id && playErr.gen === loader.gen;
+  if (dup && (playErr.diag.nativeCode || !mediaError)) return;
+  const diag = buildDiagnostic({ code, mediaError, error, track: t, media: audio, dsp: !!actx, context: actx?.state, build: BUILD,
+    container: mine && loader.state().container !== 'unknown' ? loader.state().container : t.container, mime: mine ? loader.state().mime : '' });
+  playErr = { trackId: t.id, gen: loader.gen, code, diag };
+  ERRLOG = dup ? [diag, ...ERRLOG.slice(1)] : pushBounded(ERRLOG, diag, 30); db.put('kv', ERRLOG, 'errlog').catch(() => {});
+  console.warn('[ISyMusic] playback', diag);
+  paintPlayError();
+}
+function clearPlayError() { playErr = null; player.classList.remove('has-err'); const el = $('.p-err'); if (el) { el.hidden = true; el.innerHTML = ''; } }
+function paintPlayError() {
+  const el = $('.p-err'), t = cur();
+  // Nunca mostrar el error de una pista que ya no es la seleccionada.
+  if (!playErr || !t || playErr.trackId !== t.id) return clearPlayError();
+  const x = explain(playErr.code, { dsp: !!actx });
+  el.hidden = false; player.classList.add('has-err');
+  el.innerHTML = `<b>${esc(x.title)}</b><p>${esc(x.detail)}</p>
+    <div class="acts">${x.actions.map((a) => ({ retry: '<button data-act="errRetry">Reintentar</button>', direct: '<button data-act="errDirect">Probar en modo directo</button>', copy: '<button data-act="errCopy">Copiar diagnóstico</button>' }[a])).join('')}</div>
+    <details><summary>Detalles técnicos</summary><pre>${esc(formatDiagnostic(playErr.diag))}</pre></details>`;
+  if (!player.classList.contains('open')) toast(`${x.title}: «${t.title}»`);
 }
 function playList(ids, start = 0, shuffle = false) {
   if (!ids.length) return;
@@ -393,7 +478,7 @@ function prev() {
   if (audio.currentTime > 3 || S.qi <= 0) { audio.currentTime = 0; return; }
   S.qi--; loadTrack(cur()); saveSoon();
 }
-function toggle() { if (!cur()) return; if (loadedId !== cur().id) return loadTrack(cur()); audio.paused ? audio.play().catch(() => {}) : audio.pause(); }
+function toggle() { if (!cur()) return; if (loader.loadedId !== cur().id || playErr) { if (playErr) loader.invalidate(); return loadTrack(cur()); } audio.paused ? audio.play().catch((e) => { const c = classify({ error: e }); if (c !== 'AUTOPLAY_BLOCKED' && c !== 'SUPERSEDED') reportPlayError(cur(), { code: c, error: e }); }) : audio.pause(); }
 function toggleShuffle() {
   const c = S.queue[S.qi]; S.shuffle = !S.shuffle;
   if (S.shuffle) { const rest = S.queue.filter((_, i) => i !== S.qi).sort(() => Math.random() - .5); S.queue = [c, ...rest]; S.qi = 0; }
@@ -428,7 +513,22 @@ function positionState() {
 
 // ---------------- UI del reproductor ----------------
 const mini = $('#mini'), player = $('#player');
-const orb = createOrbVisualizer({ player, audio });
+const orb = createOrbVisualizer({ player, audio, onNeedDSP: () => showDSPHelp() });
+function showDSPHelp() {
+  const m = document.createElement('div'); m.className = 'menu';
+  m.innerHTML = `<div><div class="mh"><div><b>El visualizador necesita Modo DSP</b><span>Analiza graves, medios y agudos del audio real.</span></div></div>
+    <div style="padding:6px 12px 4px;color:var(--tx2);font-size:14px;line-height:1.5">El Modo DSP pasa el audio por Web Audio (el mismo que usa el ecualizador). Es experimental en iPhone: si al bloquear la pantalla se corta el sonido, desactívalo en Ajustes → Ecualizador y la app vuelve al modo directo.</div>
+    <button class="mi" data-m="on"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="5"/></svg> Activar Modo DSP y mostrar visualizador</button>
+    <button class="mi" data-m="cancel" style="color:var(--tx3)">Ahora no</button></div>`;
+  document.body.append(m);
+  m.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-m]'); if (!b && e.target !== m) return; m.remove();
+    if (b?.dataset.m !== 'on') return;
+    EQS.on = true; await saveEQ(); buildDSP();
+    orb.setEnabled(true);
+    if (S.tab === 'settings') render(true);
+  });
+}
 const coverPaintEpoch = new WeakMap();
 async function paintCover(el, t) {
   const epoch = (coverPaintEpoch.get(el) || 0) + 1;
@@ -459,6 +559,7 @@ async function updateUI() {
   const fav = player.querySelector('.fav'); fav.innerHTML = I.heart; fav.classList.toggle('on', !!t.fav);
   player.querySelector('[data-act=shuffle]').classList.toggle('on', S.shuffle);
   const rb = player.querySelector('[data-act=repeat]'); rb.innerHTML = S.repeat === 'one' ? I.rep1 : I.rep; rb.classList.toggle('on', S.repeat !== 'off');
+  if (playErr && playErr.trackId !== t.id) clearPlayError();
   if (mini.dataset.id !== t.id) {
     mini.dataset.id = t.id;
     paintCover($('.mini-cover', mini), t);
@@ -536,7 +637,7 @@ function menu(t) {
     else if (k === 'pl') pickPlaylist(t);
     else if (k === 'cover') pickCover(t);
     else if (k === 'mb') { E.queue = [t.id, ...E.queue.filter((x) => x !== t.id)]; E.force.add(t.id); runEnrich(); }
-    else if (k === 'orig') { Object.assign(t, t.orig); delete t.orig; delete t.mb; if (t.coverSource === 'user' || t.coverSource?.startsWith('coverart')) { await db.del('covers', t.id); t.hasCover = false; coverURL.delete(t.id); delete t.coverSource; } await db.put('tracks', strip(t)); mini.dataset.id = ''; render(true); updateUI(); }
+    else if (k === 'orig') { Object.assign(t, t.orig); delete t.orig; delete t.mb; if (t.coverSource === 'user' || t.coverSource?.startsWith('coverart')) { await db.del('covers', t.id); t.hasCover = false; dropCover(t.id); delete t.coverSource; } await db.put('tracks', strip(t)); mini.dataset.id = ''; render(true); updateUI(); }
     else if (k === 'unpl') { const p = S.playlists.find((x) => x.id === S.sub.key); p.trackIds = p.trackIds.filter((x) => x !== t.id); await db.put('playlists', p); render(true); }
     else if (k === 'del') {
       if (!confirm(`¿Quitar «${t.title}» de la app? El archivo original no se toca.`)) return;
@@ -614,10 +715,85 @@ document.addEventListener('click', async (e) => {
       EQS.on = !EQS.on; await saveEQ();
       if (EQS.on) { buildDSP(); render(true); } else { await persistState(); location.reload(); }
     },
-    wipe: async () => { if (!confirm('¿Borrar TODA la biblioteca de esta app? Tus archivos originales no se tocan.')) return; audio.pause(); for (const t of list()) await deleteAudio(t); S.tracks.clear(); S.queue = []; S.qi = -1; await persistState(); render(); updateUI(); },
+    wipe: async () => { if (importLock.busy) return toast('Espera a que termine la importación'); if (!confirm('¿Borrar TODA la biblioteca de esta app? Tus archivos originales no se tocan.')) return; audio.pause(); for (const t of list()) await deleteAudio(t); S.tracks.clear(); S.queue = []; S.qi = -1; await persistState(); render(); updateUI(); },
   })[act]?.() ?? ACTIONS_EXTRA[act]?.();
 });
-const ACTIONS_EXTRA = {};
+const ACTIONS_EXTRA = {
+  updCheck: async () => { await updater.check(); const d = describeUpdate(updater.st, BUILD); toast(d.status === 'current' ? `Al día · build ${shortOf(BUILD)}` : d.text); },
+  updApply: () => applyUpdate(),
+  updDismiss: () => { updDismissed = updater.st.waitingBuild?.sha || 'any'; paintUpdateBanner(); },
+  copyDiag: async () => copyText(await collectDiagnostic(), 'Diagnóstico copiado'),
+  errCopy: async () => playErr && copyText(formatDiagnostic(playErr.diag) + '\n\n' + await collectDiagnostic(), 'Diagnóstico copiado'),
+  errRetry: () => { const t = cur(); if (!t) return; loader.invalidate(); loadTrack(t, true, audio.currentTime || 0); },
+  errDirect: async () => { EQS.on = false; await saveEQ(); await persistState({ resume: true }); location.reload(); },
+  errLog: () => {
+    const m = document.createElement('div'); m.className = 'menu';
+    m.innerHTML = `<div style="max-height:78vh;overflow:auto"><div class="mh"><div><b>Errores de reproducción recientes</b><span>Solo en este dispositivo. Máximo 30.</span></div></div>
+      ${ERRLOG.map((d) => `<details class="it" style="display:block;padding:8px 12px"><summary>${esc(d.code)} · ${esc(d.title || '')} · ${esc(new Date(d.at).toLocaleString())}</summary><pre>${esc(formatDiagnostic(d))}</pre></details>`).join('')}
+      <button class="mi" data-m="copy">Copiar todo</button><button class="mi" data-m="clear" style="color:var(--tx3)">Vaciar historial</button></div>`;
+    document.body.append(m);
+    m.addEventListener('click', async (e) => {
+      const b = e.target.closest('[data-m]'); if (!b) { if (e.target === m) m.remove(); return; }
+      m.remove();
+      if (b.dataset.m === 'copy') copyText(ERRLOG.map(formatDiagnostic).join('\n\n----\n'), 'Historial copiado');
+      else { ERRLOG = []; await db.put('kv', ERRLOG, 'errlog'); render(true); }
+    });
+  },
+};
+async function copyText(text, ok) {
+  try { await navigator.clipboard.writeText(text); return toast(ok); } catch {}
+  const ta = document.createElement('textarea'); ta.value = text; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;top:-1000px';
+  document.body.append(ta); ta.select(); let done = false; try { done = document.execCommand('copy'); } catch {}
+  ta.remove(); toast(done ? ok : 'No se pudo copiar');
+}
+async function collectDiagnostic() {
+  let est = {}, persisted = false; try { est = await navigator.storage.estimate(); persisted = await navigator.storage.persisted?.(); } catch {}
+  const u = updater.st, c = cur();
+  const lines = {
+    app: 'ISyMusic', version: BUILD.version, build: BUILD.sha, builtAt: BUILD.builtAt || 'dev', cache: BUILD.cache,
+    swController: u.controller ? shortOf(u.activeSW) || 'sí' : 'no', swWaiting: u.waiting ? shortOf(u.waitingBuild) || 'sí' : 'no',
+    serverBuild: u.serverBuild ? shortOf(u.serverBuild) : 'sin sondear', update: describeUpdate(u, BUILD).text,
+    standalone: String(matchMedia('(display-mode: standalone)').matches || !!navigator.standalone),
+    storage: await audioBackend(), persisted: String(!!persisted), usage: est.usage ? bytes(est.usage) : '?', quota: est.quota ? bytes(est.quota) : '?',
+    engine: engineText(), orb: orb.attached ? (orb.enabled ? 'visible' : 'oculto') : 'sin DSP', tracks: S.tracks.size,
+    current: c ? `${c.title} — ${c.artist || ''} (${c.format}, ${c.mime || 'sin mime'}, ${c.storage})` : 'ninguna',
+    media: `readyState=${audio.readyState} networkState=${audio.networkState} paused=${audio.paused}`,
+    errors: ERRLOG.length, ua: navigator.userAgent, at: new Date().toISOString(),
+  };
+  return Object.entries(lines).map(([k, v]) => `${k.padEnd(13)} ${v}`).join('\n') + (ERRLOG[0] ? '\n\nÚltimo error:\n' + formatDiagnostic(ERRLOG[0]) : '');
+}
+
+// ---------------- actualización segura ----------------
+let updDismissed = null;
+const editing = () => !!document.querySelector('.menu') || !!document.querySelector('.p-sheet:not([hidden])[data-kind=edit]');
+const updater = createUpdater({
+  build: BUILD,
+  isBusy: () => busyReason({ playing: !audio.paused, importing: importLock.busy, editing: editing() }),
+  // Antes de activar el build nuevo: cola, pista, posición y si sonaba quedan en IndexedDB.
+  beforeApply: async () => { const wasPlaying = !audio.paused; if (wasPlaying) audio.pause(); await persistState({ resume: wasPlaying, updatedFrom: BUILD.sha }); },
+  onChange: () => { paintUpdateBanner(); if (S.tab === 'settings') render(true); },
+});
+function swText() {
+  const u = updater.st;
+  if (!u.supported) return 'No disponible en este navegador';
+  if (!u.controller) return 'Sin controlador (primera carga)';
+  const a = u.activeSW; if (!a) return 'Activo';
+  return a.sha === BUILD.sha ? `Activo · ${shortOf(a)}` : `Activo · ${shortOf(a)} (distinto de la página)`;
+}
+function updPill() { const d = describeUpdate(updater.st, BUILD); return d.status === 'current' ? 'ok' : d.status === 'error' ? 'bad' : d.canApply ? 'warn' : ''; }
+function paintUpdateBanner() {
+  const el = $('#upd'), st = updater.st;
+  const show = st.waiting && updDismissed !== (st.waitingBuild?.sha || 'any') && updDismissed !== 'any';
+  el.hidden = !show; if (!show) return;
+  $('span', el).textContent = `Versión nueva lista (${shortOf(st.waitingBuild) || 'build nuevo'}). Tu biblioteca se conserva.`;
+}
+async function applyUpdate() {
+  const why = busyReason({ importing: importLock.busy, editing: editing() });
+  if (why) return toast(BUSY_TEXT[why] + ': aplica la actualización al terminar');
+  // La reproducción no bloquea una aplicación pedida por el usuario: se pausa y se guarda la posición.
+  const r = await updater.apply({ force: true });
+  if (!r.ok) toast(r.reason === 'none' ? 'No hay actualización pendiente' : BUSY_TEXT[r.reason] || 'No se pudo aplicar');
+}
 document.addEventListener('change', (e) => { if (e.target.matches('[data-sort]')) { S.sort = e.target.value; render(true); } });
 let qT; document.addEventListener('input', (e) => { if (e.target.id === 'q') { S.q = e.target.value; clearTimeout(qT); qT = setTimeout(renderResults, 80); } });
 $('#picker').addEventListener('change', (e) => { importFiles(e.target.files); e.target.value = ''; });
@@ -670,7 +846,8 @@ audio.addEventListener('pause', () => { updateUI(); navigator.mediaSession && (n
 audio.addEventListener('timeupdate', () => { tick(); if (Math.floor(audio.currentTime) % 5 === 0) saveSoon(); });
 audio.addEventListener('loadedmetadata', async () => {
   positionState();
-  const t = cur(); if (t && isFinite(audio.duration) && Math.abs((t.duration || 0) - audio.duration) > 1) { t.duration = audio.duration; db.put('tracks', strip(t)); }
+  // La duración se atribuye a la pista realmente cargada, no a la seleccionada en ese instante.
+  const t = S.tracks.get(loader.loadedId); if (t && loader.owns(t.id) && isFinite(audio.duration) && Math.abs((t.duration || 0) - audio.duration) > 1) { t.duration = audio.duration; db.put('tracks', strip(t)); }
 });
 audio.addEventListener('ended', () => { closeSession(true); next(true); });
 // Escucha real: acumula segundos solo con avance continuo (ignora seeks/pausas); 1 sesión por carga de pista.
@@ -688,15 +865,20 @@ function closeSession(ended) {
   sess = null;
 }
 audio.addEventListener('timeupdate', () => {
-  const c = cur(); if (!c) return;
+  // Estadísticas: cuentan para el audio que suena de verdad (loader.loadedId), no para cur().
+  const c = S.tracks.get(loader.loadedId); if (!c || !loader.owns(c.id)) return;
   if (!sess || sess.id !== c.id) { closeSession(false); sess = { id: c.id, sec: 0 }; lastT = audio.currentTime; return; }
   const dt = audio.currentTime - lastT; lastT = audio.currentTime;
   if (!audio.paused && dt > 0 && dt < 2) sess.sec += dt;
 });
 audio.addEventListener('playing', () => {
-  const t = cur(); if (t && S.history[0] !== t.id) { S.history.unshift(t.id); S.history = S.history.slice(0, 200); saveSoon(); }
+  const t = cur(); if (t && loader.owns(t.id) && S.history[0] !== t.id) { S.history.unshift(t.id); S.history = S.history.slice(0, 200); saveSoon(); }
 });
-audio.addEventListener('error', () => { const t = cur(); if (t && audio.src) toast(`Error al reproducir «${t.title}»: formato no soportado por este dispositivo`); });
+audio.addEventListener('error', () => {
+  // Solo cuenta si el error es de la fuente vigente; los de cargas anteriores se ignoran.
+  const t = cur(); if (!t || !audio.error || !loader.owns(t.id)) return;
+  reportPlayError(t, { code: classify({ mediaError: audio.error }), mediaError: audio.error });
+});
 window.addEventListener('online', () => {}); window.addEventListener('offline', () => toast('Sin conexión: tu música sigue disponible'));
 document.addEventListener('visibilitychange', () => { if (document.hidden) persistState(); });
 
@@ -723,7 +905,15 @@ function buildDSP() {
     tail.connect(analyser);
     orb.attach(analyser, actx);
   } catch (error) { console.warn('Visualizer unavailable', error); }
-  audio.addEventListener('play', () => actx.state !== 'running' && actx.resume());
+  audio.addEventListener('play', () => {
+    if (actx.state !== 'running') actx.resume().catch(() => {});
+    // Si el contexto no arranca, <audio> avanza pero suena mudo: lo decimos en vez de callarlo.
+    const gen = loader.gen;
+    setTimeout(() => {
+      const t = cur();
+      if (t && gen === loader.gen && loader.owns(t.id) && !audio.paused && actx.state !== 'running' && !playErr) reportPlayError(t, { code: 'AUDIO_CONTEXT', error: { name: 'AudioContextState', message: `state=${actx.state}` } });
+    }, 1800);
+  });
   document.addEventListener('visibilitychange', () => { if (!document.hidden && actx.state !== 'running') actx.resume(); });
   applyEQ();
 }
@@ -766,7 +956,7 @@ function pickCover(t) {
     const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.88));
     if (!t.orig) t.orig = { title: t.title, artist: t.artist, album: t.album, year: t.year };
     t.origHadCover = t.origHadCover ?? (t.hasCover && !t.coverSource);
-    await db.put('covers', blob, t.id); t.hasCover = true; t.coverSource = 'user'; coverURL.delete(t.id);
+    await db.put('covers', blob, t.id); t.hasCover = true; t.coverSource = 'user'; dropCover(t.id);
     await db.put('tracks', strip(t)); mini.dataset.id = ''; updateUI(); if (cur()?.id === t.id) setMediaSession(t); render(true); toast('Portada actualizada');
   };
   inp.click();
@@ -794,18 +984,19 @@ function startEnrich(ids) {
   Object.assign(E, { queue: ids, total: ids.length, ok: 0, none: 0, paused: false, error: '' });
   saveEnrich(); render(true); runEnrich();
 }
-async function applyMatch(t, data) {
-  if (!t.orig) t.orig = { title: t.title, artist: t.artist, album: t.album, year: t.year };
-  t.mb = data;
+// Caché persistente de MusicBrainz en kv (claves mb1|…), con TTL y límite de entradas.
+const mbCache = createMbCache({ store: { get: (k) => db.get('kv', k), set: (k, v) => db.put('kv', v, k), del: (k) => db.del('kv', k) } });
+const identifyCached = cachedIdentify(identify, mbCache);
+async function applyMatch(t, data, signal) {
   // Los tags del archivo mandan; MusicBrainz solo rellena huecos (y corrige si el usuario lo pidió).
-  const force = E.force.has(t.id);
-  if (force || !t.album) t.album = data.album;
-  if (force || !t.year) t.year = data.year;
-  if (force) { t.title = data.title; t.artist = data.artist; }
-  if (!t.hasCover || force && t.coverSource?.startsWith('coverart')) {
-    const c = await fetchCover(data, E.ctrl?.signal).catch(() => null);
-    if (c) { await db.put('covers', c.blob, t.id); t.hasCover = true; t.coverSource = c.source; coverURL.delete(t.id); }
-  }
+  // Se trabaja sobre una copia: si se cancela a mitad, la pista no queda a medio escribir.
+  const draft = { ...t };
+  const { needsCover } = mergeMatch(draft, data, { force: E.force.has(t.id) });
+  let cover = null;
+  if (needsCover) cover = await fetchCover(data, signal).catch((e) => { if (e.name === 'AbortError') throw e; return null; });
+  if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+  if (cover) { await db.put('covers', cover.blob, t.id); draft.hasCover = true; draft.coverSource = cover.source; dropCover(t.id); }
+  Object.assign(t, draft);
   t._n = norm(`${t.title} ${t.artist} ${t.album}`);
   await db.put('tracks', strip(t));
 }
@@ -819,8 +1010,9 @@ async function runEnrich() {
       E.ctrl = new AbortController();
       if (t) {
         try {
-          const r = await identify(t, E.ctrl.signal);
-          if (r.status === 'match') { await applyMatch(t, r.data); E.ok++; }
+          const r = await identifyCached(t, E.ctrl.signal);
+          if (E.ctrl.signal.aborted) break;
+          if (r.status === 'match') { await applyMatch(t, r.data, E.ctrl.signal); E.ok++; }
           else if (r.status === 'ambiguous') { E.review = [...E.review.filter((x) => x.id !== id), { id, candidates: r.candidates }]; }
           else E.none++;
           if (cur()?.id === id) { mini.dataset.id = ''; updateUI(); setMediaSession(t); }
@@ -854,7 +1046,7 @@ async function runEnrichPick(id, c) {
   // Re-identificar usando el título/artista elegidos (la búsqueda devolverá esa grabación como coincidencia exacta).
   const t = S.tracks.get(id); E.queue = E.queue.filter((x) => x !== id);
   const r = await identify({ ...t, title: c.title, artist: c.artist, duration: c.length ? c.length / 1000 : t.duration }).catch((e) => ({ status: 'err', e }));
-  if (r.status === 'match') { E.force.add(id); await applyMatch(t, r.data); E.force.delete(id); toast('Información aplicada'); }
+  if (r.status === 'match') { E.force.add(id); await applyMatch(t, r.data); E.force.delete(id); mbCache.set(t, r); toast('Información aplicada'); }
   else toast('No se pudo aplicar; queda como estaba');
   mini.dataset.id = ''; updateUI(); render(true);
 }
@@ -954,12 +1146,15 @@ Object.assign(ACTIONS_EXTRA, {
 
 // ---------------- arranque ----------------
 (async () => {
+  let st = null;
   try {
-    const [ts, pls, st] = await Promise.all([db.all('tracks'), db.all('playlists'), db.get('kv', 'state')]);
+    const [ts, pls] = await Promise.all([db.all('tracks'), db.all('playlists')]);
+    st = await db.get('kv', 'state');
     for (const t of ts) { t._n = norm(`${t.title} ${t.artist} ${t.album}`); S.tracks.set(t.id, t); }
     S.playlists = pls.sort((a, b) => a.createdAt - b.createdAt);
-    if (st) { Object.assign(S, { queue: st.queue.filter((id) => S.tracks.has(id)), shuffle: st.shuffle, repeat: st.repeat, history: st.history || [] }); S.qi = Math.min(st.qi, S.queue.length - 1); S.origQueue = S.queue.slice(); if (cur()) loadTrack(cur(), false, st.pos); }
+    if (st) { Object.assign(S, { queue: (st.queue || []).filter((id) => S.tracks.has(id)), shuffle: st.shuffle, repeat: st.repeat || 'off', history: st.history || [] }); S.qi = Math.min(st.qi, S.queue.length - 1); S.origQueue = S.queue.slice(); }
   } catch (e) { console.error(e); toast('No se pudo abrir la biblioteca'); }
+  try { ERRLOG = (await db.get('kv', 'errlog')) || []; } catch {}
   try { Object.assign(E, (await db.get('kv', 'enrich')) || {}); E.force = new Set(); } catch {}
   try { Object.assign(DS, (await db.get('kv', 'discovery')) || {}); } catch {}
   try { Object.assign(EQS, (await db.get('kv', 'eq')) || {}); if (EQS.on) buildDSP(); } catch {}
@@ -967,21 +1162,22 @@ Object.assign(ACTIONS_EXTRA, {
   render();
   if (E.queue.length && !E.paused) runEnrich(); updateUI();
   setTimeout(() => $('#splash').classList.add('out'), 250);
-  if ('serviceWorker' in navigator) {
-    let updateReloadPending = false, updateReloading = false;
-    const reloadWhenPaused = async () => {
-      if (!updateReloadPending || !audio.paused || updateReloading) return;
-      updateReloading = true;
-      updateReloadPending = false;
-      try { await persistState(); } catch {}
-      location.reload();
-    };
-    navigator.serviceWorker.addEventListener('controllerchange', () => {
-      if (updateReloadPending || updateReloading) return;
-      updateReloadPending = true;
-      if (audio.paused) reloadWhenPaused();
-      else audio.addEventListener('pause', reloadWhenPaused, { once: true });
-    });
-    navigator.serviceWorker.register('sw.js').catch(() => {});
+  // Restaurar cola, pista y posición. La posición solo se aplica si pertenece a esa misma pista.
+  if (st && cur()) {
+    const samePos = !st.trackId || st.trackId === cur().id;
+    loadTrack(cur(), !!st.resume, samePos ? st.pos || 0 : 0);
+    if (st.updatedFrom && st.updatedFrom !== BUILD.sha) toast(`Actualizado a ${shortOf(BUILD)} · ${S.tracks.size} canciones intactas`);
+    if (st.resume || st.updatedFrom) { st.resume = false; delete st.updatedFrom; db.put('kv', st, 'state').catch(() => {}); }
   }
+  await updater.register('sw.js');
+  // Punto seguro: recién abierta, sin reproducción, importación ni edición. Un intento por sesión.
+  let tried = false; try { tried = sessionStorage.getItem('isymusic.launchApply') === '1'; sessionStorage.setItem('isymusic.launchApply', '1'); } catch {}
+  if (!tried && updater.st.waiting && !busyReason({ playing: !audio.paused, importing: importLock.busy, editing: editing() })) updater.apply();
 })();
+
+// Superficie de QA de solo lectura (sin red, sin escritura): la usan las pruebas E2E y el diagnóstico.
+Object.defineProperty(window, 'ISyMusicDebug', { value: Object.freeze({
+  build: BUILD, orbStats: () => orb.stats(), orbReset: () => orb.resetStats(), orbRunning: () => orb.running,
+  loaded: () => ({ id: loader.loadedId, gen: loader.gen, cur: cur()?.id || null, title: cur()?.title || null }),
+  update: () => ({ ...updater.st }), errors: () => ERRLOG.slice(), tracks: () => S.tracks.size, engine: () => engineText(),
+}) });

@@ -205,3 +205,42 @@ details pre{white-space:pre-wrap;font-family:var(--mono)}
 .field{width:100%;background:var(--bg3);border:1px solid var(--line);border-radius:8px;color:var(--tx);font:inherit;font-size:16px;padding:11px 12px;outline:0}
 .field:focus{border-color:var(--ac)}
 #tabs button span{white-space:nowrap}
+
+/* ---------- V2: visualizador ---------- */
+.p-orb{background:radial-gradient(ellipse at 50% 55%,#251c3d 0,#120f1c 62%,#0b0a10 100%)}
+.orb-halo{--orb-high:0;position:absolute;width:62%;aspect-ratio:1;border-radius:50%;background:radial-gradient(circle,rgba(166,109,255,.32) 0,rgba(166,109,255,0) 68%);transform:scale(calc(.9 + .45 * var(--orb-high)));opacity:calc(.45 + .55 * var(--orb-high));will-change:transform,opacity}
+.orb-ball{position:relative;will-change:transform;box-shadow:0 0 calc(18px + 40px * var(--orb-high)) rgba(166,109,255,.6),inset -10px -14px 30px rgba(20,8,48,.55)}
+.p-orb:not(.live) .orb-ball{transform:none}
+.orb-toggle{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:6px 12px 6px 9px;border:1px solid rgba(255,255,255,.22);background:rgba(16,14,22,.78);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);font-weight:550}
+.orb-toggle svg{width:17px;height:17px}
+.orb-toggle.needs-dsp{opacity:.85}
+#player.orb-on .p-cover{visibility:hidden}
+
+/* ---------- V2: error de reproducción ---------- */
+.p-err{background:rgba(255,79,109,.08);border:1px solid rgba(255,79,109,.28);border-radius:12px;padding:12px 14px;margin:8px 0 2px;font-size:14px}
+.p-err b{display:block;color:var(--tx);font-weight:600}
+.p-err p{margin:3px 0 0;color:var(--tx2);font-size:13px}
+.p-err .acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.p-err .acts button{border:1px solid var(--line);background:var(--bg3);border-radius:99px;padding:7px 13px;font-size:13px;min-height:34px}
+.p-err details{margin-top:8px}
+.p-err pre,.diag pre{max-height:220px;overflow:auto;background:#0d0d10;border-radius:8px;padding:10px;color:var(--tx2);font-size:11px;line-height:1.45}
+
+/* ---------- V2: actualización ---------- */
+#upd{position:fixed;z-index:65;left:max(10px,env(safe-area-inset-left));right:max(10px,env(safe-area-inset-right));top:calc(var(--st) + 8px);display:flex;align-items:center;gap:10px;background:#1f2a22;border:1px solid #2f5a3c;border-radius:12px;padding:8px 8px 8px 14px;font-size:13.5px;box-shadow:0 8px 28px rgba(0,0,0,.45)}
+#upd span{flex:1;min-width:0}
+#upd [data-act=updApply]{background:var(--ac);color:#06210f;font-weight:650;border-radius:99px;padding:7px 14px;min-height:34px}
+#upd .x{width:34px;height:34px;display:grid;place-items:center;color:var(--tx2)}
+#upd .x svg{width:18px;height:18px}
+.diag .it span.m{font-family:var(--mono);font-size:12.5px;overflow-wrap:anywhere}
+.group a.it{color:inherit;text-decoration:none}
+.it .pill{font-family:var(--mono);font-size:11.5px;padding:3px 8px;border-radius:99px;background:var(--bg3);color:var(--tx2)}
+.it .pill.ok{color:var(--ac)}.it .pill.warn{color:var(--eq3)}.it .pill.bad{color:var(--eq1)}
+.btnrow{display:flex;gap:8px;flex-wrap:wrap;padding:12px 16px}
+.btnrow .btn{margin:0;padding:10px 16px;font-size:14px}
+/* Con un error visible, la portada cede espacio y el panel nunca tapa los controles */
+.p-main{min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none}
+.p-main::-webkit-scrollbar{display:none}
+#player.has-err .p-art{max-width:min(30vh,60%)}
+#player.has-err .p-art .p-cover{max-height:30vh}
+.p-err details pre{max-height:22vh}
+#toast{border-radius:14px;text-align:center}
