@@ -133,6 +133,17 @@ try {
   await page.click('#player [data-act=toggle]'); await settle(300); await page.click('#player [data-act=close]'); await settle(500);
   check('reproductor cerrado: visualizador detenido', !(await dbg(() => ISyMusicDebug.orbRunning())));
   check('una sola instancia de AudioContext (motor DSP)', /Web Audio DSP \(running\)/.test(await dbg(() => ISyMusicDebug.engine())));
+  // Segundo plano simulado (Chromium no suspende el contexto como iOS: aquí se valida la lógica, no WebKit).
+  const hide = (h) => page.evaluate((h) => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => h }); document.dispatchEvent(new Event('visibilitychange')); }, h);
+  const routeNow = () => page.evaluate(() => ({ ...ISyMusicDebug.dspRoute(), mainMuted: document.querySelector('#audio').muted, mainPaused: document.querySelector('#audio').paused }));
+  const fgBefore = await routeNow();
+  check('DSP visible: suena la ruta ecualizada (principal en mute)', fgBefore.route === 'dsp' && fgBefore.mainMuted && !fgBefore.mainPaused, JSON.stringify(fgBefore));
+  await hide(true); const bg = await routeNow(); await settle(600); const bg2 = await routeNow();
+  check('DSP al salir de la app: principal sin mute y sonando, sombra en pausa', bg.route === 'direct' && !bg.mainMuted && !bg2.mainPaused && bg2.shadowPaused, JSON.stringify(bg2));
+  await hide(false); await page.waitForFunction(() => ISyMusicDebug.dspRoute().route === 'dsp', null, { timeout: 5000 }).catch(() => {});
+  const fg = await routeNow();
+  check('DSP al volver: ecualizador reanudado y sincronizado', fg.route === 'dsp' && fg.drift <= 0.25 && !fg.mainPaused, JSON.stringify(fg));
+  await page.evaluate(() => { delete document.hidden; });
 
   // ---------- 7. Ajustes con identidad ----------
   await tab('settings'); await page.evaluate(() => { const v = document.querySelector('#view'); v.scrollTop = v.scrollHeight; }); await settle(400);

@@ -79,7 +79,7 @@ export function explain(code, ctx = {}) {
 }
 
 /** Diagnóstico estructurado; solo incluye lo que tiene evidencia (sin campos inventados). */
-export function buildDiagnostic({ code, mediaError, error, track, media, context, dsp, storage, build, container, mime, now = Date.now() }) {
+export function buildDiagnostic({ code, mediaError, error, track, media, context, dsp, route, storage, build, container, mime, now = Date.now() }) {
   const d = { code, at: new Date(now).toISOString() };
   if (mediaError) { d.nativeCode = mediaError.code; if (mediaError.message) d.nativeMessage = mediaError.message; }
   if (error) { d.errorName = error.name || 'Error'; if (error.message) d.errorMessage = String(error.message).slice(0, 300); }
@@ -89,6 +89,7 @@ export function buildDiagnostic({ code, mediaError, error, track, media, context
   if (media) { d.readyState = media.readyState; d.networkState = media.networkState; d.currentTime = +(media.currentTime || 0).toFixed(2); if (isFinite(media.duration)) d.duration = +media.duration.toFixed(2); }
   d.engine = dsp ? 'webaudio-dsp' : 'html-audio-direct';
   if (context) d.audioContext = context;
+  if (route) d.dspRoute = route;
   if (build) d.build = `${build.version}+${build.short || String(build.sha).slice(0, 7)}`;
   return d;
 }

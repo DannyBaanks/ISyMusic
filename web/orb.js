@@ -47,7 +47,7 @@ const PREF = 'isymusic.orb';
 const readPref = () => { try { return localStorage.getItem(PREF) === '1'; } catch { return false; } };
 const writePref = (v) => { try { localStorage.setItem(PREF, v ? '1' : '0'); } catch {} };
 
-export function createOrbVisualizer({ player, audio, onNeedDSP = () => {}, clock = () => performance.now() }) {
+export function createOrbVisualizer({ player, audio, onNeedDSP = () => {}, clock = () => performance.now(), live = () => true }) {
   const button = player.querySelector('.orb-toggle');
   const panel = player.querySelector('.p-orb');
   const ball = panel.querySelector('.orb-ball');
@@ -75,7 +75,7 @@ export function createOrbVisualizer({ player, audio, onNeedDSP = () => {}, clock
     return orbCanAnimate({ enabled: enabled && !!analyser, visible: !document.hidden,
       playing: !audio.paused && !audio.ended && !audio.seeking,
       open: player.classList.contains('open'), reduced: motion.matches,
-      running: context?.state === 'running' });
+      running: context?.state === 'running' && live() }); // live: el audio audible pasa por el grafo
   }
   function stop() {
     if (frame !== null) cancelAnimationFrame(frame);
@@ -140,6 +140,12 @@ export function createOrbVisualizer({ player, audio, onNeedDSP = () => {}, clock
       analyser = node; context = ctx; bins = new Uint8Array(node.frequencyBinCount);
       reader = createBandReader(ctx.sampleRate, node.fftSize, node.frequencyBinCount);
       context.addEventListener('statechange', sync);
+      sync();
+    },
+    detach() {
+      if (!analyser) return;
+      context.removeEventListener('statechange', sync);
+      analyser = context = bins = reader = null;
       sync();
     },
   };

@@ -48,3 +48,12 @@ Demo pública: NO activar sin G5 + autorización explícita de Danny.
 - Bola ausente en iPhone: INFERRED shell antiguo servido por el SW v7 (SWR + precache vía caché HTTP). Sin identidad de build no se puede demostrar a posteriori.
 - «Testarudo Y Al Rescate»: causa NOT_DEMONSTRATED; hipótesis INFERRED: MP3 en OPFS sin `type` declarado como `audio/mp4`. V2 usa el MIME del contenedor detectado.
 - Siguiente: protocolo iPhone en `docs/V2-REPORT.md` §8; con el diagnóstico copiado, cerrar la causa del error. Luego V3 (iLoader).
+
+## 2026-11-30 (6) — EQ sin cortar la reproducción en segundo plano (Claude)
+
+- Síntoma (Danny, iPhone): con Modo DSP activo, la música se detiene al salir de la app o bloquear la pantalla.
+- Causa (INFERRED, coherente con WebKit): el `<audio>` principal pasaba por `createMediaElementSource`; iOS suspende el `AudioContext` en segundo plano y ese elemento no puede volver a la salida directa una vez capturado.
+- Arreglo: `web/dsp-route.js`. El `<audio>` principal (cola, Media Session, `ended`) **nunca** se captura. Un `<audio>` sombra sincronizado pasa por el EQ/visualizador. Ruta `dsp` = principal en mute + compuerta abierta; ruta `direct` = principal audible. Se vuelve a `direct` (unmute primero) en `visibilitychange` oculto, `pagehide`, contexto no `running`, pausa externa o desfase > 0,25 s; se regresa a `dsp` solo con todo listo. Desactivar el DSP ya no recarga la app.
+- Coste asumido: en segundo plano el EQ y la bola se pausan (suena sin ecualizar) y se reanudan al volver. Dos decodificaciones mientras la app está visible con DSP.
+- Pruebas: 80/80 unitarias (`tests/dsp-route.test.mjs` incluye invariante aleatorio «si el principal suena, se oye algo y nunca doble»). E2E Chromium 30/31: 3 checks nuevos de ruta DSP PASS; el FAIL `page.reload ERR_ABORTED` (migración desde build antiguo) ocurre igual sin este cambio en este contenedor.
+- NOT_DEMONSTRATED en iPhone: que WebKit deje sonar el principal tras el unmute en `visibilitychange`, Centro de control con el principal en mute, auriculares Bluetooth, llamadas. `ISyMusicDebug.dspRoute()` y «Motor de audio» en Ajustes muestran la ruta.
