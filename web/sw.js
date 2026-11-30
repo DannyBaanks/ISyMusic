@@ -12,6 +12,9 @@
 // @@BUILD_START@@
 const BUILD = { version: '2.0.0', sha: 'dev', builtAt: '', cache: 'isymusic-shell-2.0.0-dev' };
 // @@BUILD_END@@
+// @@INTEGRITY_START@@
+const INTEGRITY = {};
+// @@INTEGRITY_END@@
 const P = 'isymusic-shell-';
 const V = BUILD.cache;
 const SHELL = ['index.html', 'app.css', 'app.js', 'build-info.js', 'build.json', 'db.js', 'meta.js', 'enrich.js', 'discovery.js', 'orb.js', 'dsp-route.js', 'features.js', 'viewport.js', 'playback.js', 'mb-cache.js', 'update.js', 'importer.js', 'tag-write.js', 'ipa-link.js', 'longpress.js', 'queue-ops.js', 'dupes.js', 'manifest.webmanifest', 'guia-discovery.html', 'guide/discovery-conectar.png', 'icons/icon.svg', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
@@ -21,7 +24,6 @@ const LEGACY = /^isymusic-shell-v\d+$/;
 
 self.addEventListener('install', (e) => {
   e.waitUntil((async () => {
-    const c = await caches.open(V);
     const got = await Promise.all(SHELL.map(async (p) => {
       const r = await fetch(new Request(p, { cache: 'reload' }));
       if (!r.ok) throw new Error(`precache ${p}: HTTP ${r.status}`);
@@ -31,7 +33,18 @@ self.addEventListener('install', (e) => {
       const served = await got.find(([p]) => p === 'build.json')[1].clone().json();
       if (served.sha !== BUILD.sha) throw new Error(`build mixto: sw=${BUILD.sha} servidor=${served.sha}`);
     }
-    await Promise.all(got.map(([p, r]) => c.put(p, r)));
+    if (BUILD.sha !== 'dev') {
+      if (Object.keys(INTEGRITY).length !== SHELL.length) throw new Error('integridad incompleta');
+      await Promise.all(got.map(async ([p, r]) => {
+        const bytes = await r.clone().arrayBuffer();
+        const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map((b) => b.toString(16).padStart(2, '0')).join('');
+        if (!INTEGRITY[p] || INTEGRITY[p] !== hash) throw new Error(`integridad inválida: ${p}`);
+      }));
+    }
+    try {
+      const c = await caches.open(V);
+      await Promise.all(got.map(([p, r]) => c.put(p, r)));
+    } catch (err) { await caches.delete(V); throw err; }
     // Migración desde v1..v7: esas versiones no saben pedir la activación; su página ya recarga
     // al cambiar de controlador solo cuando el audio está en pausa.
     if ((await caches.keys()).some((k) => LEGACY.test(k))) self.skipWaiting();

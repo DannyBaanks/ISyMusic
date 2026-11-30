@@ -6,6 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import vm from 'node:vm';
+import { createHash, webcrypto } from 'node:crypto';
 import { busyReason, describeUpdate, createUpdater } from '../web/update.js';
 import { BUILD } from '../web/build-info.js';
 
@@ -80,20 +81,24 @@ test('updater: no aplica si hay trabajo en curso; aplica tras persistir y recarg
 });
 
 // --------- Service Worker real en un sandbox vm ---------
-function loadSW({ build, served, keys = [] }) {
+function loadSW({ build, served, keys = [], broken = null }) {
+  const files = Object.fromEntries(SHELL.map((p) => [p, p === 'build.json' ? JSON.stringify(served) : `file:${p}`]));
+  const hashes = Object.fromEntries(Object.entries(files).map(([p, content]) => [p, createHash('sha256').update(content).digest('hex')]));
   const listeners = {}, caches = new Map(), deleted = [];
   let skipped = 0, claimed = 0;
   const mkCache = (n) => { if (!caches.has(n)) caches.set(n, new Map()); const m = caches.get(n);
     return { put: async (k, r) => m.set(String(k), r), match: async (k) => m.get(typeof k === 'string' ? k : new URL(k.url).pathname.split('/').pop()) }; };
   for (const k of keys) caches.set(k, new Map());
   const ctx = {
-    URL, Request: class { constructor(u, o) { this.url = 'https://x.test/ISyMusic/' + u; this.cache = o?.cache; } }, console,
+    URL, crypto: webcrypto, Request: class { constructor(u, o) { this.url = 'https://x.test/ISyMusic/' + u; this.cache = o?.cache; } }, console,
     self: { registration: { scope: 'https://x.test/ISyMusic/' }, addEventListener: (k, f) => (listeners[k] = f), skipWaiting: () => skipped++, clients: { claim: async () => claimed++ } },
     caches: { open: async (n) => mkCache(n), keys: async () => [...caches.keys()], delete: async (k) => { deleted.push(k); return caches.delete(k); } },
     fetch: async (req) => { assert.equal(req.cache, 'reload', 'precache sin caché HTTP'); const name = req.url.split('/ISyMusic/')[1];
-      return { ok: true, clone() { return this; }, json: async () => served, name }; },
+      if (broken?.network === name) throw new Error('network');
+      const content = broken?.asset === name ? 'altered' : files[name];
+      return { ok: broken?.missing !== name, status: 404, clone() { return this; }, json: async () => JSON.parse(content), arrayBuffer: async () => new TextEncoder().encode(content).buffer, name }; },
   };
-  vm.runInNewContext(sw.replace(/\/\/ @@BUILD_START@@\n[\s\S]*?\/\/ @@BUILD_END@@/, `const BUILD = ${JSON.stringify(build)};`), ctx);
+  vm.runInNewContext(sw.replace(/\/\/ @@BUILD_START@@\n[\s\S]*?\/\/ @@BUILD_END@@/, `const BUILD = ${JSON.stringify(build)};`).replace(/\/\/ @@INTEGRITY_START@@\n[\s\S]*?\/\/ @@INTEGRITY_END@@/, `const INTEGRITY = ${JSON.stringify(hashes)};`), ctx);
   const run = async (k) => { let p; listeners[k]({ waitUntil: (x) => (p = x) }); await p; };
   return { run, caches, deleted, get skipped() { return skipped; }, get claimed() { return claimed; } };
 }
@@ -150,4 +155,16 @@ test('updater comprueba actividad otra vez tras persistir y fuerza solo reproduc
   assert.equal((await p).reason, 'enriching'); assert.ok(!reg.waiting.msgs.includes('SKIP_WAITING'));
   assert.equal((await u.apply({ force: true })).reason, 'enriching');
   busy = 'importing'; assert.equal((await u.apply({ force: true })).reason, 'importing');
+});
+
+
+test('SW install: rechaza assets antiguos, alterados, ausentes y fallos de red; permite reintento', async () => {
+  for (const broken of [{ asset: 'app.js' }, { asset: 'app.css' }, { missing: 'meta.js' }, { network: 'app.js' }]) {
+    const s = loadSW({ build: B2, served: B2, keys: ['isymusic-shell-old'], broken });
+    await assert.rejects(s.run('install'));
+    assert.ok(s.caches.has('isymusic-shell-old'));
+    assert.equal(s.caches.get(B2.cache)?.size || 0, 0);
+  }
+  const s = loadSW({ build: B2, served: B2, keys: ['isymusic-shell-old'] });
+  await s.run('install'); assert.equal(s.caches.get(B2.cache).size, SHELL.length);
 });
