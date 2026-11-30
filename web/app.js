@@ -1076,7 +1076,8 @@ function renderDiscovery() {
   let h = `<div class="top"><div class="brand">${EQ(DS.running)} Discovery</div></div><h1>Descubre.</h1>`;
   if (!DS.key || !DS.relay) {
     return h + `<div class="group"><div class="it" style="display:block;color:var(--tx2);font-size:14px;line-height:1.55">
-      Discovery usa tu biblioteca y lo que escuchas para encontrarte música nueva con un modelo de NVIDIA. Es opcional: el reproductor funciona igual sin él. Necesitas dos cosas:<br><br>
+      Discovery usa tu biblioteca y lo que escuchas para encontrarte música nueva con un modelo de NVIDIA. Es opcional: el reproductor funciona igual sin él. Necesitas dos cosas:
+      <button class="btn" data-act="dsGuide" style="margin:12px 0 4px">Ver guía paso a paso</button><br><br>
       <b style="color:var(--tx)">1. Una API key de NVIDIA.</b> Entra en NVIDIA, genera una clave (empieza por <span class="mono">nvapi-</span>) y pégala abajo.
       <br><a class="btn ghost" href="https://build.nvidia.com/settings/api-keys" target="_blank" rel="noopener">Obtener API key de NVIDIA</a><br><br>
       <b style="color:var(--tx)">2. La URL de tu relay.</b> NVIDIA no acepta llamadas directas desde una app web, así que se usa un pequeño programa intermediario que corre en tu ordenador. Arráncalo, publícalo con Tailscale y pega aquí su dirección, que tiene esta forma:
@@ -1150,6 +1151,13 @@ Object.assign(ACTIONS_EXTRA, {
     try { const r = await testConnection({ key: DS.key, relay: DS.relay }); DS.conn = ''; toast(`Discovery conectado (${r.ms} ms)`); saveDS(); }
     catch (e) { DS.conn = 'No se pudo conectar: ' + e.message; DS.key = ''; }
     render(true);
+  },
+  dsGuide: () => {
+    if ($('#guide')) return;
+    const g = document.createElement('div'); g.id = 'guide'; g.setAttribute('role', 'dialog'); g.setAttribute('aria-label', 'Guía de Discovery');
+    g.innerHTML = '<div class="g-top"><b>Guía de Discovery</b><button class="g-x" aria-label="Cerrar guía">Cerrar</button></div><iframe src="guia-discovery.html" title="Guía paso a paso"></iframe>';
+    g.querySelector('.g-x').onclick = () => g.remove();
+    document.body.appendChild(g);
   },
   dsConsent: () => { DS.consentLib = $('#dsCLib').checked; DS.consentStats = $('#dsCStats').checked; if (!DS.consentLib && !DS.consentStats) return toast('Sin ninguno de los dos, Discovery no puede personalizar'); saveDS(); render(true); },
   dsRun: () => dsRun(), dsStop: () => DS.ctrl?.abort(),

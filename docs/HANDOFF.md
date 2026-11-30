@@ -66,3 +66,14 @@ Demo pública: NO activar sin G5 + autorización explícita de Danny.
 - Coste asumido: en segundo plano el EQ y la bola se pausan (suena sin ecualizar) y se reanudan al volver. Dos decodificaciones mientras la app está visible con DSP.
 - Pruebas: 80/80 unitarias (`tests/dsp-route.test.mjs` incluye invariante aleatorio «si el principal suena, se oye algo y nunca doble»). E2E Chromium 30/31: 3 checks nuevos de ruta DSP PASS; el FAIL `page.reload ERR_ABORTED` (migración desde build antiguo) ocurre igual sin este cambio en este contenedor.
 - NOT_DEMONSTRATED en iPhone: que WebKit deje sonar el principal tras el unmute en `visibilitychange`, Centro de control con el principal en mute, auriculares Bluetooth, llamadas. `ISyMusicDebug.dspRoute()` y «Motor de audio» en Ajustes muestran la ruta.
+
+## 2026-11-30 — Guía ilustrada de Discovery (PR #1)
+- Botón "Ver guía paso a paso" en el onboarding de Discovery: abre `web/guia-discovery.html` en una hoja a pantalla
+  completa (iframe, no navega fuera de la app, la música sigue). 10 pasos: API key (1-4) y relay (5-9) con ilustraciones
+  SVG propias (las webs de NVIDIA/Tailscale pueden cambiar; se marcan como referencia) y captura real de ISyMusic con datos
+  ficticios (paso 10). Tabla de problemas frecuentes.
+- PDF A4: `web/guia-discovery.pdf` (enlace "Descargar PDF" en la guía). Regenerar ambos recursos con
+  `node scripts/build-guide.mjs` tras cambiar la guía o la pantalla de Discovery.
+- Guía y captura en el precache del SW (offline); el PDF se cachea al abrirlo.
+- Tests: 86/86 unitarios (`tests/guide.test.mjs`). E2E 30/31: el FAIL `page.reload ERR_ABORTED` se reproduce igual sin
+  estos cambios en este contenedor. NOT_DEMONSTRATED en iPhone físico (iframe, descarga del PDF).
