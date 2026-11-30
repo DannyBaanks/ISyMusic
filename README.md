@@ -7,7 +7,7 @@ Reproductor de música offline, instalable como PWA en iPhone. Gratis, sin anunc
 Nació como frontend de [iLoader Music](https://github.com/nab138/iloader) (que lleva las canciones al iPhone), pero no lo necesita:
 importa cualquier audio desde Archivos.
 
-Stack: HTML + CSS + JS vanilla (módulos ES), cero dependencias, cero build.
+Stack: HTML + CSS + JS vanilla (módulos ES), cero dependencias de runtime. Único paso de build: estampar la identidad (`scripts/stamp-build.mjs`) en GitHub Actions.
 
 | Archivo | Qué hace |
 |---|---|
@@ -15,7 +15,12 @@ Stack: HTML + CSS + JS vanilla (módulos ES), cero dependencias, cero build.
 | `web/app.js` | Estado, vistas, cola/aleatorio/repetir, favoritos, playlists, Media Session, import, respaldo |
 | `web/meta.js` | Lector de tags MP4/M4A (iTunes `ilst`, `covr`, `mvhd`) e ID3v2 (MP3, `APIC`); limpia `[id]`, `(1)` del nombre |
 | `web/db.js` | Catálogo en IndexedDB; audio en OPFS si Safari permite escribir, si no Blob en IndexedDB (nunca en ambos) |
-| `web/sw.js` | Cachea solo el shell (offline); el audio no pasa por el SW |
+| `web/sw.js` | Una caché atómica por build (`isymusic-shell-<versión>-<sha>`), verificada contra `build.json`; solo intercepta su scope; nunca toca el audio |
+| `web/build-info.js` · `build.json` | Identidad del build (versión, SHA, fecha, caché). En el repo vale `dev`; CI la estampa con el SHA publicado |
+| `web/update.js` | Ciclo de actualización push-based: build activo / en espera / publicado, aplicación segura |
+| `web/playback.js` | Cargador con generaciones (la última intención gana), errores tipados, detección de contenedor, diagnóstico |
+| `web/orb.js` | Visualizador "Bola" V2: consume el `AnalyserNode` del DSP, ≤30 Hz, sin asignaciones por frame |
+| `web/importer.js` · `mb-cache.js` | Importación exclusiva con reversión; caché persistente de MusicBrainz (TTL + límite) |
 
 ## Desarrollo local / probar con tu propio HTTPS
 
@@ -43,6 +48,14 @@ Una vez importadas, la app funciona sin red y sin que la PC esté encendida.
 - Standalone, status bar translúcida, safe areas, `prefers-reduced-motion`.
 - Lo que NO da una PWA: aparecer dentro de la app Música, Siri, CarPlay, widgets. Eso exige app nativa.
 
+## V2 — Estabilidad, diagnóstico y observabilidad (2026-11-30)
+- **Ajustes → App**: versión, SHA corto, fecha del build, caché activa, estado del Service Worker, instalación, almacenamiento (OPFS/IndexedDB) y motor de audio real (HTMLAudioElement directo o Web Audio DSP). Botones *Buscar actualizaciones* y *Copiar diagnóstico*; historial local de errores (máx. 30).
+- **Actualizaciones**: el SW nuevo queda en espera; aviso discreto *Versión nueva lista · Aplicar*. Al aplicar se guardan cola, pista, posición y si sonaba; IndexedDB y OPFS no se tocan. Al abrir la app (sin reproducción ni importación) se aplica sola. Desde v1..v7 se migra automáticamente.
+- **Errores de reproducción tipados** con panel discreto: mensaje humano, detalles técnicos plegables, *Reintentar*, *Probar en modo directo* (si DSP), *Copiar diagnóstico*.
+- **Concurrencia**: generaciones de carga; audio, portada, metadatos, Media Session, estadísticas y restauración de posición pertenecen a la misma pista vigente.
+- **Bola V2**: botón *Visualizador* siempre visible; si falta DSP explica cómo activarlo.
+- Informe completo: `docs/V2-REPORT.md`. Capturas: `docs/v2/`.
+
 ## Estado de evidencia (2026-11-29)
 | Punto | Estado |
 |---|---|
@@ -69,13 +82,14 @@ Una vez importadas, la app funciona sin red y sin que la PC esté encendida.
 
 ## Tests
 `node --test tests/*.test.mjs` (requiere ffmpeg; fixtures sintéticos, sin música real). CI corre lo mismo antes de publicar.
-Última corrida local (2026-11-29): **30/30 PASS**, `node --check` en módulos JS y `git diff --check` PASS.
+E2E en navegador (local, no en CI): `node tests/e2e/run.mjs` (Playwright/Chromium con viewport de iPhone; capturas en `tests/e2e/out/`).
+Última corrida local (2026-11-30): **66/66 PASS** unitarias, **29/29** checks E2E en Chromium. WebKit no disponible en el entorno; nada de esto equivale a validación física en iPhone.
 
 ## Engine (opcional, en diseño)
 Ver `docs/ENGINE_CONTRACT.md` y `docs/HANDOFF.md`. La app no depende de ningún motor.
 
 ## Rollback
-GitHub Pages publica `web/` de `main`: `git revert <commit>` y push. El SW usa caché versionada `isymusic-shell-vN` (actual: `v7`, incluye `orb.js`);
-la biblioteca (IndexedDB `isymusic` + OPFS `isymusic-audio`) no se toca en actualizaciones.
+GitHub Pages publica `web/` de `main`: `git revert <commit>` y push. Cada build tiene su caché `isymusic-shell-<versión>-<sha>`, así que un revert también es un build nuevo
+que el iPhone detecta y aplica igual. La biblioteca (IndexedDB `isymusic` + OPFS `isymusic-audio`) no se toca en actualizaciones.
 
 Licencia MIT.

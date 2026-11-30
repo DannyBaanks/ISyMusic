@@ -37,3 +37,14 @@ Demo pública: NO activar sin G5 + autorización explícita de Danny.
 - `isymem projects`: no hay `~/.config/isyco-memory/config.json` en el sandbox; no se creó banco vacío. `rtk gain`: `No tracking data yet`. `ziggrep` no está en PATH; se usó `grep`.
 - No demostrados: UI de navegador real, bola/EQ en iPhone, segundo plano/bloqueo largo, modo avión ni `controllerchange` en Safari. El handoff previo reporta bloqueo USB/WDA; no se resolvió desde el sandbox.
 - Pendientes: desbloqueo físico del iPhone; validar EQ/bola iOS; Portada Viva con endpoint generativo; caché MusicBrainz; controles Media Session ±10 s; sync iLoader; listas virtualizadas; relay persistente.
+
+## 2026-11-30 (5) — V2 estabilidad, diagnóstico y observabilidad (Claude)
+
+- Base: `origin/main` en `2a02dfc`, 30/30. Commits V2: `6847b25` `934b7f3` `5569637` `287ceb7` `2479087` `6edf010` + docs. Push sin force.
+- Identidad por build estampada en CI (`scripts/stamp-build.mjs`, `GITHUB_SHA`) en `build-info.js`, `build.json` y `sw.js`. Pages verificado sirviendo `6edf010`.
+- SW V2: caché por build, precache `cache:'reload'` verificado contra `build.json`, solo su scope, sin skipWaiting salvo migración v1..v7.
+- Ajustes → App con SHA/caché/SW/motor; *Buscar actualizaciones*, *Aplicar*, *Copiar diagnóstico*; banner de actualización; errores tipados con panel; generaciones de carga; Bola V2 (≤30 Hz); importación exclusiva con reversión; caché MusicBrainz; listas incrementales.
+- Pruebas: 66/66 unitarias; E2E `node tests/e2e/run.mjs` 29/29 en Chromium (iPhone 13 viewport). WebKit BLOCKED (no instalado). iPhone físico NOT_DEMONSTRATED.
+- Bola ausente en iPhone: INFERRED shell antiguo servido por el SW v7 (SWR + precache vía caché HTTP). Sin identidad de build no se puede demostrar a posteriori.
+- «Testarudo Y Al Rescate»: causa NOT_DEMONSTRATED; hipótesis INFERRED: MP3 en OPFS sin `type` declarado como `audio/mp4`. V2 usa el MIME del contenedor detectado.
+- Siguiente: protocolo iPhone en `docs/V2-REPORT.md` §8; con el diagnóstico copiado, cerrar la causa del error. Luego V3 (iLoader).
