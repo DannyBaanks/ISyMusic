@@ -1,0 +1,11 @@
+{
+  "name": "isymusic",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Reproductor musical local-first (PWA). Sin dependencias de runtime.",
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "e2e": "node tests/e2e/run.mjs"
+  }
+}
