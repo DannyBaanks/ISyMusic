@@ -82,14 +82,14 @@ export async function saveAudio(id, file) {
     // Never overwrite an existing audio file, even when it is orphaned.
     try { await dir.getFileHandle(id); throw new Error('Audio already exists'); }
     catch (e) { if (e.name !== 'NotFoundError') throw e; }
-    let w;
+    let w, created = false;
     try {
-      const h = await dir.getFileHandle(id, { create: true });
+      const h = await dir.getFileHandle(id, { create: true }); created = true;
       w = await h.createWritable();
       await w.write(file); await w.close();
     } catch (e) {
       if (w) await w.abort().catch(() => {});
-      await dir.removeEntry(id).catch(() => {});
+      if (created) await dir.removeEntry(id).catch(() => {});
       throw e;
     }
     return 'opfs';
