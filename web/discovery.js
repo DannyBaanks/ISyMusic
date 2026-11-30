@@ -93,18 +93,40 @@ async function chat(cfg, messages, signal) {
     });
     if (r.status === 429) { await new Promise((res) => setTimeout(res, 3000 * (attempt + 1))); continue; }
     const d = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(r.status === 401 || r.status === 403 ? 'Clave de NVIDIA inválida o sin acceso a este modelo' : `NVIDIA HTTP ${r.status}`);
+    if (!r.ok) throw new Error(relayError(r.status, d));
     return d;
   }
   throw new Error('NVIDIA: límite de peticiones, intenta en un minuto');
 }
 
+// Acepta lo que la gente suele pegar (con /v1/chat/completions, /health, barras finales) y detecta errores típicos.
+export function normalizeRelay(input) {
+  let u = String(input || '').trim();
+  if (!u) return { error: 'Falta la URL del relay' };
+  if (!/^[a-z]+:\/\//i.test(u)) u = 'https://' + u;
+  let url; try { url = new URL(u); } catch { return { error: 'La URL del relay no es válida' }; }
+  const local = /^(127\.0\.0\.1|localhost|\[::1\])$/.test(url.hostname);
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && local)) return { error: 'La URL del relay debe empezar por https://' };
+  if (/(^|\.)nvidia\.com$/i.test(url.hostname)) return { error: 'Esa es la dirección de NVIDIA. Aquí va la de tu relay (por ejemplo https://mi-pc.tu-red.ts.net/nim)' };
+  const path = url.pathname.replace(/\/+$/, '').replace(/\/(v1(\/chat\/completions)?|health)$/, '');
+  return { url: url.origin + path };
+}
+
 export async function testConnection(cfg, signal) {
   const t0 = performance.now();
-  const r = await fetch(cfg.relay.replace(/\/$/, '') + '/v1/chat/completions', { method: 'POST', signal, headers: { Authorization: `Bearer ${cfg.key}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ model: MODEL, messages: [{ role: 'user', content: 'Responde solo: OK' }], max_tokens: 50, reasoning_effort: 'low' }) });
+  let r;
+  try { r = await fetch(cfg.relay.replace(/\/$/, '') + '/v1/chat/completions', { method: 'POST', signal, headers: { Authorization: `Bearer ${cfg.key}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ model: MODEL, messages: [{ role: 'user', content: 'Responde solo: OK' }], max_tokens: 50, reasoning_effort: 'low' }) }); }
+  catch (e) { if (e.name === 'AbortError') throw e; throw new Error('no se pudo contactar el relay. Comprueba que está encendido y que este teléfono está conectado a Tailscale (o a la red donde vive el relay)'); }
   const d = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(r.status === 401 || r.status === 403 ? 'Clave inválida' : `HTTP ${r.status}`);
+  if (!r.ok) throw new Error(relayError(r.status, d));
   return { ms: Math.round(performance.now() - t0), model: d.model };
+}
+export function relayError(status, d = {}) {
+  if (d.error === 'origin not allowed') return 'el relay rechaza esta app. Arráncalo con ALLOW_ORIGIN=https://dannybaanks.github.io';
+  if (status === 404) return 'el relay respondió 404. Revisa la ruta: con tailscale serve --set-path /nim la URL termina en /nim';
+  if (status === 401 || status === 403) return 'NVIDIA rechazó la clave (inválida o sin acceso a este modelo)';
+  if (status === 502) return 'el relay no pudo llegar a NVIDIA (sin internet en la máquina del relay o tiempo agotado)';
+  return `HTTP ${status}`;
 }
 
 // onStep({id, name, state:'run'|'ok'|'err'|'denied', ms, detail})

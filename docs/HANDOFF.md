@@ -48,3 +48,12 @@ Demo pública: NO activar sin G5 + autorización explícita de Danny.
 - Bola ausente en iPhone: INFERRED shell antiguo servido por el SW v7 (SWR + precache vía caché HTTP). Sin identidad de build no se puede demostrar a posteriori.
 - «Testarudo Y Al Rescate»: causa NOT_DEMONSTRATED; hipótesis INFERRED: MP3 en OPFS sin `type` declarado como `audio/mp4`. V2 usa el MIME del contenedor detectado.
 - Siguiente: protocolo iPhone en `docs/V2-REPORT.md` §8; con el diagnóstico copiado, cerrar la causa del error. Luego V3 (iLoader).
+
+## 2026-11-30 — Onboarding de la URL del relay en Discovery
+- La pantalla de Discovery explicaba solo la API key. Ahora: paso 1 clave, paso 2 URL del relay con el formato
+  `https://<tu-pc>.<tu-red>.ts.net/nim`, y un desplegable "Cómo poner en marcha el relay" (node relay/relay.mjs,
+  tailscale serve --set-path /nim 8797, Tailscale en el teléfono, comprobación /nim/health).
+- `normalizeRelay()` (web/discovery.js): quita `/v1/chat/completions`, `/v1`, `/health` y barras finales, añade https://
+  si falta, rechaza http no local y la URL de NVIDIA. `relayError()` traduce 403 origin / 404 / 401 / 502 / fallo de red.
+- relay/README.md reescrito como guía completa (formatos de URL, variables, problemas frecuentes).
+- Tests: 68/68 unitarios, 29/29 E2E (Chromium). Copia NO validada en iPhone físico.

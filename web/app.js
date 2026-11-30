@@ -1,7 +1,7 @@
 import { db, saveAudio, loadAudio, deleteAudio, removeAudio, audioBackend } from './db.js';
 import { readMeta } from './meta.js';
 import { identify, fetchCover, mergeMatch } from './enrich.js';
-import { runDiscovery, testConnection, POLICY } from './discovery.js';
+import { runDiscovery, testConnection, normalizeRelay, POLICY } from './discovery.js';
 import { createOrbVisualizer } from './orb.js';
 import { BUILD } from './build-info.js';
 import { createLoader, sniffContainer, classify, explain, buildDiagnostic, formatDiagnostic, pushBounded } from './playback.js';
@@ -1078,14 +1078,28 @@ function renderDiscovery() {
   let h = `<div class="top"><div class="brand">${EQ(DS.running)} Discovery</div></div><h1>Descubre.</h1>`;
   if (!DS.key || !DS.relay) {
     return h + `<div class="group"><div class="it" style="display:block;color:var(--tx2);font-size:14px;line-height:1.55">
-      Discovery usa tu biblioteca y lo que escuchas para encontrarte música nueva con un modelo de NVIDIA. Es opcional: el reproductor funciona igual sin él.<br><br>
-      <b style="color:var(--tx)">1.</b> Crea una cuenta o entra en NVIDIA.<br><b style="color:var(--tx)">2.</b> Genera una API key.<br><b style="color:var(--tx)">3.</b> Pégala aquí con la URL de tu relay.<br><b style="color:var(--tx)">4.</b> Pulsa Conectar.
-      <br><a class="btn ghost" href="https://build.nvidia.com/settings/api-keys" target="_blank" rel="noopener">Obtener API key de NVIDIA</a></div>
-      <div class="it" style="display:block"><input id="dsKey" type="password" placeholder="nvapi-…" autocomplete="off" value="${esc(DS.key)}" class="field">
-      <input id="dsRelay" type="url" placeholder="https://tu-maquina.ts.net/nim" value="${esc(DS.relay)}" class="field" style="margin-top:8px">
+      Discovery usa tu biblioteca y lo que escuchas para encontrarte música nueva con un modelo de NVIDIA. Es opcional: el reproductor funciona igual sin él. Necesitas dos cosas:<br><br>
+      <b style="color:var(--tx)">1. Una API key de NVIDIA.</b> Entra en NVIDIA, genera una clave (empieza por <span class="mono">nvapi-</span>) y pégala abajo.
+      <br><a class="btn ghost" href="https://build.nvidia.com/settings/api-keys" target="_blank" rel="noopener">Obtener API key de NVIDIA</a><br><br>
+      <b style="color:var(--tx)">2. La URL de tu relay.</b> NVIDIA no acepta llamadas directas desde una app web, así que se usa un pequeño programa intermediario que corre en tu ordenador. Arráncalo, publícalo con Tailscale y pega aquí su dirección, que tiene esta forma:
+      <div class="mono ds-url">https://&lt;tu-pc&gt;.&lt;tu-red&gt;.ts.net/nim</div>
+      <details class="ds-help"><summary>Cómo poner en marcha el relay</summary>
+        <p><b style="color:var(--tx)">Qué es.</b> <span class="mono">relay/relay.mjs</span> (en el repositorio de ISyMusic) recibe la petición de la app y la reenvía a NVIDIA añadiendo el permiso CORS que NVIDIA no da. Solo reenvía al chat de NVIDIA; tu clave pasa por él en cada petición, pero no la guarda ni la registra.</p>
+        <p><b style="color:var(--tx)">a. En tu ordenador</b> (Node 18 o superior), dentro de la carpeta del repositorio:</p>
+        <pre>node relay/relay.mjs</pre>
+        <p>Queda escuchando solo en el propio ordenador (<span class="mono">127.0.0.1:8797</span>). Déjalo abierto.</p>
+        <p><b style="color:var(--tx)">b. Publícalo en tu red privada</b> con Tailscale (en el mismo ordenador):</p>
+        <pre>tailscale serve --bg --set-path /nim 8797</pre>
+        <p>Tailscale te mostrará la dirección, por ejemplo <span class="mono">https://mi-pc.tail1234.ts.net/nim</span>. Esa es la URL que va aquí. Si te pide activar HTTPS, acéptalo en el panel de Tailscale.</p>
+        <p><b style="color:var(--tx)">c. En este teléfono</b> instala la app de Tailscale, entra con la misma cuenta y déjala conectada. Para comprobarlo, abre en Safari la URL terminada en <span class="mono">/nim/health</span>: debe responder <span class="mono">{"error":null}</span>.</p>
+        <p><b style="color:var(--tx)">Otras opciones.</b> Sirve cualquier dirección HTTPS que lleve a ese relay (otro proxy o túnel propio). En el mismo ordenador donde abres la app vale <span class="mono">http://127.0.0.1:8797</span>. No lo publiques abierto a internet (Tailscale Funnel) sin revisarlo antes.</p>
+        <p><b style="color:var(--tx)">Si falla.</b> El ordenador del relay debe estar encendido, con el relay abierto y con internet. Más detalles en <span class="mono">relay/README.md</span>.</p>
+      </details></div>
+      <div class="it" style="display:block"><input id="dsKey" type="password" placeholder="nvapi-…" autocomplete="off" value="${esc(DS.key)}" class="field" aria-label="API key de NVIDIA">
+      <input id="dsRelay" type="url" placeholder="https://tu-pc.tu-red.ts.net/nim" value="${esc(DS.relay)}" class="field" style="margin-top:8px" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="URL del relay">
       <label style="display:flex;gap:8px;align-items:center;margin-top:10px;font-size:13px;color:var(--tx2)"><input type="checkbox" id="dsRemember" ${DS.remember ? 'checked' : ''}> Recordar la clave en este dispositivo (queda en el almacenamiento de la app; cualquiera con acceso al teléfono desbloqueado podría verla)</label>
       <button class="btn" data-act="dsConnect">Conectar Discovery</button>${DS.conn ? `<div class="sub" style="margin-top:10px">${esc(DS.conn)}</div>` : ''}</div>
-      <div class="it" style="display:block;color:var(--tx3);font-size:12px">NVIDIA no permite llamadas directas desde el navegador (CORS), así que hace falta un relay propio: <span style="font-family:var(--mono)">relay/relay.mjs</span> en el repo. Tu clave pasa por ese relay en cada petición; no la guarda. NVIDIA puede cambiar sus límites o condiciones.</div></div>` + dsRecsHTML(false);
+      <div class="it" style="display:block;color:var(--tx3);font-size:12px">NVIDIA puede cambiar sus límites o condiciones.</div></div>` + dsRecsHTML(false);
   }
   if (!DS.consentLib || !DS.consentStats) {
     return h + `<div class="group"><div class="it" style="display:block;font-size:14px;color:var(--tx2);line-height:1.5"><b style="color:var(--tx)">¿Qué se comparte con NVIDIA?</b><br>Títulos, artistas, álbumes y géneros de tu biblioteca, y estadísticas agregadas (más escuchados, favoritos, saltos). Nunca el audio, tus archivos, la clave ni tus fotos.</div>
@@ -1130,8 +1144,10 @@ document.addEventListener('click', async (e) => {
 document.addEventListener('input', (e) => { if (e.target.matches('[data-dsexp]')) { DS.explore = e.target.value / 100; e.target.nextElementSibling.textContent = e.target.value + '%'; saveDS(); } });
 Object.assign(ACTIONS_EXTRA, {
   dsConnect: async () => {
-    DS.key = $('#dsKey').value.trim(); DS.relay = $('#dsRelay').value.trim(); DS.remember = $('#dsRemember').checked;
-    if (!/^https:\/\//.test(DS.relay) && !/^http:\/\/(127\.0\.0\.1|localhost)/.test(DS.relay)) { DS.conn = 'La URL del relay debe ser HTTPS'; DS.key = ''; return render(true); }
+    DS.key = $('#dsKey').value.trim(); DS.remember = $('#dsRemember').checked;
+    const rel = normalizeRelay($('#dsRelay').value); DS.relay = rel.url || $('#dsRelay').value.trim();
+    if (!DS.key) { DS.conn = 'Falta la API key de NVIDIA'; return render(true); }
+    if (rel.error) { DS.conn = rel.error; DS.key = ''; return render(true); }
     DS.conn = 'Probando conexión…'; const k = DS.key; DS.key = ''; render(true); DS.key = k;
     try { const r = await testConnection({ key: DS.key, relay: DS.relay }); DS.conn = ''; toast(`Discovery conectado (${r.ms} ms)`); saveDS(); }
     catch (e) { DS.conn = 'No se pudo conectar: ' + e.message; DS.key = ''; }
