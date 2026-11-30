@@ -57,3 +57,15 @@ Demo pública: NO activar sin G5 + autorización explícita de Danny.
 - Coste asumido: en segundo plano el EQ y la bola se pausan (suena sin ecualizar) y se reanudan al volver. Dos decodificaciones mientras la app está visible con DSP.
 - Pruebas: 80/80 unitarias (`tests/dsp-route.test.mjs` incluye invariante aleatorio «si el principal suena, se oye algo y nunca doble»). E2E Chromium 30/31: 3 checks nuevos de ruta DSP PASS; el FAIL `page.reload ERR_ABORTED` (migración desde build antiguo) ocurre igual sin este cambio en este contenedor.
 - NOT_DEMONSTRATED en iPhone: que WebKit deje sonar el principal tras el unmute en `visibilitychange`, Centro de control con el principal en mute, auriculares Bluetooth, llamadas. `ISyMusicDebug.dspRoute()` y «Motor de audio» en Ajustes muestran la ruta.
+
+## 2026-11-30 (7) — Editar título y artista, con escritura en el archivo y SHA nuevo (Claude)
+
+- Menú ··· de una canción y hoja *Información* del reproductor → **Editar título y artista**.
+- Siempre se guarda en la biblioteca (`applyLibraryEdit`: `orig` una sola vez, `userEdited`; MusicBrainz forzado no lo pisa; si `albumArtist` seguía al artista, lo acompaña para el agrupado). Listas, mini, reproductor, Media Session y Artistas se repintan.
+- Casilla *Guardar también en el archivo* (activa por defecto en MP3/M4A/MP4): `web/tag-write.js` reescribe solo la zona de metadatos.
+  - ID3v2.3/2.4 (TIT2/TPE1/TPE2), conserva el resto de tramas (portada incluida) y reutiliza el relleno si cabe; actualiza ID3v1 si existe; crea v2.3 si el MP3 no tenía. Desincronización, cabecera extendida, pie o v2.2 → no se toca.
+  - MP4: `moov>udta>meta>ilst` (©nam/©ART/aART), crea la estructura si falta y desplaza `stco`/`co64` cuando el moov va antes del mdat. Fragmentado (moof/sidx) o cajas inválidas → no se toca.
+  - FLAC/OGG/WAV: solo biblioteca (la hoja lo dice).
+- Verificación antes de confirmar: el Blob nuevo se relee con `readMeta`; si no coincide se conserva el original. Luego SHA-256 nuevo y `rehashTrack`: marcador `kv.rehash` → audio nuevo → portada → registro nuevo → remapeo (cola, historial, playlists, cola/revisión de enriquecimiento, sesión de escucha, loader) → borrado del viejo. Fallo antes del registro nuevo = rollback; interrupción después = `resumeRehash` al arrancar. El audio viejo que está sonando se apunta en `kv.audioGC` y se borra al cambiar de fuente (no corta la reproducción). `prevIds` en la pista: reimportar el archivo original cuenta como duplicado y los catálogos exportados antes siguen casando.
+- Pruebas: 94/94 unitarias (`tests/tag-write.test.mjs`, 14 nuevas: ffprobe lee las etiquetas nuevas y el PCM decodificado es idéntico bit a bit; fallos inyectados en cada paso de la migración). E2E Chromium: 9 checks nuevos PASS (edición mientras suena, Media Session, favorito/historial migrados, ID3 en OPFS, sin huérfanos, alias, agrupado). El FAIL intermitente `page.reload ERR_ABORTED` del baseline sigue apareciendo a veces.
+- NOT_DEMONSTRATED en iPhone: escritura OPFS/IDB del archivo nuevo en Safari, que la reproducción siga sin corte al editar la pista que suena, teclado iOS sobre la hoja.
