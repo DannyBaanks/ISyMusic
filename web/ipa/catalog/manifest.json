@@ -1,0 +1,75 @@
+{
+  "schema": "ip2pwa.agent-manifest.v0",
+  "producer": "ip2pwa",
+  "artifact": {
+    "name": "ISyWebKit",
+    "version": "0.1.0",
+    "kind": "ipa (unsigned, our own build)",
+    "arch": "arm64",
+    "platform": "IOS",
+    "ipa_sha256": "21d1d8a9d9960855f2ac47d580fb503612eceeda470c882e412dba7e289d6b31",
+    "symbol": "ip2pwa_probe",
+    "vaddr": "100037d60",
+    "section": "__TEXT.__text"
+  },
+  "runtime": {
+    "engine": "wasm32 (WebAssembly MVP)",
+    "entry": "run(a:i64,b:i64,c:i64)->i64",
+    "translation": "aot-arm64-to-wasm-block-dispatch",
+    "abi": "C (@_cdecl in the app source)"
+  },
+  "translated": {
+    "instructions": 40,
+    "blocks": 1,
+    "op_histogram": {
+      "movk": 7,
+      "ret": 1,
+      "lsr_imm": 1,
+      "csel": 1,
+      "eor_reg": 5,
+      "sub_reg": 1,
+      "lsl_imm": 5,
+      "movz": 4,
+      "ror_imm": 1,
+      "subs_imm": 1,
+      "add_reg": 8,
+      "add_imm": 1,
+      "umulh": 1,
+      "msub": 1,
+      "subs_reg": 1,
+      "csneg": 1
+    },
+    "image_orig_base": 4294967296,
+    "image_new_base": 4096,
+    "chained_fixups": 1394,
+    "bounds_zeroed": 935,
+    "memory_pages": 16
+  },
+  "modules": [
+    {
+      "file": "program.wasm",
+      "sha256": "b57d9fd60c93161d1ff5eb918bf4962f912ee06faa041dd7b3fcaac2a68041fa",
+      "bytes": 940219
+    }
+  ],
+  "limitations": {
+    "bounds_zeroed": 935,
+    "notes": [
+      "no Objective-C dispatch",
+      "no Foundation / UIKit",
+      "no Metal",
+      "one function per module",
+      "imported symbols (bind fixups) are zeroed, not resolved"
+    ]
+  },
+  "catalog": {
+    "path": "catalog/catalog.json",
+    "sha256": "6686c72647eaf5f4cfa458578deba1dd6b6559447e4ad43bc6ccb076a023fe98",
+    "schema_version": 1
+  },
+  "evidence": {
+    "native_reference": "swiftc -O ISyWebKit/Core/ip2pwa_probe.swift (same source, Linux)",
+    "classification": "DEMONSTRATED for this function; NOT_DEMONSTRATED for the rest of the app"
+  },
+  "authority": "none: this manifest describes a build, it grants nothing"
+}

@@ -33,7 +33,7 @@ function fail(msg) {
 async function boot() {
   let manifest = null;
   try {
-    const mr = await fetch("../agent-manifest.json", { cache: "no-cache" });
+    const mr = await fetch("./manifest.json", { cache: "no-cache" });
     if (mr.ok) manifest = await mr.json();
   } catch {}
   try {
@@ -266,5 +266,9 @@ $("export").addEventListener("click", () => {
   a.download = "isywebkit-execution-receipts.json";
   a.click();
 });
+
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("./sw.js", { scope: "./" }).catch(() => {});
+}
 
 boot();

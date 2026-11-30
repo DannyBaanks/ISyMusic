@@ -1,0 +1,12 @@
+{
+  "urls": [
+    "./",
+    "./index.html",
+    "./catalog.js",
+    "./worker.js",
+    "./catalog.json",
+    "./manifest.json",
+    "./wasm/31ab693d183de2f74c6a66e60cec8733.wasm",
+    "./wasm/d5fd23e399e30752fab6199988f57d58.wasm"
+  ]
+}
