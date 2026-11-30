@@ -66,3 +66,8 @@ export async function deleteAudio(t) {
   await db.del('covers', t.id);
   await db.del('tracks', t.id);
 }
+/** Borra solo el audio (reversión de una importación fallida). No toca catálogo ni portada. */
+export async function removeAudio(id, storage) {
+  if (storage === 'opfs') await (await opfsDir()).removeEntry(id);
+  else await db.del('blobs', id);
+}
