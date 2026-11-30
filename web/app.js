@@ -1,7 +1,7 @@
 import { db, saveAudio, loadAudio, deleteAudio, removeAudio, audioBackend } from './db.js';
 import { readMeta } from './meta.js';
 import { identify, fetchCover, mergeMatch } from './enrich.js';
-import { runDiscovery, testConnection, normalizeRelay, POLICY } from './discovery.js';
+import { runDiscovery, testConnection, normalizeRelay, validMbid, POLICY } from './discovery.js';
 import { createOrbVisualizer } from './orb.js';
 import { createDspRoute } from './dsp-route.js';
 import { FEATURES } from './features.js';
@@ -71,7 +71,7 @@ function initials(t) {
   return (w.length > 1 ? w[0][0] + w[1][0] : (w[0] || '?').slice(0, 2)).toUpperCase();
 }
 function coverHTML(t, cls = '') {
-  if (t && t.hasCover) return `<div class="cover ${cls}" data-cover="${t.id}"><img alt="" loading="lazy" decoding="async"></div>`;
+  if (t && t.hasCover) return `<div class="cover ${cls}" data-cover="${esc(t.id)}"><img alt="" loading="lazy" decoding="async"></div>`;
   const key = t ? (t.album || t.artist || t.title) : '';
   return `<div class="cover gen ${cls}" style="--h:${hue(key)}"><span>${esc(t ? initials(t) : '')}</span></div>`;
 }
@@ -1310,7 +1310,7 @@ function dsRecsHTML(live) {
     const items = recs.filter((r) => r.section === sec); if (!items.length) continue;
     h += `<h3>${sec}</h3><div class="rows">${items.map((r) => `<div class="row" style="align-items:flex-start">${coverHTML({ title: r.title, artist: r.artist, album: r.album })}
       <div class="tx"><b>${esc(r.kind === 'artist' ? r.artist : r.title)}</b><span>${esc(r.kind === 'artist' ? 'Artista' : r.artist)}${r.album ? ' · ' + esc(r.album) : ''}</span><span style="white-space:normal;color:var(--tx3);font-size:12.5px;margin-top:2px">${esc(r.reason)}</span>
-      <div style="display:flex;gap:14px;margin-top:6px;font-size:12.5px"><a style="color:var(--ac)" target="_blank" rel="noopener" href="${r.mbid ? `https://musicbrainz.org/${r.kind === 'artist' ? 'artist' : 'recording'}/${r.mbid}` : `https://musicbrainz.org/search?type=artist&query=${encodeURIComponent(r.artist)}`}">Ver fuente</a>
+      <div style="display:flex;gap:14px;margin-top:6px;font-size:12.5px"><a style="color:var(--ac)" target="_blank" rel="noopener" href="${r.mbid && validMbid(r.mbid) && ['artist', 'recording'].includes(r.kind) ? `https://musicbrainz.org/${r.kind}/${encodeURIComponent(r.mbid)}` : `https://musicbrainz.org/search?type=artist&amp;query=${encodeURIComponent(String(r.artist || ''))}`}">Ver fuente</a>
       <button data-dsfb="save" data-k="${esc(r.key)}" style="color:var(--tx2)">${DS.saved.includes(r.key) ? '[*] Guardada' : 'Guardar'}</button><button data-dsfb="more" data-k="${esc(r.key)}" style="color:var(--tx2)">Más como esta</button><button data-dsfb="no" data-k="${esc(r.key)}" style="color:var(--tx3)">No me interesa</button></div></div></div>`).join('')}</div>`;
   }
   return h;
@@ -1355,7 +1355,7 @@ function renderDiscovery() {
     const agg = new Map(); for (const s of DS.steps) { const a = agg.get(s.name) || { n: 0, state: s.state, ms: 0, err: 0 }; a.n++; a.state = s.state === 'run' ? 'run' : a.state === 'run' ? s.state : a.state; a.ms += s.ms || 0; if (s.state === 'err') a.err++; agg.set(s.name, a); }
     h += `<div class="importing" style="display:block;font-family:var(--mono);font-size:12.5px;line-height:1.7;margin-top:14px">${[...agg].map(([n, a]) => `<div>${a.state === 'run' ? '<span style="color:var(--ac)">[&gt;&gt;]</span>' : a.err === a.n ? '[!!]' : '<span style="color:var(--ac)">[OK]</span>'} ${STEP_LABEL[n] || esc(n)}${a.n > 1 ? ` ×${a.n}` : ''}</div>`).join('')}
       ${DS.error ? `<div style="color:var(--eq1)">[!!] ${esc(DS.error)}</div>` : ''}
-      <details><summary>Detalles</summary><pre>${DS.steps.filter((s) => s.state !== 'run').map((s) => `${s.state.padEnd(6)} ${s.name} ${s.ms}ms ${s.detail || ''}`).join('\n')}</pre></details></div>`;
+      <details><summary>Detalles</summary><pre>${DS.steps.filter((s) => s.state !== 'run').map((s) => `${esc(String(s.state).padEnd(6))} ${esc(s.name)} ${esc(s.ms)}ms ${esc(s.detail || '')}`).join('\n')}</pre></details></div>`;
   }
   h += dsRecsHTML(true);
   h += `<div class="gtitle" style="margin-top:28px">Privacidad</div><div class="group">
@@ -1369,7 +1369,7 @@ async function dsRun(ask) {
   if (DS.running) return;
   Object.assign(DS, { running: true, steps: [], error: '', ctrl: new AbortController() }); render(true);
   try {
-    const ctx = { tracks: list(), history: S.history, consent: { library: DS.consentLib, stats: DS.consentStats && !DS.statsOff }, explore: DS.explore, feedback: DS.feedback, seen: new Set(DS.hidden) };
+    const ctx = { tracks: list(), history: S.history, get consent() { return { library: DS.consentLib, stats: DS.consentStats && !DS.statsOff }; }, explore: DS.explore, feedback: DS.feedback, seen: new Set(DS.hidden) };
     const r = await runDiscovery({ key: DS.key, relay: DS.relay }, ctx, { signal: DS.ctrl.signal, ask, onStep: (s) => { const i = DS.steps.findIndex((x) => x.id === s.id); i > -1 ? (DS.steps[i] = s) : DS.steps.push(s); if (S.tab === 'discovery') render(true); } });
     DS.recs = r.items.map((x) => ({ ...x, key: x.mbid || norm(x.artist + ' ' + x.title) })); DS.at = Date.now();
   } catch (e) { DS.error = e.name === 'AbortError' ? 'Detenido' : e.message || String(e); }
@@ -1404,9 +1404,9 @@ Object.assign(ACTIONS_EXTRA, {
   },
   dsConsent: () => { DS.consentLib = $('#dsCLib').checked; DS.consentStats = $('#dsCStats').checked; if (!DS.consentLib && !DS.consentStats) return toast('Sin ninguno de los dos, Discovery no puede personalizar'); saveDS(); render(true); },
   dsRun: () => dsRun(), dsStop: () => DS.ctrl?.abort(),
-  dsStats: () => { DS.statsOff = !DS.statsOff; saveDS(); render(true); },
+  dsStats: () => { DS.ctrl?.abort(); DS.statsOff = !DS.statsOff; saveDS(); render(true); },
   dsForget: () => { Object.assign(DS, { recs: [], hidden: [], saved: [], feedback: {}, steps: [], error: '' }); saveDS(); render(true); toast('Historial de Discovery borrado'); },
-  dsDisconnect: () => { Object.assign(DS, { key: '', remember: false, consentLib: false, consentStats: false }); saveDS(); render(true); },
+  dsDisconnect: () => { DS.ctrl?.abort(); Object.assign(DS, { key: '', remember: false, consentLib: false, consentStats: false }); saveDS(); render(true); },
 });
 
 // ---------------- arranque ----------------

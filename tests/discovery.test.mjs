@@ -7,7 +7,7 @@ const { runDiscovery, POLICY } = await import('../web/discovery.js');
 function mock(script) {
   const sent = [];
   globalThis.fetch = async (url, o) => {
-    if (String(url).includes('musicbrainz')) return new Response(JSON.stringify({ recordings: [{ id: 'mb-real', title: 'Real Song', 'artist-credit': [{ name: 'Real Artist' }] }] }), { status: 200 });
+    if (String(url).includes('musicbrainz')) return new Response(JSON.stringify({ recordings: [{ id: '123e4567-e89b-42d3-a456-426614174000', title: 'Real Song', 'artist-credit': [{ name: 'Real Artist' }] }] }), { status: 200 });
     const body = JSON.parse(o.body); sent.push(body);
     const step = script.shift(); return new Response(JSON.stringify({ choices: [{ finish_reason: 'tool_calls', message: { content: '', tool_calls: step } }] }), { status: 200 });
   };
@@ -22,11 +22,11 @@ test('herramienta desconocida y args inválidos se rechazan; tool_call_id se con
     [tc('c1', 'execute_shell', { cmd: 'rm -rf /' }), tc('c2', 'library_query', { group_by: 'nope' })],
     [tc('c3', 'catalog_search', { kind: 'recording', query: 'x' })],
     [tc('c4', 'recommend', { items: [
-      { section: 'Para ti', title: 'Real Song', artist: 'Real Artist', mbid: 'mb-real', kind: 'recording', reason: 'ok' },
-      { section: 'Para ti', title: 'Inventada', artist: 'Nadie', mbid: 'mb-fake', kind: 'recording', reason: 'alucinada' }] })],
+      { section: 'Para ti', title: 'Real Song', artist: 'Real Artist', mbid: '123e4567-e89b-42d3-a456-426614174000', kind: 'recording', reason: 'ok' },
+      { section: 'Para ti', title: 'Inventada', artist: 'Nadie', mbid: '123e4567-e89b-42d3-a456-426614174001', kind: 'recording', reason: 'alucinada' }] })],
   ]);
   const r = await runDiscovery(cfg, ctx(), { onStep: () => {} });
-  assert.deepEqual(r.items.map((x) => x.mbid), ['mb-real']); assert.equal(r.dropped, 1);
+  assert.deepEqual(r.items.map((x) => x.mbid), ['123e4567-e89b-42d3-a456-426614174000']); assert.equal(r.dropped, 1);
   const toolMsgs = sent[1].messages.filter((m) => m.role === 'tool');
   assert.deepEqual(toolMsgs.map((m) => m.tool_call_id), ['c1', 'c2']);
   assert.match(toolMsgs[0].content, /UNKNOWN_TOOL/); assert.match(toolMsgs[1].content, /bad group_by/);
@@ -76,4 +76,33 @@ test('relayError traduce respuestas del relay a mensajes accionables', async () 
   assert.match(relayError(404, { error: 'only POST /v1/chat/completions' }), /\/nim/);
   assert.match(relayError(401, {}), /clave/);
   assert.match(relayError(502, { error: 'upstream error' }), /NVIDIA/);
+});
+
+
+test('no acepta un ID válido con identidad falsa ni artistas no verificados', async () => {
+  mock([[tc('c', 'catalog_search', { kind: 'recording', query: 'x' })], [tc('r', 'recommend', { items: [
+    { section: 'Para ti', title: 'Falso', artist: 'Real Artist', mbid: '123e4567-e89b-42d3-a456-426614174000', kind: 'recording', reason: 'x' },
+    { section: 'Para ti', title: 'Real Song', artist: 'Real Artist', mbid: '123e4567-e89b-42d3-a456-426614174000', kind: 'recording', reason: 'x' },
+    { section: 'Para ti', title: 'Fake', artist: 'Fake', mbid: '123e4567-e89b-42d3-a456-426614174001', kind: 'artist', reason: 'x' },
+  ] })]]);
+  const r = await runDiscovery(cfg, ctx(), { onStep: () => {} });
+  assert.equal(r.items.length, 1); assert.equal(r.items[0].evidence, 'MusicBrainz catalog_search'); assert.equal(r.dropped, 2);
+});
+
+test('catálogo no consulta ni revela pertenencia sin consentimiento, incluso ausente o revocado', async () => {
+  for (const consent of [undefined, { library: false, stats: true }, { library: true, stats: true }]) {
+    const sent = mock([[tc('c', 'catalog_search', { kind: 'recording', query: 'x' })], [tc('r', 'recommend', { items: [] })]]);
+    const c = ctx(); c.consent = consent;
+    if (consent?.library) c.consent.library = false;
+    Object.defineProperty(c, 'tracks', { get() { throw new Error('library was accessed'); } });
+    await runDiscovery(cfg, c, { onStep: () => {} });
+    const result = sent[1].messages.find((m) => m.role === 'tool').content;
+    assert.ok(!result.includes('in_library')); assert.ok(!result.includes('library was accessed'));
+  }
+});
+
+test('rechaza estructuras anidadas y tipos de herramienta inesperados', async () => {
+  const sent = mock([[tc('c', 'recommend', { items: [{ section: 'Para ti', title: {}, artist: 'x', kind: 'artist', reason: 'x' }] })], [tc('r', 'recommend', { items: [] })]]);
+  await runDiscovery(cfg, ctx(), { onStep: () => {} });
+  assert.match(sent[1].messages.find((m) => m.role === 'tool').content, /bad title/);
 });
