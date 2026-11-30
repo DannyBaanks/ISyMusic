@@ -2,8 +2,8 @@
 //
 // Reglas:
 // - El shell se precachea completo desde la red (cache: 'reload', sin caché HTTP intermedia) y se
-//   verifica contra build.json: si el servidor aún sirve archivos de otro build, la instalación falla
-//   y se reintenta después. Nunca se mezclan archivos de dos builds.
+//   verifica el SHA de build.json y los hashes de cada recurso declarados en este worker.
+//   Un fallo de descarga o integridad impide instalar el nuevo worker y permite reintentar.
 // - Solo intercepta GET dentro del scope de ISyMusic. Otros proyectos del mismo origen
 //   (dannybaanks.github.io/<otro>) y peticiones externas pasan sin tocar.
 // - El audio vive en OPFS/IndexedDB; este archivo jamás lo toca. Solo borra cachés `isymusic-shell-*`.

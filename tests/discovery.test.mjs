@@ -106,3 +106,21 @@ test('rechaza estructuras anidadas y tipos de herramienta inesperados', async ()
   await runDiscovery(cfg, ctx(), { onStep: () => {} });
   assert.match(sent[1].messages.find((m) => m.role === 'tool').content, /bad title/);
 });
+
+test('se descartan IDs y atributos manipulados; la identidad válida sigue verificándose', async () => {
+  mock([[tc('c', 'catalog_search', { kind: 'recording', query: 'x' })], [tc('r', 'recommend', { items: [
+    { section: 'Para ti', title: 'Real Song', artist: 'Real Artist', mbid: '\"><img src=x onerror=alert(1)>', kind: 'artist', reason: 'x' },
+    { section: 'Para ti', title: 'Real Song', artist: 'Real Artist', mbid: 'javascript:alert(1)', kind: 'recording', reason: 'x' },
+    { section: 'Para ti', title: 'Real Song', artist: 'Real Artist', mbid: '123e4567-e89b-42d3-a456-426614174000', kind: 'recording', reason: 'x' },
+  ] })]]);
+  const r = await runDiscovery(cfg, ctx(), { onStep: () => {} });
+  assert.equal(r.items.length, 1); assert.equal(r.dropped, 2);
+});
+
+test('catálogo incluye pertenencia solo cuando existe consentimiento explícito', async () => {
+  const sent = mock([[tc('c', 'catalog_search', { kind: 'recording', query: 'x' })], [tc('r', 'recommend', { items: [] })]]);
+  const c = ctx(); c.tracks = [{ id: 'a', title: 'Real Song', artist: 'Real Artist' }];
+  await runDiscovery(cfg, c, { onStep: () => {} });
+  const result = JSON.parse(sent[1].messages.find((m) => m.role === 'tool').content);
+  assert.equal(result.items[0].in_library, true);
+});
