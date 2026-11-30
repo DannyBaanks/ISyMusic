@@ -77,3 +77,10 @@ Demo pública: NO activar sin G5 + autorización explícita de Danny.
 - Guía y captura en el precache del SW (offline); el PDF se cachea al abrirlo.
 - Tests: 86/86 unitarios (`tests/guide.test.mjs`). E2E 30/31: el FAIL `page.reload ERR_ABORTED` se reproduce igual sin
   estos cambios en este contenedor. NOT_DEMONSTRATED en iPhone físico (iframe, descarga del PDF).
+
+## 2026-11-30 (7) — Ecualizador y visualizador retirados de la PWA (Claude)
+
+- Danny probó `00d0c93` en iPhone: con EQ activo, al salir y volver a la app el audio se trababa/repetía. Decisión de Danny: retirar EQ y botón Visualizador de la PWA y dejarlos para la integración nativa (isymusic.ipa). La bola nueva (PR #3) queda aparcada.
+- `web/features.js`: `FEATURES.dsp = false`. Sin sección de ecualizador en Ajustes, sin botón Visualizador, sin `AudioContext` ni `<audio>` sombra aunque el ajuste `eq` guardado diga `on: true` (se conserva intacto en IndexedDB). El código de `dsp-route.js`/`orb.js` y sus pruebas siguen en el repo.
+- Pruebas: 83/83 unitarias; E2E Chromium 27/27 (incluye usuario con EQ guardado activo → motor directo, y salir/volver sin saltos).
+- NOT_DEMONSTRATED en iPhone hasta que Danny lo confirme.
