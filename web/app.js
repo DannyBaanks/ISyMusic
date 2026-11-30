@@ -10,6 +10,8 @@ import { createLoader, sniffContainer, classify, explain, buildDiagnostic, forma
 import { createUpdater, describeUpdate, busyReason, BUSY_TEXT } from './update.js';
 import { createMbCache, cachedIdentify } from './mb-cache.js';
 import { createExclusive, commitTrack } from './importer.js';
+import { attachLongPress, describeItem, PRESSABLE } from './longpress.js';
+import { queueInsert } from './queue-ops.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -28,6 +30,7 @@ const I = {
   rep1: '<svg viewBox="0 0 24 24"><path d="M4 11V9a3 3 0 0 1 3-3h13M17 3l3 3-3 3M20 13v2a3 3 0 0 1-3 3H4M7 21l-3-3 3-3"/><path d="M11 10.5 12.5 9.5V15" stroke-width="1.6"/></svg>',
   plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
   queue: '<svg viewBox="0 0 24 24"><path d="M4 6h12M4 12h12M4 18h7M17 15v6l4-3z"/></svg>',
+  up: '<svg viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></svg>',
   list: '<svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg>',
   trash: '<svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>',
   user: '<svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/></svg>',
@@ -215,8 +218,8 @@ function renderLibrary() {
   return h;
 }
 
-function subTracks() {
-  const { kind, key } = S.sub;
+function subTracks() { return groupTracks(S.sub.kind, S.sub.key); }
+function groupTracks(kind, key) {
   if (kind === 'playlist') { const p = S.playlists.find((x) => x.id === key); return { name: p ? p.name : 'Playlist', ts: p ? p.trackIds.map((i) => S.tracks.get(i)).filter(Boolean) : [] }; }
   const ts = list().filter((t) => kind === 'artist' ? (t.albumArtist || t.artist || 'Artista desconocido') === key || t.artist === key : kind === 'album' ? t.album === key : (t.folder || 'Importadas') === key);
   return { name: key, ts: kind === 'album' ? ts : sorted(ts, 'title') };
@@ -612,9 +615,14 @@ function showInfo() {
 }
 
 // ---------------- menús ----------------
-function menu(t) {
+function menu(t, opts = {}) {
+  if (!t) return;
   const m = document.createElement('div'); m.className = 'menu';
+  const isCur = cur()?.id === t.id;
   m.innerHTML = `<div><div class="mh">${coverHTML(t)}<div><b>${esc(t.title)}</b><span>${esc(t.artist || 'Artista desconocido')}</span></div></div>
+    ${isCur ? `<button class="mi" data-m="toggle">${audio.paused ? I.play : I.pause} ${audio.paused ? 'Reanudar' : 'Pausar'}</button>` : `<button class="mi" data-m="now">${I.play} Reproducir ahora</button>`}
+    ${opts.player ? `<button class="mi" data-m="open">${I.up} Abrir reproductor</button><button class="mi" data-m="queue">${I.list} Ver cola de reproducción</button>` : ''}
+    ${t.artist ? `<button class="mi" data-m="radio">${I.shuffle} Aleatorio de ${esc(t.artist)}</button>` : ''}
     <button class="mi" data-m="next">${I.queue} Reproducir a continuación</button>
     <button class="mi" data-m="last">${I.list} Añadir al final de la cola</button>
     <button class="mi" data-m="fav">${I.heart} ${t.fav ? 'Quitar de favoritos' : 'Añadir a favoritos'}</button>
@@ -630,12 +638,13 @@ function menu(t) {
   m.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-m]'); if (!b && e.target !== m) return; m.remove(); if (!b) return;
     const k = b.dataset.m;
-    if (k === 'next' || k === 'last') {
-      if (!S.queue.length) return playList([t.id]);
-      const i = S.queue.indexOf(t.id); if (i > -1 && i !== S.qi) { S.queue.splice(i, 1); if (i < S.qi) S.qi--; }
-      k === 'next' ? S.queue.splice(S.qi + 1, 0, t.id) : S.queue.push(t.id);
-      saveSoon(); toast(k === 'next' ? 'Sonará a continuación' : 'Añadida a la cola');
-    } else if (k === 'fav') toggleFav(t.id);
+    if (k === 'next' || k === 'last') enqueue([t.id], k);
+    else if (k === 'now') { const ids = (opts.ctx && ctxLists[opts.ctx]?.includes(t.id)) ? ctxLists[opts.ctx] : [t.id]; playList(ids, Math.max(0, ids.indexOf(t.id)), false); }
+    else if (k === 'toggle') toggle();
+    else if (k === 'open') openPlayer();
+    else if (k === 'queue') { openPlayer(); showQueue(); }
+    else if (k === 'radio') { const ids = groupTracks('artist', t.artist).ts.map((x) => x.id); playList(ids, Math.max(0, ids.indexOf(t.id)), true); }
+    else if (k === 'fav') toggleFav(t.id);
     else if (k === 'artist') go('library', { kind: 'artist', key: t.artist });
     else if (k === 'album') go('library', { kind: 'album', key: t.album });
     else if (k === 'pl') pickPlaylist(t);
@@ -651,6 +660,44 @@ function menu(t) {
     }
   });
 }
+// «A continuación» / «al final» para una o varias canciones (artista, álbum, playlist).
+function enqueue(ids, where) {
+  if (!ids.length) return;
+  if (!S.queue.length || S.qi < 0) return playList(ids, 0, false);
+  const r = queueInsert(S.queue, S.qi, ids, where); S.queue = r.queue; S.qi = r.qi;
+  saveSoon(); if (player.querySelector('.p-sheet:not([hidden])')?.dataset.kind === 'queue') showQueue();
+  const n = ids.length;
+  toast(where === 'next' ? (n > 1 ? `${n} canciones sonarán a continuación` : 'Sonará a continuación') : (n > 1 ? `${n} canciones añadidas a la cola` : 'Añadida a la cola'));
+}
+// Menú de un grupo: artista, álbum, carpeta o playlist (toque largo sobre su tarjeta o fila).
+function groupMenu(kind, key) {
+  const { name, ts } = groupTracks(kind, key); if (!ts.length) return;
+  const ids = ts.map((t) => t.id), lead = ts.find((t) => t.hasCover) || ts[0];
+  const label = { artist: 'Artista', album: 'Álbum', folder: 'Carpeta', playlist: 'Playlist' }[kind] || '';
+  const artist = kind === 'album' ? (lead.albumArtist || lead.artist) : '';
+  const m = document.createElement('div'); m.className = 'menu';
+  m.innerHTML = `<div><div class="mh">${coverHTML(lead, kind === 'artist' ? 'round' : '')}<div><b>${esc(name)}</b><span>${label} · ${ts.length} ${ts.length === 1 ? 'canción' : 'canciones'} · ${fmt(ts.reduce((a, t) => a + (t.duration || 0), 0))}</span></div></div>
+    <button class="mi" data-m="play">${I.play} Reproducir</button>
+    <button class="mi" data-m="shuffle">${I.shuffle} Reproducir en aleatorio</button>
+    <button class="mi" data-m="next">${I.queue} Reproducir a continuación</button>
+    <button class="mi" data-m="last">${I.list} Añadir al final de la cola</button>
+    <button class="mi" data-m="pl">${I.plus} Añadir todo a una playlist</button>
+    <button class="mi" data-m="open">${kind === 'artist' ? I.user : I.disc} Abrir ${label.toLowerCase()}</button>
+    ${artist ? `<button class="mi" data-m="artist">${I.user} Ir al artista</button>` : ''}
+    ${kind === 'playlist' ? `<button class="mi" data-m="delpl" style="color:var(--eq1)">${I.trash} Borrar playlist</button>` : ''}</div>`;
+  document.body.append(m); hydrate(m);
+  m.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-m]'); if (!b && e.target !== m) return; m.remove(); if (!b) return;
+    const k = b.dataset.m;
+    if (k === 'play') playList(ids, 0, false);
+    else if (k === 'shuffle') playList(ids, Math.floor(Math.random() * ids.length), true);
+    else if (k === 'next' || k === 'last') enqueue(ids, k);
+    else if (k === 'pl') pickPlaylist({ title: name, ids });
+    else if (k === 'open') go('library', { kind, key });
+    else if (k === 'artist') go('library', { kind: 'artist', key: artist });
+    else if (k === 'delpl') { const p = S.playlists.find((x) => x.id === key); if (p && confirm(`¿Borrar la playlist «${p.name}»? Las canciones se quedan.`)) { await db.del('playlists', p.id); S.playlists = S.playlists.filter((x) => x !== p); if (S.sub?.key === key) S.sub = null; render(true); } }
+  });
+}
 async function newPlaylist(name) {
   name = (name ?? prompt('Nombre de la playlist'))?.trim(); if (!name) return null;
   const p = { id: 'pl_' + Date.now().toString(36), name, trackIds: [], createdAt: Date.now() };
@@ -664,8 +711,8 @@ function pickPlaylist(t) {
   m.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-p]'); if (!b && e.target !== m) return; m.remove(); if (!b) return;
     const p = b.dataset.p === '__new' ? await newPlaylist() : S.playlists.find((x) => x.id === b.dataset.p);
-    if (!p) return; if (!p.trackIds.includes(t.id)) p.trackIds.push(t.id);
-    await db.put('playlists', p); toast(`Añadida a «${p.name}»`);
+    if (!p) return; const add = (t.ids || [t.id]).filter((id) => !p.trackIds.includes(id)); p.trackIds.push(...add);
+    await db.put('playlists', p); toast(t.ids ? `${add.length} añadidas a «${p.name}»` : `Añadida a «${p.name}»`);
   });
 }
 
@@ -675,6 +722,23 @@ function toast(msg) { const t = $('#toast'); t.textContent = msg; t.hidden = fal
 
 // ---------------- navegación ----------------
 function go(tab, sub = null) { S.tab = tab; S.sub = sub; closePlayer(); render(); }
+
+// Mantener presionado cualquier canción, artista, álbum, playlist, carpeta o el mini player abre su menú.
+attachLongPress(document, {
+  resolve: (el) => {
+    const x = el.closest?.(PRESSABLE);
+    // Dentro de un menú abierto no hay menús anidados; en el reproductor sólo cuenta la portada.
+    if (!x || x.closest('.menu') || (x.closest('#player') && !x.classList.contains('p-cover'))) return null;
+    return x;
+  },
+  open: (el) => {
+    const it = describeItem(el); if (!it) return;
+    document.querySelectorAll('.menu').forEach((m) => m.remove());
+    if (it.kind === 'current') return menu(cur(), { player: el.id === 'mini' });
+    if (it.kind === 'track') return menu(S.tracks.get(it.id), { ctx: it.ctx });
+    if (S.tracks.size) groupMenu(it.kind, it.key);
+  },
+});
 
 document.addEventListener('click', async (e) => {
   const tabB = e.target.closest('#tabs [data-tab]');
@@ -1180,5 +1244,5 @@ Object.assign(ACTIONS_EXTRA, {
 Object.defineProperty(window, 'ISyMusicDebug', { value: Object.freeze({
   build: BUILD, orbStats: () => orb.stats(), orbReset: () => orb.resetStats(), orbRunning: () => orb.running,
   loaded: () => ({ id: loader.loadedId, gen: loader.gen, cur: cur()?.id || null, title: cur()?.title || null }),
-  update: () => ({ ...updater.st }), errors: () => ERRLOG.slice(), tracks: () => S.tracks.size, engine: () => engineText(), dspRoute: () => dsp.state(), features: () => ({ ...FEATURES }), eqSaved: () => ({ ...EQS }),
+  update: () => ({ ...updater.st }), errors: () => ERRLOG.slice(), tracks: () => S.tracks.size, engine: () => engineText(), dspRoute: () => dsp.state(), features: () => ({ ...FEATURES }), eqSaved: () => ({ ...EQS }), queue: () => ({ ids: S.queue.slice(), qi: S.qi }),
 }) });

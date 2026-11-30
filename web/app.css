@@ -244,3 +244,15 @@ details pre{white-space:pre-wrap;font-family:var(--mono)}
 #player.has-err .p-art .p-cover{max-height:30vh}
 .p-err details pre{max-height:22vh}
 #toast{border-radius:14px;text-align:center}
+/* Mantener presionado: el elemento completo es un artefacto (sin selección de texto ni callout de iOS).
+   Inputs, textareas y textos de diagnóstico (pre, dl) siguen siendo seleccionables. */
+.row,.tile,#mini,#tabs,.chip,.quick button,.menu .mh,.menu button.mi,#player .p-cover,#player .p-meta,.cover img{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.cover img{-webkit-user-drag:none}
+.row,.tile,#mini,#player .p-cover{transition:transform .18s cubic-bezier(.2,.8,.2,1),background-color .18s,filter .18s}
+.row.pressing,.row.pressed{transform:scale(.975);background:var(--bg2)}
+.tile.pressing .cover,.tile.pressed .cover{transform:scale(.95);filter:brightness(.82)}
+.tile .cover{transition:transform .18s cubic-bezier(.2,.8,.2,1),filter .18s}
+#mini.pressing,#mini.pressed{transform:scale(.98);filter:brightness(1.12)}
+#player .p-cover.pressing,#player .p-cover.pressed{transform:scale(.97)}
+.menu>div{max-height:88vh;max-height:88dvh;overflow-y:auto;overscroll-behavior:contain}
+@media (prefers-reduced-motion:reduce){.row,.tile,.tile .cover,#mini,#player .p-cover{transition:none}}

@@ -64,3 +64,12 @@ Demo pública: NO activar sin G5 + autorización explícita de Danny.
 - `web/features.js`: `FEATURES.dsp = false`. Sin sección de ecualizador en Ajustes, sin botón Visualizador, sin `AudioContext` ni `<audio>` sombra aunque el ajuste `eq` guardado diga `on: true` (se conserva intacto en IndexedDB). El código de `dsp-route.js`/`orb.js` y sus pruebas siguen en el repo.
 - Pruebas: 83/83 unitarias; E2E Chromium 27/27 (incluye usuario con EQ guardado activo → motor directo, y salir/volver sin saltos).
 - NOT_DEMONSTRATED en iPhone hasta que Danny lo confirme.
+
+## 2026-11-30 (8) — Mantener presionado: menú contextual en canciones, artistas, álbumes y mini player (Claude)
+
+- Pedido de Danny (capturas iPhone): mantener presionado una fila o tarjeta activaba la selección de texto de iOS (Copiar/Consultar/Traducir) en vez de tratar el elemento como un todo.
+- `web/longpress.js`: único propietario del gesto. `createPress` (máquina de estados pura, 450 ms, 10 px de tolerancia) + `attachLongPress` con Pointer Events. `pointercancel`/scroll/movimiento cancelan (no compite con el desplazamiento). El click de soltar se suprime en fase de captura (no reproduce ni cierra el menú). `contextmenu` cubre clic derecho y Android sin doble apertura. Háptica: `navigator.vibrate` (Android) o `<input type=checkbox switch>` oculto (Safari 18+); si no hay, solo el hundimiento visual.
+- Menús: canción (+ Reproducir ahora / Pausar-Reanudar si es la actual, Aleatorio del artista); grupo (`groupMenu`: artista, álbum, carpeta, playlist → Reproducir, Aleatorio, A continuación, Al final, Añadir todo a playlist, Abrir, Ir al artista, Borrar playlist); mini player (+ Abrir reproductor, Ver cola). Portada del reproductor = menú de la actual. El botón ··· sigue igual.
+- `web/queue-ops.js` `queueInsert`: inserción pura en la cola sin duplicar ni mover la que suena (sustituye la lógica inline del menú).
+- CSS: `user-select:none` + `-webkit-touch-callout:none` solo en filas, tarjetas, chips, mini player, tabs y menús; inputs, `pre` y `dl` de diagnóstico siguen seleccionables. `.pressing` (escala .975) tras 120 ms; `prefers-reduced-motion` respetado. `.menu>div` con `max-height:88dvh` + scroll.
+- Pruebas: 93/93 unitarias (`tests/longpress.test.mjs`, 10 nuevas). E2E Chromium 39/39 (12 nuevas con toques reales por CDP). iPhone físico NOT_DEMONSTRATED (callout de iOS, háptica del switch y cancelación por scroll nativo).

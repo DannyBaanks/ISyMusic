@@ -127,6 +127,52 @@ try {
   check('salir y volver a la app: el audio sigue avanzando sin saltos atrás', !bgBack.paused && !bgBack.muted && bgBack.t > bgT0 + 2 && bgBack.t < bgT0 + 6, JSON.stringify({ bgT0, ...bgBack }));
   await page.evaluate(() => { delete document.hidden; });
 
+  // ---------- 6b. mantener presionado (toque real vía CDP: touchStart → espera → touchEnd) ----------
+  {
+    const cdp = await ctx.newCDPSession(page);
+    const center = async (sel) => { const b = await page.locator(sel).first().boundingBox(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
+    const touch = (type, p) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: p.x, y: p.y }] });
+    const hold = async (sel, ms = 700, dy = 0) => { const p = await center(sel); await touch('touchStart', p); for (let i = 1; dy && i <= 4; i++) { await settle(30); await touch('touchMove', { x: p.x, y: p.y + (dy * i) / 4 }); } await settle(ms); await touch('touchEnd', { x: p.x, y: p.y + dy }); await settle(350); };
+    const idOf = (title) => page.evaluate((t) => [...document.querySelectorAll('.row[data-play]')].find((r) => r.textContent.includes(t))?.dataset.play, title);
+    await tab('library'); await page.evaluate(() => document.querySelector('#view').scrollTo(0, 0));
+    const before = await dbg(() => ISyMusicDebug.loaded().id);
+    const agudo = await idOf('Tono Agudo');
+    await hold('.row[data-play]:has-text("Tono Agudo")');
+    const m1 = await page.evaluate(() => ({ open: !!document.querySelector('.menu'), text: document.querySelector('.menu')?.textContent || '', sel: String(getSelection()) }));
+    await shot(page, '08-menu-cancion-toque-largo');
+    check('toque largo en una canción abre su menú (sin selección de texto)', m1.open && m1.text.includes('Reproducir ahora') && m1.text.includes('Reproducir a continuación') && m1.sel === '', JSON.stringify({ ...m1, text: m1.text.slice(0, 120) }));
+    check('soltar tras el toque largo no reproduce la canción ni cierra el menú', (await dbg(() => ISyMusicDebug.loaded().id)) === before && m1.open);
+    await page.click('.menu [data-m=next]'); await settle(300);
+    const q1 = await dbg(() => ISyMusicDebug.queue());
+    check('«Reproducir a continuación» desde el menú de toque largo', q1.ids[q1.qi + 1] === agudo, JSON.stringify({ qi: q1.qi, next: q1.ids[q1.qi + 1]?.slice(0, 8) }));
+    await hold('.row[data-play]:has-text("Tono Medio")', 700, 60);
+    check('arrastrar (scroll) no abre el menú', !(await page.evaluate(() => !!document.querySelector('.menu'))));
+    await page.click('.chip[data-seg=artists]'); await settle(300);
+    await hold('.tile[data-open=artist]');
+    const m2 = await page.evaluate(() => document.querySelector('.menu')?.textContent || '');
+    await shot(page, '09-menu-artista-toque-largo');
+    check('toque largo en un artista abre menú de reproductor', /Reproducir en aleatorio/.test(m2) && /Añadir al final de la cola/.test(m2) && /canciones/.test(m2), m2.slice(0, 140));
+    const n0 = (await dbg(() => ISyMusicDebug.queue())).ids.length;
+    await page.click('.menu [data-m=last]'); await settle(300);
+    const q2 = await dbg(() => ISyMusicDebug.queue());
+    check('artista completo añadido a la cola sin duplicar la que suena', q2.ids.length >= n0 && new Set(q2.ids).size === q2.ids.length, `${n0} -> ${q2.ids.length}`);
+    check('seguimos en Artistas (el soltar no abrió el artista)', await page.isVisible('.chip.on[data-seg=artists]'));
+    await hold('#mini');
+    const m3 = await page.evaluate(() => document.querySelector('.menu')?.textContent || '');
+    check('toque largo en el mini player: menú con Abrir reproductor y Ver cola', /Abrir reproductor/.test(m3) && /Ver cola/.test(m3) && /(Pausar|Reanudar)/.test(m3), m3.slice(0, 140));
+    check('el mini player no se abrió al soltar', !(await page.evaluate(() => document.querySelector('#player').classList.contains('open'))));
+    await page.click('.menu [data-m=open]'); await settle(500);
+    check('«Abrir reproductor» abre el reproductor', await page.evaluate(() => document.querySelector('#player').classList.contains('open')));
+    await page.click('#player [data-act=close]'); await settle(400);
+    await tab('search');
+    const us = await page.evaluate(() => ({ tile: getComputedStyle(document.querySelector('.tile')).webkitUserSelect || getComputedStyle(document.querySelector('.tile')).userSelect, input: getComputedStyle(document.querySelector('#q')).webkitUserSelect || getComputedStyle(document.querySelector('#q')).userSelect }));
+    check('tarjetas sin selección de texto; el buscador sigue editable', us.tile === 'none' && us.input !== 'none', JSON.stringify(us));
+    await page.click('#q'); await page.keyboard.type('Tono'); await settle(300);
+    check('escribir en el buscador funciona', (await page.inputValue('#q')) === 'Tono');
+    await page.fill('#q', ''); await page.dispatchEvent('#q', 'input'); await settle(200);
+    await cdp.detach();
+  }
+
   // ---------- 7. Ajustes con identidad ----------
   await tab('settings'); await page.evaluate(() => { const v = document.querySelector('#view'); v.scrollTop = v.scrollHeight; }); await settle(400);
   await shot(page, '01-ajustes-build');
