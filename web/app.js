@@ -9,7 +9,6 @@ import { createLoader, sniffContainer, classify, explain, buildDiagnostic, forma
 import { createUpdater, describeUpdate, busyReason, BUSY_TEXT } from './update.js';
 import { createMbCache, cachedIdentify } from './mb-cache.js';
 import { createExclusive, commitTrack } from './importer.js';
-import { paletteFromURL, paletteFromHue } from './palette.js';
 import { installViewportFix } from './viewport.js';
 
 installViewportFix(); // alto real de la PWA en iPhone (ver viewport.js)
@@ -570,9 +569,6 @@ async function updateUI() {
     const u = await paintCover($('.p-cover', player), t);
     if (u === null || cur()?.id !== t.id) return;
     $('.p-bg', player).style.backgroundImage = u ? `url("${u}")` : `linear-gradient(hsl(${hue(t.album || t.artist || t.title)} 40% 30%),transparent)`;
-    // La bruma de la bola toma los colores de la misma portada que tiñe el fondo.
-    const pal = u ? await paletteFromURL(u) : paletteFromHue(hue(t.album || t.artist || t.title));
-    if (cur()?.id === t.id) orb.setPalette(pal);
   }
   const sheet = $('.p-sheet'); if (!sheet.hidden && sheet.dataset.kind === 'queue') showQueue();
   refreshRows();
@@ -1181,7 +1177,7 @@ Object.assign(ACTIONS_EXTRA, {
 
 // Superficie de QA de solo lectura (sin red, sin escritura): la usan las pruebas E2E y el diagnóstico.
 Object.defineProperty(window, 'ISyMusicDebug', { value: Object.freeze({
-  build: BUILD, orbStats: () => orb.stats(), orbReset: () => orb.resetStats(), orbRunning: () => orb.running, orbRenderer: () => orb.renderer, orbPalette: () => orb.palette,
+  build: BUILD, orbStats: () => orb.stats(), orbReset: () => orb.resetStats(), orbRunning: () => orb.running,
   loaded: () => ({ id: loader.loadedId, gen: loader.gen, cur: cur()?.id || null, title: cur()?.title || null }),
   update: () => ({ ...updater.st }), errors: () => ERRLOG.slice(), tracks: () => S.tracks.size, engine: () => engineText(), dspRoute: () => dsp.state(),
 }) });

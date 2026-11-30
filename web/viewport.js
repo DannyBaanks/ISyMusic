@@ -19,6 +19,7 @@ export function installViewportFix(win = window) {
   const apply = () => {
     const h = appHeight({ innerHeight: win.innerHeight, innerWidth: win.innerWidth, screenWidth: win.screen?.width, screenHeight: win.screen?.height, iosStandalone: win.navigator.standalone === true });
     root.style.setProperty('--app-h', h + 'px');
+    root.style.setProperty('--app-dy', Math.max(0, h - win.innerHeight) + 'px');
     return h;
   };
   win.addEventListener('resize', apply);
