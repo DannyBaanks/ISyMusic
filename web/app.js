@@ -5,13 +5,13 @@ import { runDiscovery, testConnection, POLICY } from './discovery.js';
 import { createOrbVisualizer } from './orb.js';
 import { createDspRoute } from './dsp-route.js';
 import { FEATURES } from './features.js';
+import { attachLongPress, describeItem, PRESSABLE } from './longpress.js';
+import { queueInsert } from './queue-ops.js';
 import { BUILD } from './build-info.js';
 import { createLoader, sniffContainer, classify, explain, buildDiagnostic, formatDiagnostic, pushBounded } from './playback.js';
 import { createUpdater, describeUpdate, busyReason, BUSY_TEXT } from './update.js';
 import { createMbCache, cachedIdentify } from './mb-cache.js';
 import { createExclusive, commitTrack } from './importer.js';
-import { attachLongPress, describeItem, PRESSABLE } from './longpress.js';
-import { queueInsert } from './queue-ops.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));

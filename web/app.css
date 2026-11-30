@@ -190,6 +190,18 @@ details pre{white-space:pre-wrap;font-family:var(--mono)}
 .menu button.mi{display:flex;align-items:center;gap:14px;width:100%;padding:13px 12px;border-radius:8px;text-align:left;font-size:15px}
 .menu button.mi:active{background:var(--bg3)}
 .menu button.mi svg{color:var(--tx2);width:20px;height:20px}
+/* Mantener presionado: el elemento completo es un artefacto (sin selección de texto ni callout de iOS).
+   Inputs, textareas y textos de diagnóstico (pre, dl) siguen siendo seleccionables. */
+.row,.tile,#mini,#tabs,.chip,.quick button,.menu .mh,.menu button.mi,#player .p-cover,#player .p-meta,.cover img{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.cover img{-webkit-user-drag:none}
+.row,.tile,#mini,#player .p-cover{transition:transform .18s cubic-bezier(.2,.8,.2,1),background-color .18s,filter .18s}
+.row.pressing,.row.pressed{transform:scale(.975);background:var(--bg2)}
+.tile.pressing .cover,.tile.pressed .cover{transform:scale(.95);filter:brightness(.82)}
+.tile .cover{transition:transform .18s cubic-bezier(.2,.8,.2,1),filter .18s}
+#mini.pressing,#mini.pressed{transform:scale(.98);filter:brightness(1.12)}
+#player .p-cover.pressing,#player .p-cover.pressed{transform:scale(.97)}
+.menu>div{max-height:88vh;max-height:88dvh;overflow-y:auto;overscroll-behavior:contain}
+@media (prefers-reduced-motion:reduce){.row,.tile,.tile .cover,#mini,#player .p-cover{transition:none}}
 
 #toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(var(--nav) + var(--mini) + var(--sb) + 20px);z-index:70;background:#f2f2f4;color:#111;padding:10px 16px;border-radius:99px;font-size:14px;font-weight:550;max-width:88vw}
 
@@ -244,15 +256,3 @@ details pre{white-space:pre-wrap;font-family:var(--mono)}
 #player.has-err .p-art .p-cover{max-height:30vh}
 .p-err details pre{max-height:22vh}
 #toast{border-radius:14px;text-align:center}
-/* Mantener presionado: el elemento completo es un artefacto (sin selección de texto ni callout de iOS).
-   Inputs, textareas y textos de diagnóstico (pre, dl) siguen siendo seleccionables. */
-.row,.tile,#mini,#tabs,.chip,.quick button,.menu .mh,.menu button.mi,#player .p-cover,#player .p-meta,.cover img{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
-.cover img{-webkit-user-drag:none}
-.row,.tile,#mini,#player .p-cover{transition:transform .18s cubic-bezier(.2,.8,.2,1),background-color .18s,filter .18s}
-.row.pressing,.row.pressed{transform:scale(.975);background:var(--bg2)}
-.tile.pressing .cover,.tile.pressed .cover{transform:scale(.95);filter:brightness(.82)}
-.tile .cover{transition:transform .18s cubic-bezier(.2,.8,.2,1),filter .18s}
-#mini.pressing,#mini.pressed{transform:scale(.98);filter:brightness(1.12)}
-#player .p-cover.pressing,#player .p-cover.pressed{transform:scale(.97)}
-.menu>div{max-height:88vh;max-height:88dvh;overflow-y:auto;overscroll-behavior:contain}
-@media (prefers-reduced-motion:reduce){.row,.tile,.tile .cover,#mini,#player .p-cover{transition:none}}
