@@ -151,7 +151,7 @@ try {
     await hold('.tile[data-open=artist]');
     const m2 = await page.evaluate(() => document.querySelector('.menu')?.textContent || '');
     await shot(page, '09-menu-artista-toque-largo');
-    check('toque largo en un artista abre menú de reproductor', /Reproducir en aleatorio/.test(m2) && /Añadir al final de la cola/.test(m2) && /canciones/.test(m2), m2.slice(0, 140));
+    check('toque largo en un artista abre menú de reproductor', /Reproducir en aleatorio/.test(m2) && /Añadir al final de la cola/.test(m2) && /canci(ón|ones)/.test(m2), m2.slice(0, 140));
     const n0 = (await dbg(() => ISyMusicDebug.queue())).ids.length;
     await page.click('.menu [data-m=last]'); await settle(300);
     const q2 = await dbg(() => ISyMusicDebug.queue());
