@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#121214">
+<title>Guía de Discovery</title>
+<style>
+:root{--bg:#121214;--bg2:#1a1a1e;--bg3:#232328;--line:#2c2c33;--tx:#f2f2f4;--tx2:#a3a3ad;--tx3:#6c6c76;--ac:#2fd36b;--nv:#76b900;--mono:ui-monospace,"SF Mono",Menlo,monospace}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.5 -apple-system,BlinkMacSystemFont,"Helvetica Neue",Inter,sans-serif;-webkit-font-smoothing:antialiased}
+main{max-width:640px;margin:0 auto;padding:calc(env(safe-area-inset-top) + 12px) 16px calc(env(safe-area-inset-bottom) + 32px)}
+.bar{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:8px}
+.bar a{color:var(--ac);text-decoration:none;font-weight:600;padding:10px 0;min-height:44px;display:inline-flex;align-items:center}
+h1{font-size:30px;line-height:1.1;margin:8px 0 6px;letter-spacing:-.02em}
+h2{font-size:13px;letter-spacing:.12em;text-transform:uppercase;color:var(--tx2);margin:34px 0 4px}
+.lead{color:var(--tx2);margin:0 0 6px}
+.need{display:grid;gap:8px;margin:16px 0 0}
+.need div{background:var(--bg2);border:1px solid var(--line);border-radius:12px;padding:12px 14px;color:var(--tx2)}
+.need b{color:var(--tx)}
+.step{background:var(--bg2);border:1px solid var(--line);border-radius:14px;padding:14px;margin:12px 0;break-inside:avoid;page-break-inside:avoid}
+.step h3{margin:0 0 4px;font-size:17px;display:flex;gap:10px;align-items:baseline}
+.step h3 span{flex:none;font:600 13px var(--mono);color:var(--bg);background:var(--ac);border-radius:6px;padding:1px 7px}
+.step p{margin:6px 0;color:var(--tx2)}
+.step svg,.step img{display:block;width:100%;height:auto;margin:10px 0 2px;border-radius:10px}
+.cap{font-size:11px;color:var(--tx3);margin:2px 0 0}
+code,.mono{font-family:var(--mono);font-size:.9em;color:var(--tx)}
+pre{font-family:var(--mono);font-size:12.5px;background:#0d0d10;border-radius:8px;padding:10px 12px;overflow-x:auto;margin:8px 0;color:var(--tx)}
+.url{font-family:var(--mono);background:var(--bg3);border:1px solid var(--ac);border-radius:8px;padding:10px 12px;word-break:break-all;margin:8px 0}
+table{width:100%;border-collapse:collapse;font-size:13px;margin:10px 0}
+td,th{border-top:1px solid var(--line);padding:8px 6px;text-align:left;vertical-align:top;color:var(--tx2)}
+th{color:var(--tx);font-weight:600}
+.note{font-size:13px;color:var(--tx3)}
+a{color:var(--ac)}
+@media print{
+  @page{size:A4;margin:0}
+  html,body{background:var(--bg);-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  .bar{display:none}
+  main{padding:14mm 14mm 10mm;max-width:none}
+  .step svg,.step img{max-width:400px;margin-left:auto;margin-right:auto}
+  table{break-inside:avoid}
+  h2{break-after:avoid}
+}
+.embed .bar .back{visibility:hidden}
+.embed main{padding-top:4px}
+</style>
+<script>if (window.top !== window) document.documentElement.classList.add('embed');</script>
+</head>
+<body>
+<main>
+<div class="bar"><a class="back" href="./">Volver a ISyMusic</a><a href="guia-discovery.pdf" target="_blank" rel="noopener">Descargar PDF</a></div>
+<h1>Conectar Discovery</h1>
+<p class="lead">Discovery es opcional. Para activarlo necesitas dos datos y pegarlos en la pestaña Discovery de ISyMusic:</p>
+<div class="need">
+  <div><b>1. API key de NVIDIA.</b> Una clave gratuita que empieza por <code>nvapi-</code>. Tarda unos 2 minutos.</div>
+  <div><b>2. URL de tu relay.</b> La dirección de un pequeño programa que corre en tu ordenador y hace de puente con NVIDIA. Tiene esta forma: <code>https://&lt;tu-pc&gt;.&lt;tu-red&gt;.ts.net/nim</code>. Tarda unos 10 minutos la primera vez.</div>
+</div>
+
+<h2>Parte 1 · API key de NVIDIA</h2>
+
+<section class="step">
+  <h3><span>1</span>Entra en build.nvidia.com</h3>
+  <p>Abre <a href="https://build.nvidia.com" target="_blank" rel="noopener">build.nvidia.com</a> y pulsa <b>Login</b>. Crea una cuenta gratuita si no tienes.</p>
+  <svg viewBox="0 0 360 200" role="img" aria-label="Página de NVIDIA con el botón Login resaltado">
+    <rect width="360" height="200" rx="12" fill="#0b0b0b"/>
+    <rect x="10" y="10" width="340" height="26" rx="13" fill="#232328"/>
+    <circle cx="26" cy="23" r="5" fill="#6c6c76"/><text x="38" y="27.5" fill="#a3a3ad" font-size="11" font-family="sans-serif">build.nvidia.com</text>
+    <rect x="10" y="46" width="340" height="30" fill="#151515"/>
+    <rect x="20" y="54" width="14" height="14" rx="2" fill="#76b900"/><text x="40" y="65.5" fill="#f2f2f4" font-size="11" font-weight="700" font-family="sans-serif">NVIDIA</text>
+    <text x="92" y="65.5" fill="#6c6c76" font-size="10" font-family="sans-serif">Explore   Models   Blueprints</text>
+    <rect x="292" y="51" width="50" height="20" rx="4" fill="#76b900"/><text x="317" y="65" text-anchor="middle" fill="#000" font-size="10" font-weight="700" font-family="sans-serif">Login</text>
+    <rect x="286" y="45" width="62" height="32" rx="8" fill="none" stroke="#2fd36b" stroke-width="2.5" stroke-dasharray="5 3"/>
+    <text x="24" y="112" fill="#f2f2f4" font-size="18" font-weight="700" font-family="sans-serif">Build with NVIDIA</text>
+    <rect x="24" y="124" width="200" height="8" rx="4" fill="#2c2c33"/><rect x="24" y="140" width="160" height="8" rx="4" fill="#2c2c33"/>
+    <rect x="24" y="162" width="96" height="10" rx="5" fill="#2c2c33"/>
+  </svg>
+  <p class="cap">Ilustración de referencia. La web real de NVIDIA puede verse distinta.</p>
+</section>
+
+<section class="step">
+  <h3><span>2</span>Abre la sección API Keys</h3>
+  <p>Ve a <a href="https://build.nvidia.com/settings/api-keys" target="_blank" rel="noopener">build.nvidia.com/settings/api-keys</a> (es a donde lleva el botón <b>Obtener API key de NVIDIA</b> de la app) y pulsa <b>Generate API Key</b>.</p>
+  <svg viewBox="0 0 360 190" role="img" aria-label="Página API Keys con el botón Generate API Key resaltado">
+    <rect width="360" height="190" rx="12" fill="#0b0b0b"/>
+    <rect x="10" y="10" width="340" height="26" rx="13" fill="#232328"/>
+    <circle cx="26" cy="23" r="5" fill="#6c6c76"/><text x="38" y="27.5" fill="#a3a3ad" font-size="11" font-family="sans-serif">build.nvidia.com/settings/api-keys</text>
+    <rect x="10" y="46" width="80" height="134" fill="#151515"/>
+    <text x="20" y="66" fill="#6c6c76" font-size="10" font-family="sans-serif">Settings</text>
+    <rect x="16" y="76" width="68" height="20" rx="4" fill="#232328"/><text x="22" y="90" fill="#f2f2f4" font-size="10" font-family="sans-serif">API Keys</text>
+    <text x="22" y="114" fill="#6c6c76" font-size="10" font-family="sans-serif">Profile</text>
+    <text x="104" y="70" fill="#f2f2f4" font-size="15" font-weight="700" font-family="sans-serif">API Keys</text>
+    <rect x="104" y="84" width="150" height="7" rx="3.5" fill="#2c2c33"/>
+    <rect x="104" y="106" width="112" height="24" rx="4" fill="#76b900"/><text x="160" y="122" text-anchor="middle" fill="#000" font-size="10" font-weight="700" font-family="sans-serif">Generate API Key</text>
+    <rect x="98" y="100" width="124" height="36" rx="8" fill="none" stroke="#2fd36b" stroke-width="2.5" stroke-dasharray="5 3"/>
+    <rect x="104" y="146" width="236" height="24" rx="4" fill="none" stroke="#2c2c33"/><text x="112" y="162" fill="#6c6c76" font-size="10" font-family="sans-serif">Todavía no tienes claves</text>
+  </svg>
+  <p class="cap">Ilustración de referencia.</p>
+</section>
+
+<section class="step">
+  <h3><span>3</span>Ponle nombre y genera la clave</h3>
+  <p>Escribe un nombre que reconozcas, por ejemplo <b>ISyMusic</b>, deja la caducidad que prefieras y confirma con <b>Generate Key</b>.</p>
+  <svg viewBox="0 0 360 190" role="img" aria-label="Diálogo para nombrar la clave">
+    <rect width="360" height="190" rx="12" fill="#0b0b0b"/>
+    <rect x="50" y="18" width="260" height="156" rx="10" fill="#1c1c1c" stroke="#2c2c33"/>
+    <text x="66" y="44" fill="#f2f2f4" font-size="13" font-weight="700" font-family="sans-serif">Generate API Key</text>
+    <text x="66" y="66" fill="#a3a3ad" font-size="10" font-family="sans-serif">Key Name</text>
+    <rect x="66" y="72" width="228" height="24" rx="4" fill="#0b0b0b" stroke="#2fd36b" stroke-width="1.5"/><text x="74" y="88" fill="#f2f2f4" font-size="11" font-family="sans-serif">ISyMusic</text>
+    <text x="66" y="114" fill="#a3a3ad" font-size="10" font-family="sans-serif">Expiration</text>
+    <rect x="66" y="120" width="110" height="20" rx="4" fill="#0b0b0b" stroke="#2c2c33"/><text x="74" y="134" fill="#a3a3ad" font-size="10" font-family="sans-serif">12 months</text>
+    <rect x="214" y="146" width="80" height="20" rx="4" fill="#76b900"/><text x="254" y="160" text-anchor="middle" fill="#000" font-size="10" font-weight="700" font-family="sans-serif">Generate Key</text>
+    <rect x="208" y="140" width="92" height="32" rx="8" fill="none" stroke="#2fd36b" stroke-width="2.5" stroke-dasharray="5 3"/>
+  </svg>
+  <p class="cap">Ilustración de referencia.</p>
+</section>
+
+<section class="step">
+  <h3><span>4</span>Copia la clave ahora</h3>
+  <p>NVIDIA la muestra <b>una sola vez</b>. Pulsa copiar y guárdala en un sitio seguro (por ejemplo, tu gestor de contraseñas). Empieza por <code>nvapi-</code>. No la compartas ni la pegues en capturas.</p>
+  <svg viewBox="0 0 360 150" role="img" aria-label="Clave generada con el botón copiar resaltado">
+    <rect width="360" height="150" rx="12" fill="#0b0b0b"/>
+    <rect x="30" y="18" width="300" height="114" rx="10" fill="#1c1c1c" stroke="#2c2c33"/>
+    <text x="46" y="44" fill="#f2f2f4" font-size="13" font-weight="700" font-family="sans-serif">Your API Key</text>
+    <text x="46" y="62" fill="#ff8a2a" font-size="10" font-family="sans-serif">Cópiala ahora: no se volverá a mostrar.</text>
+    <rect x="46" y="74" width="230" height="28" rx="4" fill="#0b0b0b" stroke="#2c2c33"/><text x="54" y="92" fill="#f2f2f4" font-size="11" font-family="ui-monospace,Menlo,monospace">nvapi-XXXX••••••••••••••••</text>
+    <rect x="282" y="74" width="34" height="28" rx="4" fill="#76b900"/>
+    <rect x="292" y="81" width="11" height="13" rx="2" fill="none" stroke="#000" stroke-width="1.6"/><rect x="296" y="85" width="11" height="13" rx="2" fill="#76b900" stroke="#000" stroke-width="1.6"/>
+    <rect x="276" y="68" width="46" height="40" rx="8" fill="none" stroke="#2fd36b" stroke-width="2.5" stroke-dasharray="5 3"/>
+  </svg>
+  <p class="cap">Ilustración de referencia. La clave mostrada es ficticia.</p>
+</section>
+
+<h2>Parte 2 · URL de tu relay</h2>
+<p class="lead">NVIDIA no deja que una app web la llame directamente (bloqueo CORS del navegador). El relay es un programa de ISyMusic de unas 30 líneas que corre en tu ordenador, recibe la petición de la app y se la pasa a NVIDIA. Solo reenvía al chat de NVIDIA, y tu clave pasa por él sin guardarse ni registrarse. Para que el iPhone llegue a tu ordenador de forma privada se usa Tailscale (gratuito).</p>
+
+<section class="step">
+  <h3><span>5</span>Prepara tu ordenador</h3>
+  <p>Necesitas tres cosas en el ordenador (Mac, Windows o Linux): <b>Node.js 18 o superior</b> (<a href="https://nodejs.org" target="_blank" rel="noopener">nodejs.org</a>), <b>Tailscale</b> (<a href="https://tailscale.com/download" target="_blank" rel="noopener">tailscale.com/download</a>, inicia sesión) y una copia del repositorio:</p>
+  <pre>git clone https://github.com/DannyBaanks/ISyMusic
+cd ISyMusic</pre>
+  <p class="note">Sin git: en GitHub pulsa Code y luego Download ZIP, descomprímelo y abre una terminal en esa carpeta.</p>
+</section>
+
+<section class="step">
+  <h3><span>6</span>Arranca el relay</h3>
+  <p>En la terminal, dentro de la carpeta del repositorio:</p>
+  <svg viewBox="0 0 360 120" role="img" aria-label="Terminal con el relay en marcha">
+    <rect width="360" height="120" rx="10" fill="#0d0d10" stroke="#2c2c33"/>
+    <circle cx="18" cy="16" r="4.5" fill="#ff5f57"/><circle cx="32" cy="16" r="4.5" fill="#febc2e"/><circle cx="46" cy="16" r="4.5" fill="#28c840"/>
+    <g font-family="ui-monospace,Menlo,monospace" font-size="11">
+      <text x="16" y="48" fill="#6c6c76">~/ISyMusic $ <tspan fill="#f2f2f4">node relay/relay.mjs</tspan></text>
+      <text x="16" y="70" fill="#2fd36b">NIM relay en http://127.0.0.1:8797</text>
+      <text x="16" y="86" fill="#2fd36b">(origin https://dannybaanks.github.io)</text>
+      <text x="16" y="106" fill="#6c6c76">_</text>
+    </g>
+  </svg>
+  <p>Si ves ese mensaje, está funcionando. <b>Deja esa ventana abierta</b>: si la cierras o apagas el ordenador, Discovery deja de funcionar hasta que lo vuelvas a lanzar.</p>
+</section>
+
+<section class="step">
+  <h3><span>7</span>Publícalo en tu red privada con Tailscale</h3>
+  <p>Abre <b>otra</b> terminal y ejecuta:</p>
+  <svg viewBox="0 0 360 170" role="img" aria-label="Terminal con la dirección ts.net resaltada">
+    <rect width="360" height="170" rx="10" fill="#0d0d10" stroke="#2c2c33"/>
+    <circle cx="18" cy="16" r="4.5" fill="#ff5f57"/><circle cx="32" cy="16" r="4.5" fill="#febc2e"/><circle cx="46" cy="16" r="4.5" fill="#28c840"/>
+    <g font-family="ui-monospace,Menlo,monospace" font-size="10.5">
+      <text x="16" y="46" fill="#6c6c76">$ <tspan fill="#f2f2f4">tailscale serve --bg --set-path /nim 8797</tspan></text>
+      <text x="16" y="68" fill="#a3a3ad">Available within your tailnet:</text>
+      <text x="16" y="94" fill="#f2f2f4">https://mi-pc.tail1234.ts.net/nim</text>
+      <text x="16" y="112" fill="#a3a3ad">|-- proxy http://127.0.0.1:8797</text>
+      <text x="16" y="138" fill="#a3a3ad">Serve started and running in the background.</text>
+    </g>
+    <rect x="10" y="79" width="246" height="22" rx="6" fill="none" stroke="#2fd36b" stroke-width="2.5" stroke-dasharray="5 3"/>
+  </svg>
+  <p class="cap">Ejemplo. El texto exacto depende de tu versión de Tailscale; <code>mi-pc</code> y <code>tail1234</code> serán los nombres de tu equipo y tu red.</p>
+  <p>La línea que empieza por <code>https://</code> y termina en <code>.ts.net/nim</code> es <b>tu URL del relay</b>. Si no la ves, ejecuta <code>tailscale serve status</code>. Si Tailscale pide activar HTTPS, abre el enlace que muestra y acéptalo.</p>
+</section>
+
+<section class="step">
+  <h3><span>8</span>Conecta el iPhone a Tailscale</h3>
+  <p>Instala la app <b>Tailscale</b> desde el App Store, entra con <b>la misma cuenta</b> que en el ordenador y deja el interruptor en <b>Connected</b>. La dirección <code>.ts.net</code> solo funciona en dispositivos de tu red.</p>
+  <svg viewBox="0 0 360 200" role="img" aria-label="App Tailscale en el teléfono, conectada">
+    <rect width="360" height="200" rx="12" fill="#0b0b0b"/>
+    <rect x="110" y="10" width="140" height="180" rx="20" fill="#1c1c1c" stroke="#2c2c33" stroke-width="2"/>
+    <text x="126" y="40" fill="#f2f2f4" font-size="12" font-weight="700" font-family="sans-serif">Tailscale</text>
+    <rect x="200" y="28" width="36" height="20" rx="10" fill="#2fd36b"/><circle cx="226" cy="38" r="8" fill="#fff"/>
+    <rect x="194" y="22" width="48" height="32" rx="12" fill="none" stroke="#2fd36b" stroke-width="2.5" stroke-dasharray="5 3"/>
+    <text x="126" y="64" fill="#2fd36b" font-size="10" font-family="sans-serif">Connected</text>
+    <line x1="122" y1="76" x2="238" y2="76" stroke="#2c2c33"/>
+    <circle cx="132" cy="94" r="4" fill="#2fd36b"/><text x="142" y="98" fill="#f2f2f4" font-size="10" font-family="sans-serif">mi-pc</text>
+    <circle cx="132" cy="116" r="4" fill="#2fd36b"/><text x="142" y="120" fill="#f2f2f4" font-size="10" font-family="sans-serif">iphone</text>
+  </svg>
+  <p class="cap">Ilustración de referencia.</p>
+</section>
+
+<section class="step">
+  <h3><span>9</span>Comprueba que el iPhone llega al relay</h3>
+  <p>En Safari abre tu URL añadiendo <code>/health</code> al final, por ejemplo <code>https://mi-pc.tail1234.ts.net/nim/health</code>. Debe mostrar <code>{"error":null}</code>.</p>
+  <svg viewBox="0 0 360 120" role="img" aria-label="Safari mostrando la respuesta del relay">
+    <rect width="360" height="120" rx="12" fill="#f4f4f6"/>
+    <rect x="12" y="12" width="336" height="28" rx="9" fill="#e2e2e6"/>
+    <text x="180" y="30" text-anchor="middle" fill="#333" font-size="11" font-family="sans-serif">mi-pc.tail1234.ts.net/nim/health</text>
+    <text x="20" y="74" fill="#111" font-size="13" font-family="ui-monospace,Menlo,monospace">{"error":null}</text>
+    <rect x="12" y="56" width="128" height="26" rx="6" fill="none" stroke="#1a9e4b" stroke-width="2.5" stroke-dasharray="5 3"/>
+  </svg>
+  <p class="note">Si Safari dice que no puede abrir la página: revisa que Tailscale esté conectado en el iPhone y que el relay del paso 6 siga abierto.</p>
+</section>
+
+<h2>Parte 3 · En ISyMusic</h2>
+
+<section class="step">
+  <h3><span>10</span>Pega los dos datos y conecta</h3>
+  <p>Abre la pestaña <b>Discovery</b>, pega la clave en el primer campo y tu URL del relay en el segundo, y pulsa <b>Conectar Discovery</b>.</p>
+  <div class="url">https://mi-pc.tail1234.ts.net/nim</div>
+  <img src="guide/discovery-conectar.png" alt="Pestaña Discovery de ISyMusic con la clave y la URL del relay rellenadas" width="1062" height="762">
+  <p class="cap">Captura real de ISyMusic con datos ficticios.</p>
+  <p class="note">Pega la URL sin nada más al final. Si pegas <code>/v1/chat/completions</code> o <code>/health</code>, la app lo quita sola.</p>
+</section>
+
+<h2>Si algo falla</h2>
+<table>
+  <tr><th>Mensaje</th><th>Qué hacer</th></tr>
+  <tr><td>No se pudo contactar el relay (en Safari: Load failed)</td><td>Enciende el ordenador, vuelve a lanzar <code>node relay/relay.mjs</code> y conecta Tailscale en el iPhone.</td></tr>
+  <tr><td>El relay respondió 404</td><td>La URL debe terminar en <code>/nim</code>, igual que en el paso 7.</td></tr>
+  <tr><td>El relay rechaza esta app</td><td>Lanza el relay sin cambiar <code>ALLOW_ORIGIN</code>, o ponle <code>https://dannybaanks.github.io</code>.</td></tr>
+  <tr><td>NVIDIA rechazó la clave</td><td>Copia la clave otra vez o genera una nueva (pasos 2 a 4).</td></tr>
+  <tr><td>La URL del relay debe empezar por https://</td><td>Usa la dirección <code>https://…ts.net/nim</code> del paso 7.</td></tr>
+</table>
+<p class="note">Seguridad: no publiques el relay abierto a internet (Tailscale Funnel u otros túneles públicos). Con Tailscale Serve solo lo ven tus dispositivos. Guía técnica completa en <code>relay/README.md</code> del repositorio.</p>
+</main>
+</body>
+</html>

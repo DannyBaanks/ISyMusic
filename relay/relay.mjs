@@ -1,6 +1,7 @@
 // ISyMusic NIM relay — reenvía SOLO POST /v1/chat/completions a NVIDIA. Sin dependencias (Node >= 18).
 // La clave llega en Authorization, se reenvía y NO se guarda ni se registra.
-//   ALLOW_ORIGIN=https://dannybaanks.github.io PORT=8787 node relay.mjs
+//   node relay/relay.mjs            (por defecto: 127.0.0.1:8797, origen https://dannybaanks.github.io)
+//   ALLOW_ORIGIN=http://localhost:8080 PORT=8797 node relay/relay.mjs   (para desarrollo local)
 import http from 'node:http';
 const UPSTREAM = 'https://integrate.api.nvidia.com/v1/chat/completions';
 const ORIGIN = process.env.ALLOW_ORIGIN || 'https://dannybaanks.github.io';

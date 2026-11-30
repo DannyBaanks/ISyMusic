@@ -244,6 +244,16 @@ details pre{white-space:pre-wrap;font-family:var(--mono)}
 #player.has-err .p-art .p-cover{max-height:30vh}
 .p-err details pre{max-height:22vh}
 #toast{border-radius:14px;text-align:center}
+.mono{font-family:var(--mono);font-size:.9em}
+.ds-url{margin:8px 0 2px;padding:8px 10px;background:var(--bg3);border:1px solid var(--line);border-radius:8px;color:var(--tx);font-size:13px;word-break:break-all}
+.ds-help{font-size:13px;color:var(--tx2);margin-top:12px}
+.ds-help summary{color:var(--ac);cursor:pointer;padding:6px 0;min-height:32px}
+.ds-help p{margin:8px 0;line-height:1.5}
+.ds-help pre{background:#0d0d10;border-radius:8px;padding:8px 10px;color:var(--tx);font-size:12px;overflow-x:auto;white-space:pre;margin:4px 0}
+#guide{position:fixed;inset:0;z-index:80;background:var(--bg);display:flex;flex-direction:column;padding-top:var(--st,env(safe-area-inset-top))}
+#guide .g-top{display:flex;justify-content:space-between;align-items:center;padding:6px 16px;border-bottom:1px solid var(--line);min-height:48px}
+#guide .g-x{background:none;border:0;color:var(--ac);font:inherit;font-weight:600;padding:10px 0 10px 16px;min-height:44px}
+#guide iframe{flex:1;width:100%;border:0;background:var(--bg)}
 
 /* ---------- V3: reproductor a pantalla completa ---------- */
 /* --app-h lo fija viewport.js (corrige el alto corto de la PWA en iOS). El reproductor ocupa la
