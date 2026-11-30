@@ -62,7 +62,7 @@ const iphone = devices['iPhone 13'];
 const ctx = await browser.newContext({ viewport: iphone.viewport, deviceScaleFactor: 2, isMobile: true, hasTouch: true, userAgent: iphone.userAgent, locale: 'es-ES' });
 const page = await ctx.newPage();
 page.on('console', (m) => { if (m.type() === 'error') R.consoleErrors.push(m.text()); });
-page.on('pageerror', (e) => R.consoleErrors.push('pageerror: ' + e.message));
+page.on('pageerror', (e) => { R.consoleErrors.push('pageerror: ' + e.message); if (process.env.E2E_STACK) console.log(e.stack); });
 const dbg = (expr) => page.evaluate(expr);
 const settle = (ms = 400) => page.waitForTimeout(ms);
 const tab = async (t) => { await page.click(`#tabs [data-tab=${t}]`); await settle(300); };
@@ -109,6 +109,47 @@ try {
   await page.click('#player [data-act=next]'); await settle(800);
   check('error obsoleto desaparece al cambiar de pista', await page.isHidden('.p-err'));
   await page.click('#player [data-act=close]'); await settle(400);
+
+  // ---------- 5b. editar título y artista (archivo + SHA nuevo) mientras suena ----------
+  await page.click('.row[data-play] >> text=Tono Agudo'); await page.waitForFunction(() => { const a = document.querySelector('#audio'); const l = ISyMusicDebug.loaded(); return l.title === 'Tono Agudo' && l.id === l.cur && a.currentTime > 0.5 && !a.paused; }, null, { timeout: 10000 });
+  const before5 = await dbg(() => ISyMusicDebug.loaded());
+  await page.click('.row[data-play]:has-text("Tono Agudo") .more'); await settle(300);
+  await page.click('.menu [data-m=fav]'); await settle(300);
+  await page.click('.row[data-play]:has-text("Tono Agudo") .more'); await settle(300);
+  await page.click('.menu [data-m=edit]'); await settle(300);
+  await page.fill('.edit-f input[name=title]', 'Testarudo Y Al Rescate'); await page.fill('.edit-f input[name=artist]', 'Tino El Pingüino');
+  check('hoja de edición: archivo editable por defecto en MP3', await page.isChecked('.edit-f input[name=file]'));
+  await shot(page, '07-editar-metadatos');
+  const tEdit0 = await dbg(() => document.querySelector('#audio').currentTime);
+  await page.click('.edit-f button:not([type=button])');
+  await page.waitForFunction((old) => ISyMusicDebug.loaded().id !== old, before5.id, { timeout: 15000 });
+  await settle(800);
+  const E5 = await dbg(() => ({ ...ISyMusicDebug.loaded(), mini: document.querySelector('#mini .t').textContent, ms: navigator.mediaSession?.metadata?.title, msA: navigator.mediaSession?.metadata?.artist, paused: document.querySelector('#audio').paused, t: document.querySelector('#audio').currentTime, n: ISyMusicDebug.tracks(), toast: document.querySelector('#toast').textContent }));
+  check('editar: SHA recalculado, la pista sigue siendo la misma en cola/reproductor', E5.id !== before5.id && E5.id === E5.cur && E5.n === 4, `${before5.id.slice(0, 8)} -> ${E5.id.slice(0, 8)} · ${E5.toast}`);
+  check('editar: título/artista nuevos en reproductor y Media Session', E5.title === 'Testarudo Y Al Rescate' && E5.mini === 'Testarudo Y Al Rescate' && (E5.ms === undefined || (E5.ms === 'Testarudo Y Al Rescate' && E5.msA === 'Tino El Pingüino')), JSON.stringify(E5));
+  check('editar: la reproducción no se corta', !E5.paused && E5.t > tEdit0, `${tEdit0.toFixed(1)} -> ${E5.t.toFixed(1)}`);
+  const rec = await page.evaluate(async (id) => {
+    const db = await new Promise((r) => { const q = indexedDB.open('isymusic'); q.onsuccess = () => r(q.result); });
+    const get = (s, k) => new Promise((r) => { const q = db.transaction(s).objectStore(s).get(k); q.onsuccess = () => r(q.result); });
+    const t = await get('tracks', id); const st = await get('kv', 'state'); const pend = await get('kv', 'rehash');
+    return { fav: t?.fav, prev: t?.prevIds, artist: t?.artist, hist: st?.history?.[0], pend: pend ?? null };
+  }, E5.id);
+  check('editar: favorito, historial y SHA anterior migrados; sin migración pendiente', rec.fav === true && rec.prev?.[0] === before5.id && rec.hist === E5.id && rec.pend === null, JSON.stringify(rec));
+  // El archivo nuevo, leído desde el almacenamiento de la app, lleva las etiquetas.
+  const tagOK = await page.evaluate(async (id) => {
+    const { loadAudio, db } = await import('./db.js'); const { readMeta } = await import('./meta.js');
+    const f = await loadAudio(await db.get('tracks', id)); const m = await readMeta(new File([f], 'x.mp3'));
+    return m.title + ' / ' + m.artist;
+  }, E5.id);
+  check('editar: etiquetas ID3 escritas en el archivo guardado', tagOK === 'Testarudo Y Al Rescate / Tino El Pingüino', tagOK);
+  await page.click('.row[data-play] >> text=Tono Medio'); await page.waitForFunction(() => ISyMusicDebug.loaded().title === 'Tono Medio', null, { timeout: 8000 }); await settle(800);
+  const files = await page.evaluate(async () => { try { const d = await (await navigator.storage.getDirectory()).getDirectoryHandle('isymusic-audio'); const n = []; for await (const k of d.keys()) n.push(k); return n; } catch (e) { return ['ERR ' + e.message]; } });
+  check('editar: audio viejo borrado al cambiar de pista (sin huérfanos)', !files.includes(before5.id) && files.includes(E5.id) && files.length === 4, files.map((x) => x.slice(0, 8)).join(','));
+  await page.setInputFiles('#picker', [join(aud, 'tono-agudo.mp3')]); await settle(1200);
+  check('reimportar el archivo original sin editar no lo duplica (alias de SHA)', (await dbg(() => ISyMusicDebug.tracks())) === 4);
+  await tab('library'); await page.click('[data-seg=artists]').catch(() => {}); await settle(300);
+  check('editar: agrupado por artista actualizado', await page.isVisible('text=Tino El Pingüino'));
+  await page.click('[data-seg=songs]').catch(() => {}); await settle(300);
 
   // ---------- 6. DSP retirado de la PWA (vuelve con isymusic.ipa) ----------
   // Usuario que tenía el ecualizador activado: su ajuste se conserva, pero no se crea ningún AudioContext.

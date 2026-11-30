@@ -273,3 +273,12 @@ details pre{white-space:pre-wrap;font-family:var(--mono)}
 #view{bottom:calc(-1 * var(--app-dy,0px))}
 #tabs{bottom:calc(-1 * var(--app-dy,0px))}
 #mini{bottom:calc(var(--nav) + var(--sb) + 6px - var(--app-dy,0px))}
+/* Editar título y artista */
+.edit-f{padding:0 8px}
+.edit-f label{display:block;color:var(--tx2);font-size:13px;margin:12px 4px 0}
+.edit-f input:not([type=checkbox]){display:block;width:100%;margin-top:6px;background:var(--bg3);border:1px solid var(--line);border-radius:10px;padding:12px;color:var(--tx);font:inherit;font-size:16px;outline:0}
+.edit-f input:not([type=checkbox]):focus{border-color:var(--ac)}
+.edit-f label.chk{display:flex;gap:12px;align-items:flex-start;margin-top:16px;line-height:1.35}
+.edit-f label.chk input{margin-top:3px;width:20px;height:20px;accent-color:var(--ac);flex:none}
+.edit-f label.chk b{display:block;color:var(--tx);font-size:14px;font-weight:600}
+.edit-f .btnrow{display:flex;justify-content:flex-end;gap:10px;margin:18px 4px 4px}
