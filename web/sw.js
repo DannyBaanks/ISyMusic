@@ -14,7 +14,7 @@ const BUILD = { version: '2.0.0', sha: 'dev', builtAt: '', cache: 'isymusic-shel
 // @@BUILD_END@@
 const P = 'isymusic-shell-';
 const V = BUILD.cache;
-const SHELL = ['index.html', 'app.css', 'app.js', 'build-info.js', 'build.json', 'db.js', 'meta.js', 'enrich.js', 'discovery.js', 'orb.js', 'playback.js', 'mb-cache.js', 'update.js', 'importer.js', 'ipa-link.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
+const SHELL = ['index.html', 'app.css', 'app.js', 'build-info.js', 'build.json', 'db.js', 'meta.js', 'enrich.js', 'discovery.js', 'orb.js', 'dsp-route.js', 'playback.js', 'mb-cache.js', 'update.js', 'importer.js', 'ipa-link.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 const SCOPE = new URL(self.registration.scope);
 const inScope = (u) => u.origin === SCOPE.origin && u.pathname.startsWith(SCOPE.pathname);
 const LEGACY = /^isymusic-shell-v\d+$/;

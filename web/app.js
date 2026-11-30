@@ -3,6 +3,7 @@ import { readMeta } from './meta.js';
 import { identify, fetchCover, mergeMatch } from './enrich.js';
 import { runDiscovery, testConnection, normalizeRelay, POLICY } from './discovery.js';
 import { createOrbVisualizer } from './orb.js';
+import { createDspRoute } from './dsp-route.js';
 import { BUILD } from './build-info.js';
 import { createLoader, sniffContainer, classify, explain, buildDiagnostic, formatDiagnostic, pushBounded } from './playback.js';
 import { createUpdater, describeUpdate, busyReason, BUSY_TEXT } from './update.js';
@@ -429,7 +430,7 @@ async function loadTrack(t, autoplay = true, at = 0) {
   if (r.status === 'error') reportPlayError(t, { code: r.code, error: r.error });
   updateUI(); setMediaSession(t);
 }
-function engineText() { return actx ? `Web Audio DSP (${actx.state})` : 'HTMLAudioElement directo'; }
+function engineText() { return dsp.enabled ? `Web Audio DSP (${dsp.context.state}) · ruta ${dsp.route === 'dsp' ? 'ecualizada' : 'directa'}` : 'HTMLAudioElement directo'; }
 function shortOf(b) { return !b ? '' : b.sha === 'dev' ? 'dev (sin estampar)' : (b.short || String(b.sha).slice(0, 7)); }
 function reportPlayError(t, { code, error, mediaError }) {
   if (code === 'SUPERSEDED' || code === 'AUTOPLAY_BLOCKED') return;
@@ -439,7 +440,7 @@ function reportPlayError(t, { code, error, mediaError }) {
   // play() rechazado y evento 'error' describen el MISMO fallo: un solo registro por carga.
   const dup = playErr && playErr.trackId === t.id && playErr.gen === loader.gen;
   if (dup && (playErr.diag.nativeCode || !mediaError)) return;
-  const diag = buildDiagnostic({ code, mediaError, error, track: t, media: audio, dsp: !!actx, context: actx?.state, build: BUILD,
+  const diag = buildDiagnostic({ code, mediaError, error, track: t, media: audio, dsp: dsp.enabled, context: dsp.context?.state, route: dsp.enabled ? dsp.route : '', build: BUILD,
     container: mine && loader.state().container !== 'unknown' ? loader.state().container : t.container, mime: mine ? loader.state().mime : '' });
   playErr = { trackId: t.id, gen: loader.gen, code, diag };
   ERRLOG = dup ? [diag, ...ERRLOG.slice(1)] : pushBounded(ERRLOG, diag, 30); db.put('kv', ERRLOG, 'errlog').catch(() => {});
@@ -451,7 +452,7 @@ function paintPlayError() {
   const el = $('.p-err'), t = cur();
   // Nunca mostrar el error de una pista que ya no es la seleccionada.
   if (!playErr || !t || playErr.trackId !== t.id) return clearPlayError();
-  const x = explain(playErr.code, { dsp: !!actx });
+  const x = explain(playErr.code, { dsp: dsp.enabled });
   el.hidden = false; player.classList.add('has-err');
   el.innerHTML = `<b>${esc(x.title)}</b><p>${esc(x.detail)}</p>
     <div class="acts">${x.actions.map((a) => ({ retry: '<button data-act="errRetry">Reintentar</button>', direct: '<button data-act="errDirect">Probar en modo directo</button>', copy: '<button data-act="errCopy">Copiar diagnóstico</button>' }[a])).join('')}</div>
@@ -513,18 +514,18 @@ function positionState() {
 
 // ---------------- UI del reproductor ----------------
 const mini = $('#mini'), player = $('#player');
-const orb = createOrbVisualizer({ player, audio, onNeedDSP: () => showDSPHelp() });
+const orb = createOrbVisualizer({ player, audio, onNeedDSP: () => showDSPHelp(), live: () => dsp.route === 'dsp' });
 function showDSPHelp() {
   const m = document.createElement('div'); m.className = 'menu';
   m.innerHTML = `<div><div class="mh"><div><b>El visualizador necesita Modo DSP</b><span>Analiza graves, medios y agudos del audio real.</span></div></div>
-    <div style="padding:6px 12px 4px;color:var(--tx2);font-size:14px;line-height:1.5">El Modo DSP pasa el audio por Web Audio (el mismo que usa el ecualizador). Es experimental en iPhone: si al bloquear la pantalla se corta el sonido, desactívalo en Ajustes → Ecualizador y la app vuelve al modo directo.</div>
+    <div style="padding:6px 12px 4px;color:var(--tx2);font-size:14px;line-height:1.5">El Modo DSP pasa el audio por Web Audio (el mismo que usa el ecualizador). Al salir de la app la música sigue sonando y el visualizador se pausa hasta que vuelvas.</div>
     <button class="mi" data-m="on"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="5"/></svg> Activar Modo DSP y mostrar visualizador</button>
     <button class="mi" data-m="cancel" style="color:var(--tx3)">Ahora no</button></div>`;
   document.body.append(m);
   m.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-m]'); if (!b && e.target !== m) return; m.remove();
     if (b?.dataset.m !== 'on') return;
-    EQS.on = true; await saveEQ(); buildDSP();
+    EQS.on = true; await saveEQ(); enableDSP();
     orb.setEnabled(true);
     if (S.tab === 'settings') render(true);
   });
@@ -713,7 +714,8 @@ document.addEventListener('click', async (e) => {
     review: showReview,
     eqToggle: async () => {
       EQS.on = !EQS.on; await saveEQ();
-      if (EQS.on) { buildDSP(); render(true); } else { await persistState(); location.reload(); }
+      if (EQS.on) enableDSP(); else disableDSP();
+      render(true);
     },
     wipe: async () => { if (importLock.busy) return toast('Espera a que termine la importación'); if (!confirm('¿Borrar TODA la biblioteca de esta app? Tus archivos originales no se tocan.')) return; audio.pause(); for (const t of list()) await deleteAudio(t); S.tracks.clear(); S.queue = []; S.qi = -1; await persistState(); render(); updateUI(); },
   })[act]?.() ?? ACTIONS_EXTRA[act]?.();
@@ -725,7 +727,7 @@ const ACTIONS_EXTRA = {
   copyDiag: async () => copyText(await collectDiagnostic(), 'Diagnóstico copiado'),
   errCopy: async () => playErr && copyText(formatDiagnostic(playErr.diag) + '\n\n' + await collectDiagnostic(), 'Diagnóstico copiado'),
   errRetry: () => { const t = cur(); if (!t) return; loader.invalidate(); loadTrack(t, true, audio.currentTime || 0); },
-  errDirect: async () => { EQS.on = false; await saveEQ(); await persistState({ resume: true }); location.reload(); },
+  errDirect: async () => { EQS.on = false; await saveEQ(); disableDSP(); render(true); const t = cur(); if (t) { loader.invalidate(); loadTrack(t, true, audio.currentTime || 0); } },
   errLog: () => {
     const m = document.createElement('div'); m.className = 'menu';
     m.innerHTML = `<div style="max-height:78vh;overflow:auto"><div class="mh"><div><b>Errores de reproducción recientes</b><span>Solo en este dispositivo. Máximo 30.</span></div></div>
@@ -883,42 +885,38 @@ window.addEventListener('online', () => {}); window.addEventListener('offline', 
 document.addEventListener('visibilitychange', () => { if (document.hidden) persistState(); });
 
 // ---------------- ecualizador (modo DSP, opcional) ----------------
-// Web Audio solo procesa el audio de ISyMusic (no hay EQS global en iOS). Apagado por defecto:
-// en WebKit el AudioContext puede quedarse mudo tras bloquear la pantalla; al desactivarlo se recarga
-// la app para volver al <audio> directo.
+// Web Audio solo procesa el audio de ISyMusic (no hay EQ global en iOS). El <audio> principal nunca
+// pasa por Web Audio: el EQ suena a través de un <audio> sombra sincronizado (ver dsp-route.js).
+// Al salir de la app o bloquear la pantalla, WebKit suspende el AudioContext; entonces la ruta vuelve
+// al <audio> directo y la música sigue sin EQ hasta que la app vuelve a primer plano.
 const BANDS = [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
 const PRESETS = { Plano: [0,0,0,0,0,0,0,0,0,0], Bajos: [6,5,4,2,0,0,0,0,0,0], Vocal: [-2,-1,0,2,4,4,3,1,0,-1], Rock: [4,3,1,-1,-2,0,2,3,4,4], Electrónica: [5,4,2,0,-1,1,0,2,4,3], Psytrance: [5,6,3,-1,-2,0,1,3,4,2], Acústica: [2,2,1,0,1,1,2,3,2,1] };
 const EQS = { on: false, gains: PRESETS.Plano.slice(), preamp: 0, preset: 'Plano' };
-let actx, filters, pre;
-function buildDSP() {
-  if (actx) return;
-  actx = new (window.AudioContext || window.webkitAudioContext)();
-  const src = actx.createMediaElementSource(audio);
-  pre = actx.createGain();
-  filters = BANDS.map((f, i) => { const b = actx.createBiquadFilter(); b.type = i === 0 ? 'lowshelf' : i === BANDS.length - 1 ? 'highshelf' : 'peaking'; b.frequency.value = f; b.Q.value = 1.1; return b; });
-  const tail = [src, pre, ...filters].reduce((a, b) => (a.connect(b), b));
-  tail.connect(actx.destination);
-  try {
-    const analyser = actx.createAnalyser();
-    analyser.fftSize = 2048;
-    analyser.smoothingTimeConstant = .65;
-    tail.connect(analyser);
-    orb.attach(analyser, actx);
-  } catch (error) { console.warn('Visualizer unavailable', error); }
-  audio.addEventListener('play', () => {
-    if (actx.state !== 'running') actx.resume().catch(() => {});
-    // Si el contexto no arranca, <audio> avanza pero suena mudo: lo decimos en vez de callarlo.
-    const gen = loader.gen;
-    setTimeout(() => {
-      const t = cur();
-      if (t && gen === loader.gen && loader.owns(t.id) && !audio.paused && actx.state !== 'running' && !playErr) reportPlayError(t, { code: 'AUDIO_CONTEXT', error: { name: 'AudioContextState', message: `state=${actx.state}` } });
-    }, 1800);
-  });
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && actx.state !== 'running') actx.resume(); });
-  applyEQ();
-}
+let filters, pre;
+const dsp = createDspRoute({
+  main: audio,
+  createShadow: () => { const a = document.createElement('audio'); a.className = 'dsp-shadow'; a.hidden = true; a.setAttribute('aria-hidden', 'true'); document.body.append(a); return a; },
+  createContext: () => new (window.AudioContext || window.webkitAudioContext)(),
+  buildGraph: (ctx, src) => {
+    pre = ctx.createGain();
+    filters = BANDS.map((f, i) => { const b = ctx.createBiquadFilter(); b.type = i === 0 ? 'lowshelf' : i === BANDS.length - 1 ? 'highshelf' : 'peaking'; b.frequency.value = f; b.Q.value = 1.1; return b; });
+    const tail = [src, pre, ...filters].reduce((a, b) => (a.connect(b), b));
+    try {
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 2048;
+      analyser.smoothingTimeConstant = .65;
+      tail.connect(analyser);
+      orb.attach(analyser, ctx);
+    } catch (error) { console.warn('Visualizer unavailable', error); }
+    applyEQ();
+    return tail;
+  },
+  onChange: () => orb.sync(),
+});
+function enableDSP() { dsp.enable(); applyEQ(); }
+function disableDSP() { orb.detach(); dsp.disable(); filters = pre = null; }
 function applyEQ() {
-  if (!actx) return;
+  if (!pre || !filters) return;
   pre.gain.value = Math.pow(10, EQS.preamp / 20);
   filters.forEach((b, i) => { b.gain.value = EQS.gains[i]; });
 }
@@ -932,7 +930,7 @@ function eqHTML() {
       <div class="eqgrid">${BANDS.map((f, i) => `<label><span class="db">${EQS.gains[i] > 0 ? '+' : ''}${EQS.gains[i]}</span><input type="range" min="-12" max="12" step="1" value="${EQS.gains[i]}" data-eqb="${i}" orient="vertical"><span>${lab(f)}</span></label>`).join('')}</div>
       <div style="display:flex;align-items:center;gap:10px;margin-top:12px;font-size:13px;color:var(--tx2)">Preamp <input type="range" min="-12" max="6" step="1" value="${EQS.preamp}" data-eqpre style="flex:1"><span class="db">${EQS.preamp} dB</span></div>
     </div>` : ''}
-    <div class="it" style="display:block;color:var(--tx2);font-size:13px">Solo afecta a ISyMusic, sin internet. Es experimental en iPhone: si al bloquear la pantalla se corta el sonido, desactívalo (la app vuelve al modo directo, el más compatible).</div>
+    <div class="it" style="display:block;color:var(--tx2);font-size:13px">Solo afecta a ISyMusic, sin internet. En segundo plano o con la pantalla bloqueada la música sigue sin ecualizar; el ecualizador vuelve al regresar a la app.</div>
   </div>`;
 }
 document.addEventListener('input', (e) => {
@@ -1173,7 +1171,7 @@ Object.assign(ACTIONS_EXTRA, {
   try { ERRLOG = (await db.get('kv', 'errlog')) || []; } catch {}
   try { Object.assign(E, (await db.get('kv', 'enrich')) || {}); E.force = new Set(); } catch {}
   try { Object.assign(DS, (await db.get('kv', 'discovery')) || {}); } catch {}
-  try { Object.assign(EQS, (await db.get('kv', 'eq')) || {}); if (EQS.on) buildDSP(); } catch {}
+  try { Object.assign(EQS, (await db.get('kv', 'eq')) || {}); if (EQS.on) enableDSP(); } catch {}
   setupMediaSession();
   render();
   if (E.queue.length && !E.paused) runEnrich(); updateUI();
@@ -1195,5 +1193,5 @@ Object.assign(ACTIONS_EXTRA, {
 Object.defineProperty(window, 'ISyMusicDebug', { value: Object.freeze({
   build: BUILD, orbStats: () => orb.stats(), orbReset: () => orb.resetStats(), orbRunning: () => orb.running,
   loaded: () => ({ id: loader.loadedId, gen: loader.gen, cur: cur()?.id || null, title: cur()?.title || null }),
-  update: () => ({ ...updater.st }), errors: () => ERRLOG.slice(), tracks: () => S.tracks.size, engine: () => engineText(),
+  update: () => ({ ...updater.st }), errors: () => ERRLOG.slice(), tracks: () => S.tracks.size, engine: () => engineText(), dspRoute: () => dsp.state(),
 }) });

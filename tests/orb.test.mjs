@@ -98,3 +98,18 @@ test('V2: ciclo de vida: anima solo abierto+sonando+visible; para en pausa, ocul
   }
   d.button.dispatchEvent(new Event('click')); assert.equal(orb.running, false); assert.equal(d.panel.hidden, true, 'alterna a portada');
 });
+
+test('DSP en segundo plano: el visualizador se detiene si el audio audible no pasa por el grafo, y detach lo libera', () => {
+  const d = fakeDOM(); let live = true;
+  const orb = createOrbVisualizer({ player: d.player, audio: d.audio, clock: d.clock, live: () => live });
+  const ctx = fakeCtx(); orb.attach(fakeAnalyser(), ctx); orb.setEnabled(true);
+  d.player.classList.add('open'); d.audio.paused = false; d.audio.dispatchEvent(new Event('play'));
+  assert.equal(orb.running, true);
+  live = false; orb.sync();
+  assert.equal(orb.running, false, 'ruta directa: nada que analizar');
+  live = true; orb.sync(); assert.equal(orb.running, true);
+  orb.detach();
+  assert.equal(orb.attached, false); assert.equal(orb.running, false); assert.equal(d.panel.hidden, true);
+  ctx.dispatchEvent(new Event('statechange')); // sin listener colgando
+  orb.attach(fakeAnalyser(), fakeCtx()); assert.equal(orb.attached, true, 'se puede volver a adjuntar sin recargar');
+});
