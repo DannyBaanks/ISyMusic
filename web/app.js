@@ -7,6 +7,7 @@ import { createDspRoute } from './dsp-route.js';
 import { FEATURES } from './features.js';
 import { attachLongPress, describeItem, PRESSABLE } from './longpress.js';
 import { queueInsert } from './queue-ops.js';
+import { pickKeeper, transferRefs } from './dupes.js';
 import { BUILD } from './build-info.js';
 import { createLoader, sniffContainer, classify, explain, buildDiagnostic, formatDiagnostic, pushBounded } from './playback.js';
 import { createUpdater, describeUpdate, busyReason, BUSY_TEXT } from './update.js';
@@ -903,10 +904,44 @@ async function restoreCatalog(txt) {
 function showDupes() {
   const g = findDupes();
   const m = document.createElement('div'); m.className = 'menu';
-  m.innerHTML = `<div style="max-height:75vh;overflow:auto"><div class="mh"><div><b>Posibles duplicados</b><span>Mismo título y artista, archivo distinto. Los idénticos ya se omiten al importar.</span></div></div>
-  ${g.length ? g.map((ts) => ts.map((t) => `<div class="row">${coverHTML(t)}<div class="tx"><b>${esc(t.title)}</b><span>${esc(t.format.toUpperCase())} · ${bytes(t.size)} · ${fmt(t.duration)} · ${esc(t.fileName)}</span></div><button class="ic more" data-dmenu="${t.id}">${I.more}</button></div>`).join('') + '<hr style="border:0;border-top:1px solid var(--line)">').join('') : '<div class="empty"><b>Sin duplicados</b>Todo en orden.</div>'}</div>`;
+  const info = (t) => `${esc(t.format.toUpperCase())} · ${bytes(t.size)} · ${fmt(t.duration)} · ${esc(t.fileName)}`;
+  m.innerHTML = `<div style="max-height:75vh;overflow:auto"><div class="mh"><div><b>Posibles duplicados</b><span>Toca la copia que quieras quitar. Mismo título y artista, archivo distinto.</span></div></div>
+  ${g.length ? g.map((ts) => ts.map((t) => `<div class="row" data-ddel="${t.id}" role="button">${coverHTML(t)}<div class="tx"><b>${esc(t.title)}</b><span>${info(t)}</span></div><button class="ic more" data-dmenu="${t.id}" aria-label="Más">${I.more}</button></div>`).join('') + '<hr style="border:0;border-top:1px solid var(--line)">').join('') : '<div class="empty"><b>Sin duplicados</b>Todo en orden.</div>'}</div>`;
   document.body.append(m); hydrate(m);
-  m.addEventListener('click', (e) => { const b = e.target.closest('[data-dmenu]'); if (b) { m.remove(); menu(S.tracks.get(b.dataset.dmenu)); } else if (e.target === m) m.remove(); });
+  m.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-dmenu]'); if (b) { m.remove(); return menu(S.tracks.get(b.dataset.dmenu)); }
+    const r = e.target.closest('[data-ddel]'); if (r) { const t = S.tracks.get(r.dataset.ddel); const grp = g.find((ts) => ts.some((x) => x.id === t?.id)); if (t && grp) { m.remove(); confirmDupe(t, grp); } return; }
+    if (e.target === m) m.remove();
+  });
+}
+// Confirmación para quitar una copia duplicada: deja claro cuál se va y cuál se queda.
+function confirmDupe(t, grp) {
+  const keep = pickKeeper(grp, t.id); if (!keep) return showDupes();
+  const playing = cur()?.id === t.id;
+  const pls = S.playlists.filter((p) => p.trackIds.includes(t.id)).length;
+  const kept = [t.fav && 'favorito', pls && `${pls} playlist${pls > 1 ? 's' : ''}`, t.plays && `${t.plays} reproducciones`].filter(Boolean);
+  const line = (x) => `${esc(x.format.toUpperCase())} · ${bytes(x.size)} · ${fmt(x.duration)}<br><span style="color:var(--tx3);overflow-wrap:anywhere">${esc(x.fileName)}</span>`;
+  const m = document.createElement('div'); m.className = 'menu';
+  m.innerHTML = `<div><div class="mh">${coverHTML(t)}<div><b>¿Quitar esta copia?</b><span>${esc(t.title)} · ${esc(t.artist || 'Artista desconocido')}</span></div></div>
+    <div class="dupe-cmp"><div class="gone"><small>Se quita</small><p>${line(t)}</p></div><div class="stay"><small>Se conserva</small><p>${line(keep)}</p></div></div>
+    <p class="dupe-note">${playing ? 'Esta copia está sonando ahora. Cambia de canción para poder quitarla.' : `${kept.length ? `Pasan a la copia que se conserva: ${kept.join(', ')}. ` : ''}Tu archivo original no se toca.`}</p>
+    ${playing ? '' : `<button class="mi" data-m="del" style="color:var(--eq1)">${I.trash} Quitar esta copia</button>`}
+    <button class="mi" data-m="cancel" style="color:var(--tx2)">Cancelar</button></div>`;
+  document.body.append(m); hydrate(m);
+  m.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-m]'); if (!b && e.target !== m) return; m.remove();
+    if (b?.dataset.m === 'del') await removeDuplicate(t, keep);
+    if (findDupes().length) showDupes();
+  });
+}
+async function removeDuplicate(t, keep) {
+  if (cur()?.id === t.id) return toast('Está sonando: cambia de canción primero');
+  const r = transferRefs({ drop: t, keep, playlists: S.playlists, queue: S.queue, qi: S.qi, history: S.history });
+  for (const p of r.playlists) { await db.put('playlists', p); const i = S.playlists.findIndex((x) => x.id === p.id); if (i > -1) S.playlists[i] = p; }
+  Object.assign(keep, r.keepPatch); await db.put('tracks', strip(keep));
+  S.queue = r.queue; S.qi = r.qi; S.history = r.history; S.origQueue = (S.origQueue || []).map((id) => (id === t.id ? keep.id : id)).filter((id, i, a) => a.indexOf(id) === i);
+  await deleteAudio(t); S.tracks.delete(t.id);
+  await persistState(); toast('Copia quitada'); render(true); updateUI();
 }
 
 // ---------------- eventos de audio ----------------

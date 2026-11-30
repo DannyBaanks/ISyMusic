@@ -33,6 +33,7 @@ ff('-f', 'lavfi', '-i', 'sine=f=110:d=40', '-f', 'lavfi', '-i', 'sine=f=3000:d=4
   '-metadata', 'title=Tono Grave', '-metadata', 'artist=Sintético', '-metadata', 'album=QA V2', join(aud, 'tono-grave.m4a'));
 ff('-f', 'lavfi', '-i', 'sine=f=880:d=40', '-metadata', 'title=Tono Agudo', '-metadata', 'artist=Sintético', join(aud, 'tono-agudo.mp3'));
 ff('-f', 'lavfi', '-i', 'sine=f=440:d=40', '-metadata', 'title=Tono Medio', '-metadata', 'artist=Sintético', join(aud, 'tono-medio.mp3'));
+ff('-f', 'lavfi', '-i', 'sine=f=450:d=40', '-metadata', 'title=Tono Medio', '-metadata', 'artist=Sintético', join(aud, 'tono-medio-copia.mp3'));
 writeFileSync(join(aud, 'Testarudo Y Al Rescate (danado).mp3'), randomBytes(200_000));
 
 // servidor: /ISyMusic/ -> build actual; /old/ -> build previo; /Other/ -> otro proyecto del mismo origen
@@ -171,6 +172,25 @@ try {
     check('escribir en el buscador funciona', (await page.inputValue('#q')) === 'Tono');
     await page.fill('#q', ''); await page.dispatchEvent('#q', 'input'); await settle(200);
     await cdp.detach();
+  }
+
+  // ---------- 6c. duplicados: tocar una copia pide confirmación y la quita ----------
+  {
+    await page.setInputFiles('#picker', [join(aud, 'tono-medio-copia.mp3')]);
+    await page.waitForFunction(() => ISyMusicDebug.tracks() === 5 && !document.querySelector('.importing'), null, { timeout: 15000 });
+    await tab('settings'); await page.click('[data-act=dupes]'); await settle(300);
+    await page.click('.menu [data-ddel]:has-text("tono-medio-copia")'); await settle(300);
+    const conf = await page.evaluate(() => ({ gone: document.querySelector('.dupe-cmp .gone')?.textContent || '', stay: document.querySelector('.dupe-cmp .stay')?.textContent || '', btn: !!document.querySelector('.menu [data-m=del]') }));
+    await shot(page, '10-duplicado-confirmar');
+    check('tocar un duplicado muestra qué copia se quita y cuál se conserva', conf.btn && conf.gone.includes('tono-medio-copia') && conf.stay.includes('tono-medio.mp3'), JSON.stringify(conf));
+    await page.click('.menu [data-m=cancel]'); await settle(300);
+    check('Cancelar no borra nada', (await dbg(() => ISyMusicDebug.tracks())) === 5);
+    await page.evaluate(() => document.querySelectorAll('.menu').forEach((m) => m.remove()));
+    await page.click('[data-act=dupes]'); await settle(300);
+    await page.click('.menu [data-ddel]:has-text("tono-medio-copia")'); await settle(300);
+    await page.click('.menu [data-m=del]'); await settle(800);
+    const left = await page.evaluate(() => ({ n: ISyMusicDebug.tracks(), menus: document.querySelectorAll('.menu').length }));
+    check('confirmar quita solo esa copia', left.n === 4 && left.menus === 0, JSON.stringify(left));
   }
 
   // ---------- 7. Ajustes con identidad ----------
