@@ -64,7 +64,7 @@
   },
   "catalog": {
     "path": "catalog/catalog.json",
-    "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+    "sha256": "6686c72647eaf5f4cfa458578deba1dd6b6559447e4ad43bc6ccb076a023fe98",
     "schema_version": 1
   },
   "evidence": {
