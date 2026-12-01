@@ -29,7 +29,7 @@ test('cola e historial: sin la copia quitada, sin repetidos, la que suena no cam
 });
 test('app: tocar un duplicado pide confirmación y no deja quitar la que suena', () => {
   const app = readFileSync('web/app.js', 'utf8');
-  assert.match(app, /data-ddel="\$\{t\.id\}"/);
+  assert.match(app, /data-ddel="\$\{esc\(t\.id\)\}"/);
   assert.match(app, /function confirmDupe\(t, grp\)/);
   assert.match(app, /Se quita<\/small>/); assert.match(app, /Se conserva<\/small>/);
   assert.match(app, /if \(cur\(\)\?\.id === t\.id\) return toast/);

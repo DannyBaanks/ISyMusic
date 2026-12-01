@@ -6,7 +6,7 @@ import { createOrbVisualizer } from './orb.js';
 import { createDspRoute } from './dsp-route.js';
 import { FEATURES } from './features.js';
 import { attachLongPress, describeItem, PRESSABLE } from './longpress.js';
-import { queueInsert } from './queue-ops.js';
+import { queueInsert, queueShuffleToggle, queueRemoveTrack } from './queue-ops.js';
 import { pickKeeper, transferRefs } from './dupes.js';
 import { BUILD } from './build-info.js';
 import { createLoader, sniffContainer, classify, explain, buildDiagnostic, formatDiagnostic, pushBounded } from './playback.js';
@@ -333,13 +333,17 @@ async function renderSettings() {
   </div>`;
 }
 
+let renderSeq = 0;
 async function render(keepScroll) {
+  const my = ++renderSeq;
   const y = view.scrollTop;
   rowsKeep = keepScroll ? view.querySelectorAll('.row[data-play]').length : 0;
   pendingRows.clear(); moreIO.disconnect();
   ctxLists = Object.fromEntries(Object.entries(ctxLists).filter(([k]) => k === 'queueSrc'));
   const r = { home: renderHome, library: renderLibrary, search: renderSearch, settings: renderSettings, discovery: renderDiscovery }[S.tab];
-  view.innerHTML = await r();
+  const html = await r();
+  if (my !== renderSeq) return; // un render más reciente ya tomó el control
+  view.innerHTML = html;
   if (S.tab === 'search') { renderResults(); }
   hydrate(view);
   document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === S.tab));
@@ -503,9 +507,8 @@ function prev() {
 }
 function toggle() { if (!cur()) return; if (loader.loadedId !== cur().id || playErr) { if (playErr) loader.invalidate(); return loadTrack(cur()); } audio.paused ? audio.play().catch((e) => { const c = classify({ error: e }); if (c !== 'AUTOPLAY_BLOCKED' && c !== 'SUPERSEDED') reportPlayError(cur(), { code: c, error: e }); }) : audio.pause(); }
 function toggleShuffle() {
-  const c = S.queue[S.qi]; S.shuffle = !S.shuffle;
-  if (S.shuffle) { const rest = S.queue.filter((_, i) => i !== S.qi).sort(() => Math.random() - .5); S.queue = [c, ...rest]; S.qi = 0; }
-  else if (S.origQueue) { S.queue = S.origQueue.slice(); S.qi = Math.max(0, S.queue.indexOf(c)); }
+  const r = queueShuffleToggle({ queue: S.queue, qi: S.qi, origQueue: S.origQueue, shuffle: S.shuffle });
+  S.queue = r.queue; S.qi = r.qi; S.origQueue = r.origQueue; S.shuffle = r.shuffle;
   updateUI(); saveSoon(); toast(S.shuffle ? 'Aleatorio activado' : 'Aleatorio desactivado');
 }
 function cycleRepeat() { S.repeat = { off: 'all', all: 'one', one: 'off' }[S.repeat]; updateUI(); saveSoon(); toast({ off: 'Repetir: no', all: 'Repetir cola', one: 'Repetir canción' }[S.repeat]); }
@@ -679,8 +682,25 @@ function menu(t, opts = {}) {
     else if (k === 'unpl') { const p = S.playlists.find((x) => x.id === S.sub.key); p.trackIds = p.trackIds.filter((x) => x !== t.id); await db.put('playlists', p); render(true); }
     else if (k === 'del') {
       if (!confirm(`¿Quitar «${t.title}» de la app? El archivo original no se toca.`)) return;
-      await deleteAudio(t); S.tracks.delete(t.id);
-      S.queue = S.queue.filter((x) => x !== t.id); if (S.qi >= S.queue.length) S.qi = S.queue.length - 1;
+      const wasPlaying = !audio.paused && cur()?.id === t.id;
+      const delRes = await deleteAudio(t);
+      if (delRes?.audioError) {
+        const gc = (await db.get('kv', 'audioGC').catch(() => null)) || [];
+        gc.push({ id: t.id, storage: t.storage });
+        await db.put('kv', gc, 'audioGC').catch(() => {});
+      }
+      S.tracks.delete(t.id);
+      dropCover(t.id);
+      const r = queueRemoveTrack({ queue: S.queue, qi: S.qi, origQueue: S.origQueue, history: S.history, playlists: S.playlists, enrich: E }, t.id);
+      S.queue = r.queue; S.qi = r.qi; S.origQueue = r.origQueue; S.history = r.history; S.playlists = r.playlists;
+      E.queue = r.enrich.queue; E.review = r.enrich.review;
+      for (const pid of r.changedPlaylists) { const pl = S.playlists.find((x) => x.id === pid); if (pl) await db.put('playlists', pl); }
+      if (r.wasCurrent) {
+        loader.reset();
+        const nextTrack = cur();
+        if (nextTrack) loadTrack(nextTrack, wasPlaying);
+        else if ('mediaSession' in navigator) { navigator.mediaSession.metadata = null; navigator.mediaSession.playbackState = 'none'; }
+      }
       saveSoon(); render(true); updateUI();
     }
   });
@@ -976,7 +996,13 @@ async function removeDuplicate(t, keep) {
   for (const p of r.playlists) { await db.put('playlists', p); const i = S.playlists.findIndex((x) => x.id === p.id); if (i > -1) S.playlists[i] = p; }
   Object.assign(keep, r.keepPatch); await db.replaceTrack(strip(keep));
   S.queue = r.queue; S.qi = r.qi; S.history = r.history; S.origQueue = (S.origQueue || []).map((id) => (id === t.id ? keep.id : id)).filter((id, i, a) => a.indexOf(id) === i);
-  await deleteAudio(t); S.tracks.delete(t.id);
+  const delRes = await deleteAudio(t);
+  if (delRes?.audioError) {
+    const gc = (await db.get('kv', 'audioGC').catch(() => null)) || [];
+    gc.push({ id: t.id, storage: t.storage });
+    await db.put('kv', gc, 'audioGC').catch(() => {});
+  }
+  S.tracks.delete(t.id); dropCover(t.id);
   await persistState(); toast('Copia quitada'); render(true); updateUI();
 }
 
