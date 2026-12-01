@@ -1330,21 +1330,24 @@ function showReview() {
   const m = document.createElement('div'); m.className = 'menu';
   m.innerHTML = `<div style="max-height:78vh;overflow:auto"><div class="mh"><div><b>Pendientes de revisión</b><span>Elige la coincidencia correcta o descártala. Nada se aplica sin tu confirmación.</span></div></div>
   ${E.review.map((r) => { const t = S.tracks.get(r.id); if (!t) return ''; return `<div style="padding:8px 10px 14px;border-bottom:1px solid var(--line)"><b>${esc(t.title)}</b> <span class="sub">${esc(t.artist || '—')} · ${fmt(t.duration)}</span>
-    ${r.candidates.map((c, i) => `<button class="mi" data-rv="${r.id}" data-i="${i}">[ ] ${esc(c.title)} — ${esc(c.artist)}${c.album ? ' · ' + esc(c.album) : ''} · ${c.length ? fmt(c.length / 1000) : '?'}</button>`).join('')}
-    <button class="mi" data-rv="${r.id}" data-i="-1" style="color:var(--tx3)">[x] Ninguna, conservar lo actual</button></div>`; }).join('') || '<div class="empty"><b>Nada pendiente</b></div>'}</div>`;
+    ${r.candidates.map((c, i) => `<button class="mi" data-rv="${esc(r.id)}" data-i="${i}">[ ] ${esc(c.title)} — ${esc(c.artist)}${c.album ? ' · ' + esc(c.album) : ''} · ${c.length ? fmt(c.length / 1000) : '?'}</button>`).join('')}
+    <button class="mi" data-rv="${esc(r.id)}" data-i="-1" style="color:var(--tx3)">[x] Ninguna, conservar lo actual</button></div>`; }).join('') || '<div class="empty"><b>Nada pendiente</b></div>'}</div>`;
   document.body.append(m);
   m.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-rv]'); if (!b) { if (e.target === m) m.remove(); return; }
     const id = b.dataset.rv, i = +b.dataset.i, r = E.review.find((x) => x.id === id);
+    if (!r) { m.remove(); return; }
     E.review = E.review.filter((x) => x.id !== id); saveEnrich(); m.remove();
-    if (i >= 0) { E.force.add(id); E.queue = [id, ...E.queue]; E.total = Math.max(E.total, 1); E.reviewPick = { id, recording: r.candidates[i].id }; }
-    if (i >= 0) runEnrichPick(id, r.candidates[i]); else render(true);
+    if (i >= 0 && r.candidates[i]) { E.force.add(id); E.queue = [id, ...E.queue]; E.total = Math.max(E.total, 1); E.reviewPick = { id, recording: r.candidates[i].id }; runEnrichPick(id, r.candidates[i]); }
+    else render(true);
   });
 }
 async function runEnrichPick(id, c) {
   // Re-identificar usando el título/artista elegidos (la búsqueda devolverá esa grabación como coincidencia exacta).
   const t = S.tracks.get(id); E.queue = E.queue.filter((x) => x !== id);
+  if (!t || !c) return;
   const r = await identify({ ...t, title: c.title, artist: c.artist, duration: c.length ? c.length / 1000 : t.duration }).catch((e) => ({ status: 'err', e }));
+  if (S.tracks.get(id) !== t) return; // pista eliminada o rehasheada mientras se consultaba
   if (r.status === 'match') { E.force.add(id); await applyMatch(t, r.data); E.force.delete(id); mbCache.set(t, r); toast('Información aplicada'); }
   else toast('No se pudo aplicar; queda como estaba');
   mini.dataset.id = ''; updateUI(); render(true);
@@ -1437,8 +1440,8 @@ document.addEventListener('click', async (e) => {
   const fb = e.target.closest('[data-dsfb]'); if (!fb) return;
   const k = fb.dataset.k, r = DS.recs.find((x) => x.key === k), kind = fb.dataset.dsfb;
   if (kind === 'save') DS.saved = DS.saved.includes(k) ? DS.saved.filter((x) => x !== k) : [...DS.saved, k];
-  if (kind === 'no') { DS.hidden.push(k); DS.feedback[`${r.artist} — ${r.title}`] = 'no_interesa'; }
-  if (kind === 'more') { DS.feedback[`${r.artist} — ${r.title}`] = 'mas_como_esta'; saveDS(); if (!DS.key || !DS.relay) return render(true); return dsRun(`Más como "${r.title}" de ${r.artist}. Recomiéndame música parecida que no tenga.`); }
+  if (kind === 'no' && r) { DS.hidden.push(k); DS.feedback[`${r.artist} — ${r.title}`] = 'no_interesa'; }
+  if (kind === 'more' && r) { DS.feedback[`${r.artist} — ${r.title}`] = 'mas_como_esta'; saveDS(); if (!DS.key || !DS.relay) return render(true); return dsRun(`Más como "${r.title}" de ${r.artist}. Recomiéndame música parecida que no tenga.`); }
   saveDS(); render(true);
 });
 document.addEventListener('input', (e) => { if (e.target.matches('[data-dsexp]')) { DS.explore = e.target.value / 100; e.target.nextElementSibling.textContent = e.target.value + '%'; saveDS(); } });
