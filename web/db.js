@@ -19,11 +19,43 @@ function open() {
 function req(r) { return new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); }
 async function store(name, mode = 'readonly') { return (await open()).transaction(name, mode).objectStore(name); }
 
+// A request's success is not a commit: the transaction may still abort afterwards.
+export function transactionDone(tx) {
+  return new Promise((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(tx.error || new DOMException('Transaction aborted', 'AbortError'));
+    tx.onerror = () => {}; // onabort delivers the final error
+  });
+}
+async function write(name, operation) {
+  const tx = (await open()).transaction(name, 'readwrite');
+  const done = transactionDone(tx);
+  try { operation(tx.objectStore(name)); } catch (e) { tx.abort(); await done.catch(() => {}); throw e; }
+  await done;
+}
+
 export const db = {
   all: async (s) => req((await store(s)).getAll()),
   get: async (s, k) => req((await store(s)).get(k)),
-  put: async (s, v, k) => req((await store(s, 'readwrite')).put(v, k)),
-  del: async (s, k) => req((await store(s, 'readwrite')).delete(k)),
+  put: (s, v, k) => write(s, (o) => o.put(v, k)),
+  add: (s, v, k) => write(s, (o) => o.add(v, k)),
+  del: (s, k) => write(s, (o) => o.delete(k)),
+  // Atomic existence check + update. Callback must be synchronous.
+  changeTrack: async (id, change, cover) => {
+    const tx = (await open()).transaction(['tracks', 'covers'], 'readwrite');
+    const done = transactionDone(tx); let result = null, failure;
+    const tracks = tx.objectStore('tracks'), r = tracks.get(id);
+    r.onsuccess = () => {
+      if (!r.result) return;
+      try {
+        result = change(r.result);
+        if (result) { tracks.put(result); const blob = typeof cover === 'function' ? cover() : cover; if (blob) tx.objectStore('covers').put(blob, id); }
+      } catch (e) { failure = e; tx.abort(); }
+    };
+    try { await done; } catch (e) { throw failure || e; }
+    return result;
+  },
+  replaceTrack: (t) => db.changeTrack(t.id, () => t),
 };
 
 // ---------- audio ----------
@@ -46,12 +78,23 @@ export async function audioBackend() {
 }
 export async function saveAudio(id, file) {
   if ((await audioBackend()) === 'opfs') {
-    const h = await (await opfsDir()).getFileHandle(id, { create: true });
-    const w = await h.createWritable();
-    await w.write(file); await w.close();
+    const dir = await opfsDir();
+    // Never overwrite an existing audio file, even when it is orphaned.
+    try { await dir.getFileHandle(id); throw new Error('Audio already exists'); }
+    catch (e) { if (e.name !== 'NotFoundError') throw e; }
+    let w, created = false;
+    try {
+      const h = await dir.getFileHandle(id, { create: true }); created = true;
+      w = await h.createWritable();
+      await w.write(file); await w.close();
+    } catch (e) {
+      if (w) await w.abort().catch(() => {});
+      if (created) await dir.removeEntry(id).catch(() => {});
+      throw e;
+    }
     return 'opfs';
   }
-  await db.put('blobs', file, id);
+  await db.add('blobs', file, id);
   return 'idb';
 }
 export async function loadAudio(t) {

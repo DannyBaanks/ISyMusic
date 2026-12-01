@@ -1,4 +1,4 @@
-// E2E reales en navegador (Playwright/Chromium, viewport móvil). No corre en CI: `node tests/e2e/run.mjs`.
+// E2E reales en navegador (Playwright/Chromium, viewport móvil).
 // Sirve web/ bajo /ISyMusic/ (como GitHub Pages), con builds A y B estampados, audio sintético de ffmpeg.
 // Salida: tests/e2e/out/ (capturas + results.json). Una prueba en Chromium NO equivale a un iPhone físico.
 import { createRequire } from 'node:module';
@@ -10,7 +10,7 @@ import { join, extname, resolve } from 'node:path';
 import { randomBytes } from 'node:crypto';
 
 const require = createRequire(import.meta.url);
-const pwPath = (() => { try { return require.resolve('playwright'); } catch { return require.resolve('playwright', { paths: [execFileSync('npm', ['root', '-g']).toString().trim(), '/opt/node-tools/node_modules'] }); } })();
+const pwPath = require.resolve('playwright');
 const { chromium, devices } = require(pwPath);
 const PW_VERSION = require(join(pwPath, '..', 'package.json')).version;
 const ROOT = resolve('.');
@@ -23,8 +23,8 @@ function stage(name, sha, src = join(ROOT, 'web')) {
   return join(d, 'web');
 }
 const A = stage('A', SHA_A), B = stage('B', SHA_B);
-let OLD = null;
-try { const d = join(tmp, 'old'); mkdirSync(d); execFileSync('sh', ['-c', `git -C ${ROOT} archive 2a02dfc web | tar -x -C ${d}`]); OLD = join(d, 'web'); } catch {}
+const OLD = join(ROOT, 'tests/e2e/fixtures/v7/web');
+if (!existsSync(join(OLD, 'sw.js'))) throw new Error('Falta fixture de migración v7');
 
 // audio sintético
 const aud = join(tmp, 'audio'); mkdirSync(aud);
@@ -282,14 +282,14 @@ try {
     await p.close(); return r;
   };
   const libNew = await measureLib(APP);
-  const libOld = OLD ? await measureLib(ORIGIN + '/old/') : null;
+  const libOld = await measureLib(ORIGIN + '/old/');
   R.metrics.library5000 = { v2: libNew, previous_2a02dfc: libOld, note: 'tiempo desde el toque en Biblioteca hasta 2 frames; Chromium headless' };
   check('biblioteca de 5004 pistas: renderizado incremental', libNew.rows <= 300, JSON.stringify(R.metrics.library5000));
   await page.evaluate(async () => { const db = await new Promise((res) => { const r = indexedDB.open('isymusic'); r.onsuccess = () => res(r.result); });
     const tx = db.transaction('tracks', 'readwrite'); const s = tx.objectStore('tracks'); for (let i = 0; i < 5000; i++) s.delete('synthetic-' + i); await new Promise((r) => (tx.oncomplete = r)); });
 
   // ---------- 11. migración real v7 (2a02dfc) -> V2 en el mismo scope ----------
-  if (OLD) {
+  {
     const mctx = await browser.newContext({ viewport: iphone.viewport, deviceScaleFactor: 1, isMobile: true, hasTouch: true, locale: 'es-ES' });
     const mp = await mctx.newPage(); const merr = []; mp.on('pageerror', (e) => merr.push(e.message));
     current = OLD;
