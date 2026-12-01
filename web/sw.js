@@ -65,6 +65,15 @@ self.addEventListener('message', (e) => {
   else if (m.type === 'GET_BUILD') e.ports[0]?.postMessage({ ...BUILD });
 });
 
+const SHELL_SET = new Set(SHELL);
+const cacheableRuntimePath = (rel, search) => !search && (SHELL_SET.has(rel) || (rel.startsWith('ipa/') && !rel.includes('..')));
+const canStoreResponse = (r) => {
+  if (!r || !r.ok || r.type !== 'basic') return false;
+  const cc = (r.headers?.get?.('cache-control') || '').toLowerCase();
+  if (cc.includes('no-store') || cc.includes('private')) return false;
+  return true;
+};
+
 self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET') return;
@@ -81,10 +90,12 @@ self.addEventListener('fetch', (e) => {
     const c = await caches.open(V);
     const hit = await c.match(req, { ignoreSearch: false }) || (url.search ? null : await c.match(rel));
     if (hit) return hit;
-    // Fuera del precache (p. ej. ipa/*): red primero, copia en la caché de ESTE build.
+    // Fuera del precache: red primero, y solo guarda rutas explícitamente permitidas (sin query ni no-store).
     try {
       const r = await fetch(req);
-      if (r.ok && r.type === 'basic') c.put(req, r.clone());
+      if (cacheableRuntimePath(rel, url.search) && canStoreResponse(r)) {
+        c.put(req, r.clone()).catch(() => {});
+      }
       return r;
     } catch (err) {
       const any = await c.match(req, { ignoreSearch: true });
