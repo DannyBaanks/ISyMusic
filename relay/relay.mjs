@@ -17,13 +17,23 @@ http.createServer(async (req, res) => {
   const auth = req.headers.authorization || '';
   if (!/^Bearer [\w.-]{10,}$/.test(auth)) return end(401, 'missing bearer key');
   let size = 0; const chunks = [];
-  for await (const c of req) { size += c.length; if (size > MAX) return end(413, 'body too large'); chunks.push(c); }
+  try {
+    for await (const c of req) {
+      size += c.length;
+      if (size > MAX) {
+        res.writeHead(413, { ...cors, 'Content-Type': 'application/json', Connection: 'close' });
+        res.end(JSON.stringify({ error: 'body too large' }), () => req.destroy());
+        return;
+      }
+      chunks.push(c);
+    }
+  } catch { if (!res.headersSent) end(400, 'request aborted'); return; }
   const ctrl = new AbortController(); const t = setTimeout(() => ctrl.abort(), TIMEOUT);
   req.on('close', () => ctrl.abort());
   try {
     const up = await fetch(UPSTREAM, { method: 'POST', signal: ctrl.signal, redirect: 'error', headers: { Authorization: auth, 'Content-Type': 'application/json', Accept: req.headers.accept || 'application/json' }, body: Buffer.concat(chunks) });
     res.writeHead(up.status, { ...cors, 'Content-Type': up.headers.get('content-type') || 'application/json', 'Cache-Control': 'no-store' });
-    for await (const c of up.body) res.write(c);
+    if (up.body) for await (const c of up.body) res.write(c);
     res.end();
   } catch (e) { if (!res.headersSent) end(502, e.name === 'AbortError' ? 'timeout' : 'upstream error'); else res.end(); }
   finally { clearTimeout(t); }

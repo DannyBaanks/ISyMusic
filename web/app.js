@@ -78,15 +78,27 @@ function coverHTML(t, cls = '') {
   return `<div class="cover gen ${cls}" style="--h:${hue(key)}"><span>${esc(t ? initials(t) : '')}</span></div>`;
 }
 const coverInflight = new Map();
-// Un solo Object URL por portada aunque varias vistas la pidan a la vez; se revoca al reemplazarla.
+const MAX_COVER_URLS = 250;
+// Un solo Object URL por portada aunque varias vistas la pidan a la vez; acotado LRU y se revoca al reemplazarla.
 function getCoverURL(id) {
-  if (coverURL.has(id)) return Promise.resolve(coverURL.get(id));
+  if (coverURL.has(id)) {
+    const existing = coverURL.get(id);
+    coverURL.delete(id); coverURL.set(id, existing); // refrescar posición LRU
+    return Promise.resolve(existing);
+  }
   let p = coverInflight.get(id); if (p) return p;
   p = db.get('covers', id).then((b) => {
     if (coverInflight.get(id) !== p) return getCoverURL(id); // invalidada mientras se leía: releer
     coverInflight.delete(id);
     const u = b ? URL.createObjectURL(b) : '';
-    coverURL.set(id, u); return u;
+    coverURL.set(id, u);
+    if (coverURL.size > MAX_COVER_URLS) {
+      const activeId = cur()?.id;
+      for (const oldest of coverURL.keys()) {
+        if (oldest !== id && oldest !== activeId) { dropCover(oldest); break; }
+      }
+    }
+    return u;
   }, (e) => { if (coverInflight.get(id) === p) coverInflight.delete(id); throw e; });
   coverInflight.set(id, p);
   return p;
@@ -539,8 +551,15 @@ function positionState() {
 
 // ---------------- UI del reproductor ----------------
 const mini = $('#mini'), player = $('#player');
-const orb = createOrbVisualizer({ player, audio, onNeedDSP: () => showDSPHelp(), live: () => dsp.route === 'dsp' });
-// Sin DSP en la PWA no hay visualizador: el botón desaparece (el panel ya queda oculto sin analizador).
+// Sin DSP en la PWA no se instancia el visualizador (cero listeners y cero trabajo residual).
+const noopOrb = {
+  sync() {}, setCover() {}, attach() {}, detach() {}, setEnabled() {},
+  get attached() { return false; }, get enabled() { return false; }, get running() { return false; },
+  stats: () => ({ samples: 0, avgWorkMs: 0, maxWorkMs: 0, seconds: 0 }), resetStats() {},
+};
+const orb = FEATURES.dsp
+  ? createOrbVisualizer({ player, audio, onNeedDSP: () => showDSPHelp(), live: () => dsp.route === 'dsp' })
+  : noopOrb;
 if (!FEATURES.dsp) player.querySelector('.orb-toggle')?.remove();
 function showDSPHelp() {
   const m = document.createElement('div'); m.className = 'menu';
@@ -1113,9 +1132,18 @@ function pickCover(t) {
     // Reescalar a 600px (las fotos del iPhone pesan MB); queda solo en este dispositivo.
     const bmp = await createImageBitmap(f).catch(() => null);
     if (!bmp) return toast('No se pudo leer la imagen');
-    const s = Math.min(bmp.width, bmp.height), c = document.createElement('canvas'); c.width = c.height = 600;
-    c.getContext('2d').drawImage(bmp, (bmp.width - s) / 2, (bmp.height - s) / 2, s, s, 0, 0, 600, 600);
-    const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.88));
+    let blob = null;
+    try {
+      const s = Math.min(bmp.width, bmp.height), c = document.createElement('canvas'); c.width = c.height = 600;
+      const ctx = c.getContext('2d');
+      if (ctx) {
+        ctx.drawImage(bmp, (bmp.width - s) / 2, (bmp.height - s) / 2, s, s, 0, 0, 600, 600);
+        blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.88));
+      }
+    } finally {
+      bmp.close?.();
+    }
+    if (!blob) return toast('No se pudo procesar la imagen');
     if (!t.orig) t.orig = { title: t.title, artist: t.artist, album: t.album, year: t.year };
     t.origHadCover = t.origHadCover ?? (t.hasCover && !t.coverSource);
     await db.put('covers', blob, t.id); t.hasCover = true; t.coverSource = 'user'; dropCover(t.id);

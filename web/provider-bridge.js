@@ -133,9 +133,15 @@ export function createBridge({ post = null, onChange = null } = {}) {
           };
           break;
         }
-        case EVENT.CAPABILITIES_CHANGED:
-          snapshot = { ...snapshot, capabilities: { ...V0_CAPABILITIES, ...(event.capabilities ?? {}) } };
+        case EVENT.CAPABILITIES_CHANGED: {
+          const raw = event.capabilities && typeof event.capabilities === 'object' ? event.capabilities : {};
+          const nextCaps = { ...V0_CAPABILITIES };
+          for (const k of Object.keys(V0_CAPABILITIES)) {
+            if (Object.hasOwn(raw, k) && typeof raw[k] === 'boolean') nextCaps[k] = raw[k];
+          }
+          snapshot = { ...snapshot, capabilities: nextCaps };
           break;
+        }
         case EVENT.READY:
         case EVENT.ERROR:
         case EVENT.SEARCH_RESULTS:
