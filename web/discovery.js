@@ -25,32 +25,53 @@ const TOOLS = [
 ].map((f) => ({ type: 'function', function: f }));
 const TOOL_NAMES = new Set(TOOLS.map((t) => t.function.name));
 
+const MBID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const validMbid = (v) => typeof v === 'string' && MBID.test(v);
+function validateValue(spec, value, path = 'args') {
+  if (spec.type === 'object') {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(`bad ${path}`);
+    for (const k of spec.required || []) if (!Object.hasOwn(value, k)) throw new Error(`missing ${k}`);
+    for (const [k, v] of Object.entries(value)) {
+      if (!Object.hasOwn(spec.properties || {}, k)) throw new Error(`unexpected ${k}`);
+      validateValue(spec.properties[k], v, k);
+    }
+  } else if (spec.type === 'array') {
+    if (!Array.isArray(value) || value.length > (spec.maxItems ?? 100)) throw new Error(`bad ${path}`);
+    for (const v of value) validateValue(spec.items, v, path);
+  } else if (spec.type === 'integer') {
+    if (!Number.isInteger(value) || value < (spec.minimum ?? -1e9) || value > (spec.maximum ?? 1e9)) throw new Error(`bad ${path}`);
+  } else if (spec.type === 'string') {
+    if (typeof value !== 'string' || value.length > (spec.maxLength ?? 500)) throw new Error(`bad ${path}`);
+    if (spec.enum && !spec.enum.includes(value)) throw new Error(`bad ${path}`);
+  }
+}
 function validate(name, args) {
   const spec = TOOLS.find((t) => t.function.name === name)?.function.parameters;
   if (!spec) throw new Error('UNKNOWN_TOOL');
-  for (const k of spec.required || []) if (args[k] == null) throw new Error(`missing ${k}`);
-  for (const [k, v] of Object.entries(args)) {
-    const p = spec.properties[k]; if (!p) throw new Error(`unexpected ${k}`);
-    if (p.enum && !p.enum.includes(v)) throw new Error(`bad ${k}`);
-    if (p.type === 'integer' && (!Number.isInteger(v) || v < (p.minimum ?? -1e9) || v > (p.maximum ?? 1e9))) throw new Error(`bad ${k}`);
-    if (p.type === 'string' && (typeof v !== 'string' || v.length > (p.maxLength || 500))) throw new Error(`bad ${k}`);
-  }
+  validateValue(spec, args);
 }
 
 // ctx = { tracks: Track[], history: id[], consent: {library, stats}, explore: 0..1, feedback, seen:Set<mbid> }
 function makeExec(ctx) {
-  const seenMB = new Set();
+  const canonical = new Map();
+  const libraryAllowed = () => ctx.consent?.library === true;
+  const statsAllowed = () => libraryAllowed() && ctx.consent?.stats === true;
+  const membership = (artist, title) => libraryAllowed() ? { in_library: inLib(artist, title) } : {};
+  const remember = (id, kind, title, artist, album = '') => {
+    if (validMbid(id) && typeof title === 'string' && title && typeof artist === 'string' && artist)
+      canonical.set(`${kind}:${id.toLowerCase()}`, { id: id.toLowerCase(), kind, title, artist, album: typeof album === 'string' ? album : '', source: 'MusicBrainz catalog_search' });
+  };
   const inLib = (artist, title) => ctx.tracks.some((t) => low(t.artist) === low(artist) && (!title || low(t.title) === low(title)));
   return {
     async library_query({ group_by, query, limit = 40 }) {
-      if (!ctx.consent.library) return { denied: 'READ_LIBRARY_METADATA sin consentimiento' };
+      if (!libraryAllowed()) return { denied: 'READ_LIBRARY_METADATA sin consentimiento' };
       let ts = ctx.tracks; if (query) ts = ts.filter((t) => low(`${t.title} ${t.artist} ${t.album}`).includes(low(query)));
-      if (group_by === 'track') return { total: ts.length, items: ts.slice(0, limit).map((t) => ({ title: t.title, artist: t.artist, album: t.album || undefined, genre: t.genre || undefined, fav: t.fav || undefined })) };
+      if (group_by === 'track') return { total: ts.length, items: ts.slice(0, limit).map((t) => ({ title: t.title, artist: t.artist, album: t.album || undefined, genre: t.genre || undefined, fav: statsAllowed() ? (t.fav || undefined) : undefined })) };
       const m = new Map(); for (const t of ts) { const k = (group_by === 'artist' ? t.artist : group_by === 'album' ? t.album : t.genre) || ''; if (k) m.set(k, (m.get(k) || 0) + 1); }
       return { total: m.size, items: [...m].sort((a, b) => b[1] - a[1]).slice(0, limit).map(([name, tracks]) => ({ name, tracks })) };
     },
     async taste_profile({ window_days = 3650, limit = 15 }) {
-      if (!ctx.consent.stats) return { denied: 'READ_LISTENING_STATS sin consentimiento' };
+      if (!statsAllowed()) return { denied: 'READ_LISTENING_STATS sin consentimiento' };
       const since = Date.now() - window_days * 864e5;
       const ts = ctx.tracks.filter((t) => (t.lastPlayed || 0) >= since || window_days >= 3650);
       const art = new Map(); for (const t of ts) { const s = (t.plays || 0) * 2 + (t.listenSec || 0) / 120 + (t.fav ? 5 : 0) - (t.skips || 0) * 1.5; if (t.artist) art.set(t.artist, (art.get(t.artist) || 0) + s); }
@@ -68,19 +89,19 @@ function makeExec(ctx) {
       const q = encodeURIComponent(query);
       if (kind === 'artist' || kind === 'artist_similar') {
         const r = await mbFetch(`/artist?limit=${kind === 'artist' ? limit : 1}&query=${q}`, signal);
-        const a = (r.artists || []).map((x) => ({ mbid: x.id, name: x.name, country: x.country, tags: (x.tags || []).sort((p, n) => n.count - p.count).slice(0, 5).map((t) => t.name), in_library: inLib(x.name) }));
+        const a = (r.artists || []).map((x) => { remember(x.id, 'artist', x.name, x.name); return { mbid: x.id, name: x.name, country: x.country, tags: (x.tags || []).sort((p, n) => n.count - p.count).slice(0, 5).map((t) => t.name), ...membership(x.name) }; });
         if (kind === 'artist' || !a[0]?.tags.length) return { items: a };
         const tq = a[0].tags.slice(0, 3).map((t) => `tag:"${t}"`).join(' AND ');
         const s = await mbFetch(`/artist?limit=${limit + 5}&query=${encodeURIComponent(tq)}`, signal);
-        return { seed: a[0], similar_by_tags: (s.artists || []).filter((x) => x.id !== a[0].id).slice(0, limit).map((x) => ({ mbid: x.id, name: x.name, tags: (x.tags || []).slice(0, 4).map((t) => t.name), in_library: inLib(x.name) })) };
+        return { seed: a[0], similar_by_tags: (s.artists || []).filter((x) => x.id !== a[0].id).slice(0, limit).map((x) => { remember(x.id, 'artist', x.name, x.name); return { mbid: x.id, name: x.name, tags: (x.tags || []).slice(0, 4).map((t) => t.name), ...membership(x.name) }; }) };
       }
       const path = kind === 'tag_recordings' ? `/recording?limit=${limit}&query=${encodeURIComponent(`tag:"${query}"`)}` : `/recording?limit=${limit}&query=${q}`;
       const r = await mbFetch(path, signal);
-      const items = (r.recordings || []).map((x) => { const artist = (x['artist-credit'] || []).map((a) => a.name).join(', '); seenMB.add(x.id); return { mbid: x.id, title: x.title, artist, album: x.releases?.[0]?.title, release_id: x.releases?.[0]?.id, in_library: inLib(artist, x.title) }; });
+      const items = (r.recordings || []).map((x) => { const artist = (x['artist-credit'] || []).map((a) => a.name).join(', '); remember(x.id, 'recording', x.title, artist, x.releases?.[0]?.title); return { mbid: x.id, title: x.title, artist, album: x.releases?.[0]?.title, release_id: x.releases?.[0]?.id, ...membership(artist, x.title) }; });
       return { items };
     },
     async request_import() { return { status: 'CAPABILITY_UNAVAILABLE', detail: 'No hay Engine conectado. Ofrece abrir la fuente oficial.' }; },
-    _seen: seenMB,
+    _canonical: canonical,
   };
 }
 const low = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
@@ -93,18 +114,40 @@ async function chat(cfg, messages, signal) {
     });
     if (r.status === 429) { await new Promise((res) => setTimeout(res, 3000 * (attempt + 1))); continue; }
     const d = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(r.status === 401 || r.status === 403 ? 'Clave de NVIDIA inválida o sin acceso a este modelo' : `NVIDIA HTTP ${r.status}`);
+    if (!r.ok) throw new Error(relayError(r.status, d));
     return d;
   }
   throw new Error('NVIDIA: límite de peticiones, intenta en un minuto');
 }
 
+// Acepta lo que la gente suele pegar (con /v1/chat/completions, /health, barras finales) y detecta errores típicos.
+export function normalizeRelay(input) {
+  let u = String(input || '').trim();
+  if (!u) return { error: 'Falta la URL del relay' };
+  if (!/^[a-z]+:\/\//i.test(u)) u = 'https://' + u;
+  let url; try { url = new URL(u); } catch { return { error: 'La URL del relay no es válida' }; }
+  const local = /^(127\.0\.0\.1|localhost|\[::1\])$/.test(url.hostname);
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && local)) return { error: 'La URL del relay debe empezar por https://' };
+  if (/(^|\.)nvidia\.com$/i.test(url.hostname)) return { error: 'Esa es la dirección de NVIDIA. Aquí va la de tu relay (por ejemplo https://mi-pc.tu-red.ts.net/nim)' };
+  const path = url.pathname.replace(/\/+$/, '').replace(/\/(v1(\/chat\/completions)?|health)$/, '');
+  return { url: url.origin + path };
+}
+
 export async function testConnection(cfg, signal) {
   const t0 = performance.now();
-  const r = await fetch(cfg.relay.replace(/\/$/, '') + '/v1/chat/completions', { method: 'POST', signal, headers: { Authorization: `Bearer ${cfg.key}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ model: MODEL, messages: [{ role: 'user', content: 'Responde solo: OK' }], max_tokens: 50, reasoning_effort: 'low' }) });
+  let r;
+  try { r = await fetch(cfg.relay.replace(/\/$/, '') + '/v1/chat/completions', { method: 'POST', signal, headers: { Authorization: `Bearer ${cfg.key}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ model: MODEL, messages: [{ role: 'user', content: 'Responde solo: OK' }], max_tokens: 50, reasoning_effort: 'low' }) }); }
+  catch (e) { if (e.name === 'AbortError') throw e; throw new Error('no se pudo contactar el relay. Comprueba que está encendido y que este teléfono está conectado a Tailscale (o a la red donde vive el relay)'); }
   const d = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(r.status === 401 || r.status === 403 ? 'Clave inválida' : `HTTP ${r.status}`);
+  if (!r.ok) throw new Error(relayError(r.status, d));
   return { ms: Math.round(performance.now() - t0), model: d.model };
+}
+export function relayError(status, d = {}) {
+  if (d.error === 'origin not allowed') return 'el relay rechaza esta app. Arráncalo con ALLOW_ORIGIN=https://dannybaanks.github.io';
+  if (status === 404) return 'el relay respondió 404. Revisa la ruta: con tailscale serve --set-path /nim la URL termina en /nim';
+  if (status === 401 || status === 403) return 'NVIDIA rechazó la clave (inválida o sin acceso a este modelo)';
+  if (status === 502) return 'el relay no pudo llegar a NVIDIA (sin internet en la máquina del relay o tiempo agotado)';
+  return `HTTP ${status}`;
 }
 
 // onStep({id, name, state:'run'|'ok'|'err'|'denied', ms, detail})
@@ -114,7 +157,8 @@ export async function runDiscovery(cfg, ctx, { onStep, signal, ask }) {
   let calls = 0;
   for (let it = 0; it < LIMITS.iterations; it++) {
     const d = await chat(cfg, messages, signal);
-    const msg = d.choices?.[0]?.message; if (!msg) throw new Error('Respuesta vacía de NVIDIA');
+    const msg = d.choices?.[0]?.message; if (!msg || typeof msg !== 'object' || (msg.content != null && typeof msg.content !== 'string') || (msg.tool_calls != null && (!Array.isArray(msg.tool_calls) || msg.tool_calls.length > 30))) throw new Error('Respuesta inválida de NVIDIA');
+    if (msg.tool_calls?.some((tc) => !tc || typeof tc.id !== 'string' || tc.id.length > 200 || !tc.function || typeof tc.function.name !== 'string' || tc.function.name.length > 200 || typeof tc.function.arguments !== 'string' || tc.function.arguments.length > 30000)) throw new Error('Llamadas de herramienta inválidas');
     messages.push({ role: 'assistant', content: msg.content || '', tool_calls: msg.tool_calls });
     if (!msg.tool_calls?.length) { messages.push({ role: 'user', content: 'Llama a recommend con los resultados verificados.' }); continue; }
     for (const tc of msg.tool_calls) {
@@ -126,7 +170,11 @@ export async function runDiscovery(cfg, ctx, { onStep, signal, ask }) {
         const args = JSON.parse(tc.function.arguments || '{}'); validate(name, args);
         if (name === 'recommend') {
           // Solo se aceptan recomendaciones verificables: mbid visto en catalog_search o canción de la biblioteca.
-          const items = args.items.filter((x) => x.kind === 'library' || (x.mbid && exec._seen.has(x.mbid)) || x.kind === 'artist').filter((x) => !ctx.seen.has(x.mbid || x.title + x.artist));
+          const items = args.items.filter((x) => {
+            if (!validMbid(x.mbid) || !['recording', 'artist'].includes(x.kind)) return false;
+            const evidence = exec._canonical.get(`${x.kind}:${x.mbid.toLowerCase()}`);
+            return evidence && x.title === evidence.title && x.artist === evidence.artist && (!x.album || x.album === evidence.album) && !ctx.seen.has(x.mbid);
+          }).map((x) => ({ ...x, evidence: exec._canonical.get(`${x.kind}:${x.mbid.toLowerCase()}`).source }));
           onStep({ id: tc.id, name, state: 'ok', ms: Math.round(performance.now() - t0), detail: `${items.length}/${args.items.length} verificadas` });
           return { items, dropped: args.items.length - items.length, toolCalls: calls };
         }

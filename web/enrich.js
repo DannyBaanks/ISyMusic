@@ -8,13 +8,25 @@ const norm = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toL
 const VERSION_WORDS = /\b(live|remix|remaster(ed)?|acoustic|demo|edit|version|instrumental|mix|en vivo|directo)\b/;
 
 let last = 0;
-export async function mbFetch(path, signal) {
+/** Espera cancelable: un abort durante la espera corta en el acto (no tras el siguiente fetch). */
+export function sleep(ms, signal) {
+  return new Promise((res, rej) => {
+    if (signal?.aborted) return rej(new DOMException('Aborted', 'AbortError'));
+    const t = setTimeout(() => { signal?.removeEventListener('abort', on); res(); }, ms);
+    const on = () => { clearTimeout(t); rej(new DOMException('Aborted', 'AbortError')); };
+    signal?.addEventListener('abort', on, { once: true });
+  });
+}
+export async function mbFetch(path, signal, fetchImpl = fetch) {
   for (let attempt = 0; attempt < 5; attempt++) {
     const wait = Math.max(0, last + 1100 - Date.now());
-    if (wait) await new Promise((r) => setTimeout(r, wait));
+    if (wait) await sleep(wait, signal);
     last = Date.now();
-    const r = await fetch(`${MB}${path}${path.includes('?') ? '&' : '?'}fmt=json`, { signal, headers: { Accept: 'application/json' } });
-    if (r.status === 503 || r.status === 429) { last = Date.now() + 3000 * 2 ** attempt; continue; }
+    const r = await fetchImpl(`${MB}${path}${path.includes('?') ? '&' : '?'}fmt=json`, { signal, headers: { Accept: 'application/json' } });
+    if (r.status === 503 || r.status === 429) {
+      const ra = +(r.headers?.get?.('Retry-After') || 0);
+      last = Date.now() + Math.max(ra * 1000, 3000 * 2 ** attempt); continue;
+    }
     if (!r.ok) throw new Error(`MusicBrainz HTTP ${r.status}`);
     return r.json();
   }
@@ -39,9 +51,9 @@ function pickRelease(rec) {
 }
 
 // -> {status:'match'|'ambiguous'|'none', data?, candidates?}
-export async function identify(t, signal) {
+export async function identify(t, signal, fetchImpl) {
   const q = `recording:"${t.title.replace(/"/g, '')}"` + (t.artist ? ` AND artist:"${t.artist.replace(/"/g, '')}"` : '');
-  const res = await mbFetch(`/recording?limit=10&query=${encodeURIComponent(q)}`, signal);
+  const res = await mbFetch(`/recording?limit=10&query=${encodeURIComponent(q)}`, signal, fetchImpl);
   const recs = (res.recordings || []).filter((r) => (r.score || 0) >= 80);
   const good = recs.map((r) => ({ r, s: score(t, r) })).filter((x) => x.s.ok);
   if (!good.length) return { status: recs.length ? 'ambiguous' : 'none', candidates: recs.slice(0, 5).map(brief) };
@@ -68,4 +80,20 @@ export async function fetchCover(mb, signal) {
     if (r && r.ok) { const b = await r.blob(); if (b.size > 1000 && b.type.startsWith('image/')) return { blob: b, source: `coverartarchive:${path}` }; }
   }
   return null;
+}
+
+/**
+ * Fusión de una coincidencia sobre la pista. Los tags del archivo y las correcciones del usuario
+ * mandan: MusicBrainz solo rellena huecos, salvo que el usuario haya pedido forzar (force).
+ * Una portada elegida por el usuario (coverSource 'user') nunca se reemplaza.
+ * Devuelve {needsCover} para que el llamador decida si descargar portada.
+ */
+export function mergeMatch(t, data, { force = false } = {}) {
+  if (!t.orig) t.orig = { title: t.title, artist: t.artist, album: t.album, year: t.year };
+  t.mb = data;
+  if (force || !t.album) t.album = data.album;
+  if (force || !t.year) t.year = data.year;
+  if (force && !t.userEdited) { t.title = data.title; t.artist = data.artist; }
+  const needsCover = t.coverSource !== 'user' && (!t.hasCover || (force && !!t.coverSource?.startsWith('coverart')));
+  return { needsCover };
 }

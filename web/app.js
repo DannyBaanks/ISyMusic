@@ -1,9 +1,22 @@
-import { db, saveAudio, loadAudio, deleteAudio, audioBackend } from './db.js';
+import { db, saveAudio, loadAudio, deleteAudio, removeAudio, audioBackend } from './db.js';
 import { readMeta } from './meta.js';
-import { identify, fetchCover } from './enrich.js';
-import { runDiscovery, testConnection, POLICY } from './discovery.js';
+import { identify, fetchCover, mergeMatch } from './enrich.js';
+import { runDiscovery, testConnection, normalizeRelay, validMbid, POLICY } from './discovery.js';
 import { createOrbVisualizer } from './orb.js';
+import { createDspRoute } from './dsp-route.js';
+import { FEATURES } from './features.js';
+import { attachLongPress, describeItem, PRESSABLE } from './longpress.js';
+import { queueInsert } from './queue-ops.js';
+import { pickKeeper, transferRefs } from './dupes.js';
+import { BUILD } from './build-info.js';
+import { createLoader, sniffContainer, classify, explain, buildDiagnostic, formatDiagnostic, pushBounded } from './playback.js';
+import { createUpdater, describeUpdate, busyReason, BUSY_TEXT } from './update.js';
+import { createMbCache, cachedIdentify } from './mb-cache.js';
+import { createExclusive, commitTrack } from './importer.js';
+import { installViewportFix } from './viewport.js';
+import { writeTags, applyLibraryEdit, remapIds, rehashTrack, resumeRehash } from './tag-write.js';
 
+installViewportFix(); // alto real de la PWA en iPhone (ver viewport.js)
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const norm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
@@ -21,7 +34,9 @@ const I = {
   rep1: '<svg viewBox="0 0 24 24"><path d="M4 11V9a3 3 0 0 1 3-3h13M17 3l3 3-3 3M20 13v2a3 3 0 0 1-3 3H4M7 21l-3-3 3-3"/><path d="M11 10.5 12.5 9.5V15" stroke-width="1.6"/></svg>',
   plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
   queue: '<svg viewBox="0 0 24 24"><path d="M4 6h12M4 12h12M4 18h7M17 15v6l4-3z"/></svg>',
+  up: '<svg viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></svg>',
   list: '<svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg>',
+  edit: '<svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"/></svg>',
   trash: '<svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>',
   user: '<svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/></svg>',
   disc: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/></svg>',
@@ -40,8 +55,12 @@ const S = {
 const audio = $('#audio');
 const coverURL = new Map();
 
-async function persistState() {
-  await db.put('kv', { queue: S.queue, qi: S.qi, shuffle: S.shuffle, repeat: S.repeat, pos: audio.currentTime || 0, history: S.history.slice(0, 200) }, 'state');
+async function persistState(extra = {}) {
+  // La posición solo se guarda si pertenece a la pista vigente (no a una carga anterior).
+  const c = cur(), owned = c && loader.loadedId === c.id;
+  const prev = owned ? null : await db.get('kv', 'state').catch(() => null);
+  const pos = owned ? audio.currentTime || 0 : (prev && prev.queue?.[prev.qi] === c?.id ? prev.pos || 0 : 0);
+  await db.put('kv', { queue: S.queue, qi: S.qi, shuffle: S.shuffle, repeat: S.repeat, pos, trackId: c?.id || null, history: S.history.slice(0, 200), ...extra }, 'state');
 }
 let saveT; const saveSoon = () => { clearTimeout(saveT); saveT = setTimeout(persistState, 600); };
 
@@ -52,15 +71,28 @@ function initials(t) {
   return (w.length > 1 ? w[0][0] + w[1][0] : (w[0] || '?').slice(0, 2)).toUpperCase();
 }
 function coverHTML(t, cls = '') {
-  if (t && t.hasCover) return `<div class="cover ${cls}" data-cover="${t.id}"><img alt="" loading="lazy" decoding="async"></div>`;
+  if (t && t.hasCover) return `<div class="cover ${cls}" data-cover="${esc(t.id)}"><img alt="" loading="lazy" decoding="async"></div>`;
   const key = t ? (t.album || t.artist || t.title) : '';
   return `<div class="cover gen ${cls}" style="--h:${hue(key)}"><span>${esc(t ? initials(t) : '')}</span></div>`;
 }
-async function getCoverURL(id) {
-  if (coverURL.has(id)) return coverURL.get(id);
-  const b = await db.get('covers', id);
-  const u = b ? URL.createObjectURL(b) : '';
-  coverURL.set(id, u); return u;
+const coverInflight = new Map();
+// Un solo Object URL por portada aunque varias vistas la pidan a la vez; se revoca al reemplazarla.
+function getCoverURL(id) {
+  if (coverURL.has(id)) return Promise.resolve(coverURL.get(id));
+  let p = coverInflight.get(id); if (p) return p;
+  p = db.get('covers', id).then((b) => {
+    if (coverInflight.get(id) !== p) return getCoverURL(id); // invalidada mientras se leía: releer
+    coverInflight.delete(id);
+    const u = b ? URL.createObjectURL(b) : '';
+    coverURL.set(id, u); return u;
+  }, (e) => { if (coverInflight.get(id) === p) coverInflight.delete(id); throw e; });
+  coverInflight.set(id, p);
+  return p;
+}
+function dropCover(id) {
+  coverInflight.delete(id);
+  const u = coverURL.get(id); coverURL.delete(id);
+  if (u) setTimeout(() => URL.revokeObjectURL(u), 4000); // margen para <img> que aún la decodifican
 }
 const io = new IntersectionObserver((ents) => {
   for (const e of ents) if (e.isIntersecting) {
@@ -69,7 +101,10 @@ const io = new IntersectionObserver((ents) => {
     getCoverURL(e.target.dataset.cover).then((u) => { if (u) img.src = u; else e.target.classList.add('gen'); });
   }
 }, { rootMargin: '300px' });
-function hydrate(root = document) { root.querySelectorAll('[data-cover]').forEach((el) => { if (!el.querySelector('img').src) io.observe(el); }); }
+function hydrate(root = document) {
+  root.querySelectorAll('[data-cover]').forEach((el) => { if (!el.querySelector('img').src) io.observe(el); });
+  root.querySelectorAll('[data-more]').forEach((el) => moreIO.observe(el));
+}
 
 // ---------------- datos derivados ----------------
 const list = () => [...S.tracks.values()];
@@ -101,7 +136,26 @@ function row(t, ctx) {
   </div>`;
 }
 let ctxLists = {};
-function rows(arr, ctx) { ctxLists[ctx] = arr.map((t) => t.id); return `<div class="rows">${arr.map((t) => row(t, ctx)).join('')}</div>`; }
+// Renderizado incremental: listas largas pintan por bloques al acercarse al final (sin dependencias).
+const ROW_CHUNK = 120;
+const pendingRows = new Map(); let rowSeq = 0, rowsKeep = 0;
+const moreIO = new IntersectionObserver((ents) => {
+  for (const e of ents) if (e.isIntersecting) appendRows(e.target);
+}, { rootMargin: '900px' });
+function appendRows(sentinel) {
+  const p = pendingRows.get(sentinel.dataset.more); if (!p) return sentinel.remove();
+  const next = p.arr.slice(p.i, p.i + ROW_CHUNK); p.i += next.length;
+  sentinel.insertAdjacentHTML('beforebegin', next.map((t) => row(t, p.ctx)).join(''));
+  hydrate(sentinel.parentElement);
+  if (p.i >= p.arr.length) { moreIO.unobserve(sentinel); pendingRows.delete(sentinel.dataset.more); sentinel.remove(); }
+}
+function rows(arr, ctx) {
+  ctxLists[ctx] = arr.map((t) => t.id);
+  const first = Math.max(ROW_CHUNK * 2, rowsKeep);
+  if (arr.length <= first) return `<div class="rows">${arr.map((t) => row(t, ctx)).join('')}</div>`;
+  const key = 'r' + (++rowSeq); pendingRows.set(key, { arr, ctx, i: first });
+  return `<div class="rows">${arr.slice(0, first).map((t) => row(t, ctx)).join('')}<div class="rows-more" data-more="${key}" aria-hidden="true"></div></div>`;
+}
 const tile = (title, sub, t, attrs, round) => `<button class="tile ${round ? 'round' : ''}" ${attrs}>${coverHTML(t)}<b>${esc(title)}</b><span>${esc(sub)}</span></button>`;
 
 const EMPTY_ART = `  ┌────────────┐
@@ -169,8 +223,8 @@ function renderLibrary() {
   return h;
 }
 
-function subTracks() {
-  const { kind, key } = S.sub;
+function subTracks() { return groupTracks(S.sub.kind, S.sub.key); }
+function groupTracks(kind, key) {
   if (kind === 'playlist') { const p = S.playlists.find((x) => x.id === key); return { name: p ? p.name : 'Playlist', ts: p ? p.trackIds.map((i) => S.tracks.get(i)).filter(Boolean) : [] }; }
   const ts = list().filter((t) => kind === 'artist' ? (t.albumArtist || t.artist || 'Artista desconocido') === key || t.artist === key : kind === 'album' ? t.album === key : (t.folder || 'Importadas') === key);
   return { name: key, ts: kind === 'album' ? ts : sorted(ts, 'title') };
@@ -236,9 +290,9 @@ async function renderSettings() {
     <div class="bar"><i style="width:${pct}%"></i></div>
     <div class="it"><b>Almacenamiento persistente</b><span>${persisted ? 'Concedido' : 'No concedido'}</span></div>
     ${persisted ? '' : `<button class="it" data-act="persist"><b>Solicitar persistencia</b><span>Pedir a Safari</span></button>`}
-    <div class="it"><b>Motor de audio</b><span>${backend === 'opfs' ? 'Archivos privados (OPFS)' : 'IndexedDB'}</span></div>
+    <div class="it"><b>Almacenamiento de audio</b><span>${backend === 'opfs' ? 'Archivos privados (OPFS)' : 'IndexedDB'}</span></div>
   </div>
-  ${eqHTML()}
+  ${FEATURES.dsp ? eqHTML() : ''}
   <div class="gtitle">Metadatos y portadas</div>
   <div class="group">
     ${enrichStatus()}
@@ -258,16 +312,29 @@ async function renderSettings() {
     <button class="it" data-act="restore"><b>Restaurar catálogo</b><span>.json</span></button>
   </div>
   <div class="gtitle">App</div>
-  <div class="group">
+  <div class="group diag">
+    <div class="it"><b>Versión</b><span class="m">${esc(BUILD.version)}</span></div>
+    <div class="it"><b>Build</b><span class="m">${esc(shortOf(BUILD))}</span></div>
+    <div class="it"><b>Fecha del build</b><span>${BUILD.builtAt ? esc(new Date(BUILD.builtAt).toLocaleString()) : 'desarrollo'}</span></div>
+    <div class="it"><b>Caché activa</b><span class="m">${esc(BUILD.cache)}</span></div>
+    <div class="it"><b>Service Worker</b><span class="m">${esc(swText())}</span></div>
+    <div class="it"><b>Actualización</b><span class="pill ${updPill()}">${esc(describeUpdate(updater.st, BUILD).text)}</span></div>
+    ${updater.st.serverBuild && updater.st.serverBuild.sha !== BUILD.sha ? `<div class="it"><b>Build publicado</b><span class="m">${esc(shortOf(updater.st.serverBuild))}</span></div>` : ''}
     <div class="it"><b>Instalada en inicio</b><span>${standalone ? 'Sí' : 'No'}</span></div>
     ${standalone ? '' : `<div class="it" style="display:block;color:var(--tx2);font-size:13px">En Safari: botón Compartir → «Añadir a pantalla de inicio». Así se abre a pantalla completa y conserva tu biblioteca.</div>`}
-    <div class="it"><b>Versión</b><span>0.1.0 · sin cuentas, sin anuncios</span></div>
+    <div class="it"><b>Almacenamiento</b><span>${backend === 'opfs' ? 'OPFS' : 'IndexedDB'}</span></div>
+    <div class="it"><b>Motor de audio</b><span class="m">${esc(engineText())}</span></div>
+    <div class="btnrow"><button class="btn ghost" data-act="updCheck">${updater.st.checking ? '<span class="spin" id="uspin">⠋</span>' : ''}Buscar actualizaciones</button>${describeUpdate(updater.st, BUILD).canApply ? '<button class="btn" data-act="updApply">Aplicar actualización</button>' : ''}<button class="btn ghost" data-act="copyDiag">Copiar diagnóstico</button></div>
+    ${ERRLOG.length ? `<button class="it" data-act="errLog"><b>Errores de reproducción recientes</b><span>${ERRLOG.length}</span></button>` : ''}
+    <div class="it"><b>Privacidad</b><span>Sin cuentas ni anuncios</span></div>
     <button class="it danger" data-act="wipe"><b>Borrar biblioteca de la app</b><span>No toca tus originales</span></button>
   </div>`;
 }
 
 async function render(keepScroll) {
   const y = view.scrollTop;
+  rowsKeep = keepScroll ? view.querySelectorAll('.row[data-play]').length : 0;
+  pendingRows.clear(); moreIO.disconnect();
   ctxLists = Object.fromEntries(Object.entries(ctxLists).filter(([k]) => k === 'queueSrc'));
   const r = { home: renderHome, library: renderLibrary, search: renderSearch, settings: renderSettings, discovery: renderDiscovery }[S.tab];
   view.innerHTML = await r();
@@ -282,7 +349,8 @@ function refreshRows() {
   view.querySelectorAll('.row[data-play]').forEach((el) => {
     const is = c && el.dataset.play === c.id;
     if (is !== el.classList.contains('cur')) {
-      const t = S.tracks.get(el.dataset.play); el.outerHTML = row(t, el.dataset.ctx);
+      const t = S.tracks.get(el.dataset.play); if (!t) return; // fila de un id ya migrado: la repinta render()
+      el.outerHTML = row(t, el.dataset.ctx);
     } else if (is) el.querySelector('.eq')?.classList.toggle('anim', !audio.paused);
   });
   hydrate(view);
@@ -296,32 +364,40 @@ async function sha256(file) {
   return [...new Uint8Array(h)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 const SPIN = '⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏';
+const importLock = createExclusive();
 async function importFiles(files) {
   files = [...files];
   if (!files.length) return;
+  if (importLock.busy) return toast('Ya hay una importación en curso; espera a que termine');
+  return importLock.run(() => importBatch(files));
+}
+async function importBatch(files) {
   try { await navigator.storage.persist?.(); } catch {}
   S.importing = { done: 0, total: files.length, dup: 0, bad: 0, errors: [] };
   let f = 0; const spinT = setInterval(() => { const el = $('#spin'); if (el) el.textContent = SPIN[f++ % SPIN.length]; }, 90);
   render(true);
+  // SHA de versiones anteriores de pistas editadas: reimportar el archivo original no la duplica.
+  const aliases = new Set(list().flatMap((t) => t.prevIds || []));
   for (const file of files) {
     try {
       if (!/^audio\/|^video\/mp4/.test(file.type) && !/\.(m4a|mp3|mp4|aac|wav|flac|ogg|opus|alac|m4b)$/i.test(file.name)) { S.importing.bad++; S.importing.errors.push(`${file.name}: formato no reconocido`); continue; }
       const id = await sha256(file);
-      if (S.tracks.has(id)) { S.importing.dup++; continue; }
+      if (S.tracks.has(id) || aliases.has(id)) { S.importing.dup++; continue; }
       const est = await navigator.storage.estimate?.();
       if (est && est.quota && est.usage + file.size * 1.1 > est.quota) throw new Error('Almacenamiento insuficiente');
       const m = await readMeta(file);
-      const storage = await saveAudio(id, file);
-      if (m.cover) await db.put('covers', m.cover, id);
       const dir = (file.webkitRelativePath || '').split('/').slice(0, -1).join('/');
-      const t = {
+      const container = sniffContainer(new Uint8Array(await file.slice(0, 16).arrayBuffer()));
+      // Audio -> portada -> catálogo; si falla un paso se revierte lo escrito por ESTA importación.
+      const t = await commitTrack({ id, file, meta: m, deps: {
+        saveAudio, removeAudio, putCover: (k, b) => db.put('covers', b, k), delCover: (k) => db.del('covers', k), putTrack: (x) => db.put('tracks', strip(x)),
+      }, build: (storage) => ({
         id, title: m.title, artist: m.artist, album: m.album, albumArtist: m.albumArtist, genre: m.genre, year: m.year,
-        duration: m.duration, format: (file.name.split('.').pop() || '').toLowerCase(), mime: file.type, size: file.size,
+        duration: m.duration, format: (file.name.split('.').pop() || '').toLowerCase(), mime: file.type, container, size: file.size,
         fileName: file.name, folder: dir || '', hasCover: !!m.cover, addedAt: Date.now(), storage,
         fav: false, plays: 0, lastPlayed: 0, sourceId: (file.name.match(/\[([A-Za-z0-9_-]{6,})\]/) || [])[1] || '',
-      };
+      }) });
       t._n = norm(`${t.title} ${t.artist} ${t.album}`);
-      await db.put('tracks', strip(t));
       S.tracks.set(id, t);
     } catch (e) {
       S.importing.errors.push(`${file.name}: ${e.message || e}`);
@@ -350,28 +426,52 @@ function findDupes() {
 }
 
 // ---------------- reproductor ----------------
-let loadedId = null, objURL = null, loadEpoch = 0;
+// app.js es el único propietario del <audio>. `loader` aplica "la última intención válida gana".
+const loader = createLoader({
+  media: audio, readFile: loadAudio,
+  createURL: (b) => URL.createObjectURL(b), revokeURL: (u) => URL.revokeObjectURL(u),
+  sniff: async (f) => sniffContainer(new Uint8Array(await f.slice(0, 16).arrayBuffer())),
+});
+let ERRLOG = [];
+let playErr = null; // { trackId, gen, code, diag }
 async function loadTrack(t, autoplay = true, at = 0) {
   if (!t) return;
-  const epoch = ++loadEpoch;
-  try {
-    if (loadedId !== t.id) {
-      const f = await loadAudio(t);
-      if (epoch !== loadEpoch || cur()?.id !== t.id) return;
-      if (!f) throw new Error('El archivo ya no está en el almacenamiento de la app');
-      if (objURL) URL.revokeObjectURL(objURL);
-      objURL = URL.createObjectURL(f.type ? f : new Blob([f], { type: t.mime || 'audio/mp4' }));
-      audio.src = objURL; loadedId = t.id;
-      if (at) audio.addEventListener('loadedmetadata', () => { if (epoch === loadEpoch && loadedId === t.id) audio.currentTime = at; }, { once: true });
-    }
-    if (autoplay) await audio.play();
-  } catch (e) {
-    if (epoch !== loadEpoch || cur()?.id !== t.id) return;
-    if (e.name === 'NotAllowedError') return; // iOS: necesita gesto; se queda listo
-    toast('No se pudo reproducir «' + t.title + '»'); console.error(e);
-  }
-  if (epoch !== loadEpoch || cur()?.id !== t.id) return;
+  clearPlayError();
+  const prevURL = loader.state().url;
+  const r = await loader.load(t, { autoplay, at });
+  if (loader.state().url !== prevURL) gcAudio();
+  if (r.status === 'stale' || cur()?.id !== t.id) return; // una selección más reciente manda
+  if (r.status === 'error') reportPlayError(t, { code: r.code, error: r.error });
   updateUI(); setMediaSession(t);
+}
+function engineText() { return dsp.enabled ? `Web Audio DSP (${dsp.context.state}) · ruta ${dsp.route === 'dsp' ? 'ecualizada' : 'directa'}` : 'HTMLAudioElement directo'; }
+function shortOf(b) { return !b ? '' : b.sha === 'dev' ? 'dev (sin estampar)' : (b.short || String(b.sha).slice(0, 7)); }
+function reportPlayError(t, { code, error, mediaError }) {
+  if (code === 'SUPERSEDED' || code === 'AUTOPLAY_BLOCKED') return;
+  const mine = loader.loadedId === t.id && loader.owns(t.id);
+  // El MediaError nativo es la evidencia más fiable: si existe para esta fuente, manda.
+  if (!mediaError && mine && audio.error) { mediaError = audio.error; code = classify({ mediaError }); }
+  // play() rechazado y evento 'error' describen el MISMO fallo: un solo registro por carga.
+  const dup = playErr && playErr.trackId === t.id && playErr.gen === loader.gen;
+  if (dup && (playErr.diag.nativeCode || !mediaError)) return;
+  const diag = buildDiagnostic({ code, mediaError, error, track: t, media: audio, dsp: dsp.enabled, context: dsp.context?.state, route: dsp.enabled ? dsp.route : '', build: BUILD,
+    container: mine && loader.state().container !== 'unknown' ? loader.state().container : t.container, mime: mine ? loader.state().mime : '' });
+  playErr = { trackId: t.id, gen: loader.gen, code, diag };
+  ERRLOG = dup ? [diag, ...ERRLOG.slice(1)] : pushBounded(ERRLOG, diag, 30); db.put('kv', ERRLOG, 'errlog').catch(() => {});
+  console.warn('[ISyMusic] playback', diag);
+  paintPlayError();
+}
+function clearPlayError() { playErr = null; player.classList.remove('has-err'); const el = $('.p-err'); if (el) { el.hidden = true; el.innerHTML = ''; } }
+function paintPlayError() {
+  const el = $('.p-err'), t = cur();
+  // Nunca mostrar el error de una pista que ya no es la seleccionada.
+  if (!playErr || !t || playErr.trackId !== t.id) return clearPlayError();
+  const x = explain(playErr.code, { dsp: dsp.enabled });
+  el.hidden = false; player.classList.add('has-err');
+  el.innerHTML = `<b>${esc(x.title)}</b><p>${esc(x.detail)}</p>
+    <div class="acts">${x.actions.map((a) => ({ retry: '<button data-act="errRetry">Reintentar</button>', direct: '<button data-act="errDirect">Probar en modo directo</button>', copy: '<button data-act="errCopy">Copiar diagnóstico</button>' }[a])).join('')}</div>
+    <details><summary>Detalles técnicos</summary><pre>${esc(formatDiagnostic(playErr.diag))}</pre></details>`;
+  if (!player.classList.contains('open')) toast(`${x.title}: «${t.title}»`);
 }
 function playList(ids, start = 0, shuffle = false) {
   if (!ids.length) return;
@@ -393,7 +493,7 @@ function prev() {
   if (audio.currentTime > 3 || S.qi <= 0) { audio.currentTime = 0; return; }
   S.qi--; loadTrack(cur()); saveSoon();
 }
-function toggle() { if (!cur()) return; if (loadedId !== cur().id) return loadTrack(cur()); audio.paused ? audio.play().catch(() => {}) : audio.pause(); }
+function toggle() { if (!cur()) return; if (loader.loadedId !== cur().id || playErr) { if (playErr) loader.invalidate(); return loadTrack(cur()); } audio.paused ? audio.play().catch((e) => { const c = classify({ error: e }); if (c !== 'AUTOPLAY_BLOCKED' && c !== 'SUPERSEDED') reportPlayError(cur(), { code: c, error: e }); }) : audio.pause(); }
 function toggleShuffle() {
   const c = S.queue[S.qi]; S.shuffle = !S.shuffle;
   if (S.shuffle) { const rest = S.queue.filter((_, i) => i !== S.qi).sort(() => Math.random() - .5); S.queue = [c, ...rest]; S.qi = 0; }
@@ -401,7 +501,7 @@ function toggleShuffle() {
   updateUI(); saveSoon(); toast(S.shuffle ? 'Aleatorio activado' : 'Aleatorio desactivado');
 }
 function cycleRepeat() { S.repeat = { off: 'all', all: 'one', one: 'off' }[S.repeat]; updateUI(); saveSoon(); toast({ off: 'Repetir: no', all: 'Repetir cola', one: 'Repetir canción' }[S.repeat]); }
-async function toggleFav(id) { const t = S.tracks.get(id); if (!t) return; t.fav = !t.fav; await db.put('tracks', strip(t)); updateUI(); if (S.tab !== 'search') render(true); else refreshRows(); }
+async function toggleFav(id) { const t = S.tracks.get(id); if (!t) return; t.fav = !t.fav; await db.replaceTrack(strip(t)); updateUI(); if (S.tab !== 'search') render(true); else refreshRows(); }
 
 function setMediaSession(t) {
   if (!('mediaSession' in navigator) || !t || cur()?.id !== t.id) return;
@@ -428,7 +528,24 @@ function positionState() {
 
 // ---------------- UI del reproductor ----------------
 const mini = $('#mini'), player = $('#player');
-const orb = createOrbVisualizer({ player, audio });
+const orb = createOrbVisualizer({ player, audio, onNeedDSP: () => showDSPHelp(), live: () => dsp.route === 'dsp' });
+// Sin DSP en la PWA no hay visualizador: el botón desaparece (el panel ya queda oculto sin analizador).
+if (!FEATURES.dsp) player.querySelector('.orb-toggle')?.remove();
+function showDSPHelp() {
+  const m = document.createElement('div'); m.className = 'menu';
+  m.innerHTML = `<div><div class="mh"><div><b>El visualizador necesita Modo DSP</b><span>Analiza graves, medios y agudos del audio real.</span></div></div>
+    <div style="padding:6px 12px 4px;color:var(--tx2);font-size:14px;line-height:1.5">El Modo DSP pasa el audio por Web Audio (el mismo que usa el ecualizador). Al salir de la app la música sigue sonando y el visualizador se pausa hasta que vuelvas.</div>
+    <button class="mi" data-m="on"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="5"/></svg> Activar Modo DSP y mostrar visualizador</button>
+    <button class="mi" data-m="cancel" style="color:var(--tx3)">Ahora no</button></div>`;
+  document.body.append(m);
+  m.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-m]'); if (!b && e.target !== m) return; m.remove();
+    if (b?.dataset.m !== 'on') return;
+    EQS.on = true; await saveEQ(); enableDSP();
+    orb.setEnabled(true);
+    if (S.tab === 'settings') render(true);
+  });
+}
 const coverPaintEpoch = new WeakMap();
 async function paintCover(el, t) {
   const epoch = (coverPaintEpoch.get(el) || 0) + 1;
@@ -459,6 +576,7 @@ async function updateUI() {
   const fav = player.querySelector('.fav'); fav.innerHTML = I.heart; fav.classList.toggle('on', !!t.fav);
   player.querySelector('[data-act=shuffle]').classList.toggle('on', S.shuffle);
   const rb = player.querySelector('[data-act=repeat]'); rb.innerHTML = S.repeat === 'one' ? I.rep1 : I.rep; rb.classList.toggle('on', S.repeat !== 'off');
+  if (playErr && playErr.trackId !== t.id) clearPlayError();
   if (mini.dataset.id !== t.id) {
     mini.dataset.id = t.id;
     paintCover($('.mini-cover', mini), t);
@@ -503,13 +621,21 @@ function showInfo() {
   <dl><dt>Título</dt><dd>${esc(t.title)}</dd><dt>Artista</dt><dd>${esc(t.artist || '—')}</dd><dt>Álbum</dt><dd>${esc(t.album || '—')}</dd>
   ${t.genre ? `<dt>Género</dt><dd>${esc(t.genre)}</dd>` : ''}<dt>Duración</dt><dd>${fmt(audio.duration || t.duration)}</dd><dt>Formato</dt><dd>${esc(t.format.toUpperCase())} · ${bytes(t.size)}</dd>
   <dt>Archivo</dt><dd>${esc(t.fileName)}</dd><dt>Añadida</dt><dd>${new Date(t.addedAt).toLocaleString()}</dd><dt>Reproducciones</dt><dd>${t.plays || 0}</dd>
-  ${t.sourceId ? `<dt>Origen</dt><dd>${esc(t.sourceId)}</dd>` : ''}<dt>SHA-256</dt><dd style="font-family:var(--mono);font-size:11px">${t.id}</dd></dl>`;
+  ${t.sourceId ? `<dt>Origen</dt><dd>${esc(t.sourceId)}</dd>` : ''}<dt>SHA-256</dt><dd style="font-family:var(--mono);font-size:11px">${t.id}</dd>
+  ${t.userEdited ? `<dt>Etiquetas</dt><dd>${t.tagsNote ? `Editadas solo en la biblioteca<br><span class="sub">${esc(t.tagsNote)}</span>` : t.tagsWrittenAt ? 'Editadas en la biblioteca y en el archivo' : 'Editadas en la biblioteca'}</dd>` : ''}
+  ${t.prevIds?.length ? `<dt>SHA anterior</dt><dd style="font-family:var(--mono);font-size:11px">${esc(t.prevIds[t.prevIds.length - 1])}</dd>` : ''}</dl>
+  <div class="btnrow" style="margin-top:12px"><button class="btn ghost" data-act="editCur">${I.edit} Editar título y artista</button></div>`;
 }
 
 // ---------------- menús ----------------
-function menu(t) {
+function menu(t, opts = {}) {
+  if (!t) return;
   const m = document.createElement('div'); m.className = 'menu';
+  const isCur = cur()?.id === t.id;
   m.innerHTML = `<div><div class="mh">${coverHTML(t)}<div><b>${esc(t.title)}</b><span>${esc(t.artist || 'Artista desconocido')}</span></div></div>
+    ${isCur ? `<button class="mi" data-m="toggle">${audio.paused ? I.play : I.pause} ${audio.paused ? 'Reanudar' : 'Pausar'}</button>` : `<button class="mi" data-m="now">${I.play} Reproducir ahora</button>`}
+    ${opts.player ? `<button class="mi" data-m="open">${I.up} Abrir reproductor</button><button class="mi" data-m="queue">${I.list} Ver cola de reproducción</button>` : ''}
+    ${t.artist ? `<button class="mi" data-m="radio">${I.shuffle} Aleatorio de ${esc(t.artist)}</button>` : ''}
     <button class="mi" data-m="next">${I.queue} Reproducir a continuación</button>
     <button class="mi" data-m="last">${I.list} Añadir al final de la cola</button>
     <button class="mi" data-m="fav">${I.heart} ${t.fav ? 'Quitar de favoritos' : 'Añadir a favoritos'}</button>
@@ -517,6 +643,7 @@ function menu(t) {
     ${t.artist ? `<button class="mi" data-m="artist">${I.user} Ir al artista</button>` : ''}
     ${t.album ? `<button class="mi" data-m="album">${I.disc} Ir al álbum</button>` : ''}
     ${S.sub?.kind === 'playlist' ? `<button class="mi" data-m="unpl">${I.trash} Quitar de esta playlist</button>` : ''}
+    <button class="mi" data-m="edit">${I.edit} Editar título y artista</button>
     <button class="mi" data-m="cover">${I.disc} Cambiar portada (desde Fotos)</button>
     <button class="mi" data-m="mb">${I.info} Buscar metadatos y portada</button>
     ${t.orig ? `<button class="mi" data-m="orig">${I.info} Restaurar información original</button>` : ''}
@@ -525,18 +652,20 @@ function menu(t) {
   m.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-m]'); if (!b && e.target !== m) return; m.remove(); if (!b) return;
     const k = b.dataset.m;
-    if (k === 'next' || k === 'last') {
-      if (!S.queue.length) return playList([t.id]);
-      const i = S.queue.indexOf(t.id); if (i > -1 && i !== S.qi) { S.queue.splice(i, 1); if (i < S.qi) S.qi--; }
-      k === 'next' ? S.queue.splice(S.qi + 1, 0, t.id) : S.queue.push(t.id);
-      saveSoon(); toast(k === 'next' ? 'Sonará a continuación' : 'Añadida a la cola');
-    } else if (k === 'fav') toggleFav(t.id);
+    if (k === 'next' || k === 'last') enqueue([t.id], k);
+    else if (k === 'now') { const ids = (opts.ctx && ctxLists[opts.ctx]?.includes(t.id)) ? ctxLists[opts.ctx] : [t.id]; playList(ids, Math.max(0, ids.indexOf(t.id)), false); }
+    else if (k === 'toggle') toggle();
+    else if (k === 'open') openPlayer();
+    else if (k === 'queue') { openPlayer(); showQueue(); }
+    else if (k === 'radio') { const ids = groupTracks('artist', t.artist).ts.map((x) => x.id); playList(ids, Math.max(0, ids.indexOf(t.id)), true); }
+    else if (k === 'fav') toggleFav(t.id);
     else if (k === 'artist') go('library', { kind: 'artist', key: t.artist });
     else if (k === 'album') go('library', { kind: 'album', key: t.album });
     else if (k === 'pl') pickPlaylist(t);
     else if (k === 'cover') pickCover(t);
+    else if (k === 'edit') editTrack(t);
     else if (k === 'mb') { E.queue = [t.id, ...E.queue.filter((x) => x !== t.id)]; E.force.add(t.id); runEnrich(); }
-    else if (k === 'orig') { Object.assign(t, t.orig); delete t.orig; delete t.mb; if (t.coverSource === 'user' || t.coverSource?.startsWith('coverart')) { await db.del('covers', t.id); t.hasCover = false; coverURL.delete(t.id); delete t.coverSource; } await db.put('tracks', strip(t)); mini.dataset.id = ''; render(true); updateUI(); }
+    else if (k === 'orig') { Object.assign(t, t.orig); delete t.orig; delete t.mb; delete t.userEdited; t._n = norm(`${t.title} ${t.artist} ${t.album}`); if (cur()?.id === t.id) setMediaSession(t); if (t.coverSource === 'user' || t.coverSource?.startsWith('coverart')) { await db.del('covers', t.id); t.hasCover = false; dropCover(t.id); delete t.coverSource; } await db.replaceTrack(strip(t)); mini.dataset.id = ''; render(true); updateUI(); }
     else if (k === 'unpl') { const p = S.playlists.find((x) => x.id === S.sub.key); p.trackIds = p.trackIds.filter((x) => x !== t.id); await db.put('playlists', p); render(true); }
     else if (k === 'del') {
       if (!confirm(`¿Quitar «${t.title}» de la app? El archivo original no se toca.`)) return;
@@ -544,6 +673,44 @@ function menu(t) {
       S.queue = S.queue.filter((x) => x !== t.id); if (S.qi >= S.queue.length) S.qi = S.queue.length - 1;
       saveSoon(); render(true); updateUI();
     }
+  });
+}
+// «A continuación» / «al final» para una o varias canciones (artista, álbum, playlist).
+function enqueue(ids, where) {
+  if (!ids.length) return;
+  if (!S.queue.length || S.qi < 0) return playList(ids, 0, false);
+  const r = queueInsert(S.queue, S.qi, ids, where); S.queue = r.queue; S.qi = r.qi;
+  saveSoon(); if (player.querySelector('.p-sheet:not([hidden])')?.dataset.kind === 'queue') showQueue();
+  const n = ids.length;
+  toast(where === 'next' ? (n > 1 ? `${n} canciones sonarán a continuación` : 'Sonará a continuación') : (n > 1 ? `${n} canciones añadidas a la cola` : 'Añadida a la cola'));
+}
+// Menú de un grupo: artista, álbum, carpeta o playlist (toque largo sobre su tarjeta o fila).
+function groupMenu(kind, key) {
+  const { name, ts } = groupTracks(kind, key); if (!ts.length) return;
+  const ids = ts.map((t) => t.id), lead = ts.find((t) => t.hasCover) || ts[0];
+  const label = { artist: 'Artista', album: 'Álbum', folder: 'Carpeta', playlist: 'Playlist' }[kind] || '';
+  const artist = kind === 'album' ? (lead.albumArtist || lead.artist) : '';
+  const m = document.createElement('div'); m.className = 'menu';
+  m.innerHTML = `<div><div class="mh">${coverHTML(lead, kind === 'artist' ? 'round' : '')}<div><b>${esc(name)}</b><span>${label} · ${ts.length} ${ts.length === 1 ? 'canción' : 'canciones'} · ${fmt(ts.reduce((a, t) => a + (t.duration || 0), 0))}</span></div></div>
+    <button class="mi" data-m="play">${I.play} Reproducir</button>
+    <button class="mi" data-m="shuffle">${I.shuffle} Reproducir en aleatorio</button>
+    <button class="mi" data-m="next">${I.queue} Reproducir a continuación</button>
+    <button class="mi" data-m="last">${I.list} Añadir al final de la cola</button>
+    <button class="mi" data-m="pl">${I.plus} Añadir todo a una playlist</button>
+    <button class="mi" data-m="open">${kind === 'artist' ? I.user : I.disc} Abrir ${label.toLowerCase()}</button>
+    ${artist ? `<button class="mi" data-m="artist">${I.user} Ir al artista</button>` : ''}
+    ${kind === 'playlist' ? `<button class="mi" data-m="delpl" style="color:var(--eq1)">${I.trash} Borrar playlist</button>` : ''}</div>`;
+  document.body.append(m); hydrate(m);
+  m.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-m]'); if (!b && e.target !== m) return; m.remove(); if (!b) return;
+    const k = b.dataset.m;
+    if (k === 'play') playList(ids, 0, false);
+    else if (k === 'shuffle') playList(ids, Math.floor(Math.random() * ids.length), true);
+    else if (k === 'next' || k === 'last') enqueue(ids, k);
+    else if (k === 'pl') pickPlaylist({ title: name, ids });
+    else if (k === 'open') go('library', { kind, key });
+    else if (k === 'artist') go('library', { kind: 'artist', key: artist });
+    else if (k === 'delpl') { const p = S.playlists.find((x) => x.id === key); if (p && confirm(`¿Borrar la playlist «${p.name}»? Las canciones se quedan.`)) { await db.del('playlists', p.id); S.playlists = S.playlists.filter((x) => x !== p); if (S.sub?.key === key) S.sub = null; render(true); } }
   });
 }
 async function newPlaylist(name) {
@@ -559,8 +726,8 @@ function pickPlaylist(t) {
   m.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-p]'); if (!b && e.target !== m) return; m.remove(); if (!b) return;
     const p = b.dataset.p === '__new' ? await newPlaylist() : S.playlists.find((x) => x.id === b.dataset.p);
-    if (!p) return; if (!p.trackIds.includes(t.id)) p.trackIds.push(t.id);
-    await db.put('playlists', p); toast(`Añadida a «${p.name}»`);
+    if (!p) return; const add = (t.ids || [t.id]).filter((id) => !p.trackIds.includes(id)); p.trackIds.push(...add);
+    await db.put('playlists', p); toast(t.ids ? `${add.length} añadidas a «${p.name}»` : `Añadida a «${p.name}»`);
   });
 }
 
@@ -570,6 +737,23 @@ function toast(msg) { const t = $('#toast'); t.textContent = msg; t.hidden = fal
 
 // ---------------- navegación ----------------
 function go(tab, sub = null) { S.tab = tab; S.sub = sub; closePlayer(); render(); }
+
+// Mantener presionado cualquier canción, artista, álbum, playlist, carpeta o el mini player abre su menú.
+attachLongPress(document, {
+  resolve: (el) => {
+    const x = el.closest?.(PRESSABLE);
+    // Dentro de un menú abierto no hay menús anidados; en el reproductor sólo cuenta la portada.
+    if (!x || x.closest('.menu') || (x.closest('#player') && !x.classList.contains('p-cover'))) return null;
+    return x;
+  },
+  open: (el) => {
+    const it = describeItem(el); if (!it) return;
+    document.querySelectorAll('.menu').forEach((m) => m.remove());
+    if (it.kind === 'current') return menu(cur(), { player: el.id === 'mini' });
+    if (it.kind === 'track') return menu(S.tracks.get(it.id), { ctx: it.ctx });
+    if (S.tracks.size) groupMenu(it.kind, it.key);
+  },
+});
 
 document.addEventListener('click', async (e) => {
   const tabB = e.target.closest('#tabs [data-tab]');
@@ -593,7 +777,7 @@ document.addEventListener('click', async (e) => {
   ({
     import: () => $('#picker').click(),
     toggle, next: () => next(false), prev, close: closePlayer, fav: () => cur() && toggleFav(cur().id),
-    shuffle: toggleShuffle, repeat: cycleRepeat, queue: showQueue, info: showInfo,
+    shuffle: toggleShuffle, repeat: cycleRepeat, queue: showQueue, info: showInfo, editCur: () => cur() && editTrack(cur()),
     sheetClose: () => { $('.p-sheet').hidden = true; },
     back: () => { S.sub = null; render(); },
     shuffleAll: () => { const ids = list().map((t) => t.id); playList(ids, Math.floor(Math.random() * ids.length), true); },
@@ -612,12 +796,88 @@ document.addEventListener('click', async (e) => {
     review: showReview,
     eqToggle: async () => {
       EQS.on = !EQS.on; await saveEQ();
-      if (EQS.on) { buildDSP(); render(true); } else { await persistState(); location.reload(); }
+      if (EQS.on) enableDSP(); else disableDSP();
+      render(true);
     },
-    wipe: async () => { if (!confirm('¿Borrar TODA la biblioteca de esta app? Tus archivos originales no se tocan.')) return; audio.pause(); for (const t of list()) await deleteAudio(t); S.tracks.clear(); S.queue = []; S.qi = -1; await persistState(); render(); updateUI(); },
+    wipe: async () => { if (importLock.busy) return toast('Espera a que termine la importación'); if (!confirm('¿Borrar TODA la biblioteca de esta app? Tus archivos originales no se tocan.')) return; audio.pause(); for (const t of list()) await deleteAudio(t); S.tracks.clear(); S.queue = []; S.qi = -1; await persistState(); render(); updateUI(); },
   })[act]?.() ?? ACTIONS_EXTRA[act]?.();
 });
-const ACTIONS_EXTRA = {};
+const ACTIONS_EXTRA = {
+  updCheck: async () => { await updater.check(); const d = describeUpdate(updater.st, BUILD); toast(d.status === 'current' ? `Al día · build ${shortOf(BUILD)}` : d.text); },
+  updApply: () => applyUpdate(),
+  updDismiss: () => { updDismissed = updater.st.waitingBuild?.sha || 'any'; paintUpdateBanner(); },
+  copyDiag: async () => copyText(await collectDiagnostic(), 'Diagnóstico copiado'),
+  errCopy: async () => playErr && copyText(formatDiagnostic(playErr.diag) + '\n\n' + await collectDiagnostic(), 'Diagnóstico copiado'),
+  errRetry: () => { const t = cur(); if (!t) return; loader.invalidate(); loadTrack(t, true, audio.currentTime || 0); },
+  errDirect: async () => { EQS.on = false; await saveEQ(); disableDSP(); render(true); const t = cur(); if (t) { loader.invalidate(); loadTrack(t, true, audio.currentTime || 0); } },
+  errLog: () => {
+    const m = document.createElement('div'); m.className = 'menu';
+    m.innerHTML = `<div style="max-height:78vh;overflow:auto"><div class="mh"><div><b>Errores de reproducción recientes</b><span>Solo en este dispositivo. Máximo 30.</span></div></div>
+      ${ERRLOG.map((d) => `<details class="it" style="display:block;padding:8px 12px"><summary>${esc(d.code)} · ${esc(d.title || '')} · ${esc(new Date(d.at).toLocaleString())}</summary><pre>${esc(formatDiagnostic(d))}</pre></details>`).join('')}
+      <button class="mi" data-m="copy">Copiar todo</button><button class="mi" data-m="clear" style="color:var(--tx3)">Vaciar historial</button></div>`;
+    document.body.append(m);
+    m.addEventListener('click', async (e) => {
+      const b = e.target.closest('[data-m]'); if (!b) { if (e.target === m) m.remove(); return; }
+      m.remove();
+      if (b.dataset.m === 'copy') copyText(ERRLOG.map(formatDiagnostic).join('\n\n----\n'), 'Historial copiado');
+      else { ERRLOG = []; await db.put('kv', ERRLOG, 'errlog'); render(true); }
+    });
+  },
+};
+async function copyText(text, ok) {
+  try { await navigator.clipboard.writeText(text); return toast(ok); } catch {}
+  const ta = document.createElement('textarea'); ta.value = text; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;top:-1000px';
+  document.body.append(ta); ta.select(); let done = false; try { done = document.execCommand('copy'); } catch {}
+  ta.remove(); toast(done ? ok : 'No se pudo copiar');
+}
+async function collectDiagnostic() {
+  let est = {}, persisted = false; try { est = await navigator.storage.estimate(); persisted = await navigator.storage.persisted?.(); } catch {}
+  const u = updater.st, c = cur();
+  const lines = {
+    app: 'ISyMusic', version: BUILD.version, build: BUILD.sha, builtAt: BUILD.builtAt || 'dev', cache: BUILD.cache,
+    swController: u.controller ? shortOf(u.activeSW) || 'sí' : 'no', swWaiting: u.waiting ? shortOf(u.waitingBuild) || 'sí' : 'no',
+    serverBuild: u.serverBuild ? shortOf(u.serverBuild) : 'sin sondear', update: describeUpdate(u, BUILD).text,
+    standalone: String(matchMedia('(display-mode: standalone)').matches || !!navigator.standalone),
+    storage: await audioBackend(), persisted: String(!!persisted), usage: est.usage ? bytes(est.usage) : '?', quota: est.quota ? bytes(est.quota) : '?',
+    engine: engineText(), orb: orb.attached ? (orb.enabled ? 'visible' : 'oculto') : 'sin DSP', tracks: S.tracks.size,
+    current: c ? `${c.title} — ${c.artist || ''} (${c.format}, ${c.mime || 'sin mime'}, ${c.storage})` : 'ninguna',
+    media: `readyState=${audio.readyState} networkState=${audio.networkState} paused=${audio.paused}`,
+    errors: ERRLOG.length, ua: navigator.userAgent, at: new Date().toISOString(),
+  };
+  return Object.entries(lines).map(([k, v]) => `${k.padEnd(13)} ${v}`).join('\n') + (ERRLOG[0] ? '\n\nÚltimo error:\n' + formatDiagnostic(ERRLOG[0]) : '');
+}
+
+// ---------------- actualización segura ----------------
+let updDismissed = null;
+const editing = () => !!document.querySelector('.menu') || !!document.querySelector('.p-sheet:not([hidden])[data-kind=edit]');
+const updater = createUpdater({
+  build: BUILD,
+  isBusy: () => busyReason({ playing: !audio.paused, importing: importLock.busy, editing: editing(), enriching: E.running }),
+  // Antes de activar el build nuevo: cola, pista, posición y si sonaba quedan en IndexedDB.
+  beforeApply: async () => { const wasPlaying = !audio.paused; if (wasPlaying) audio.pause(); clearTimeout(saveT); await persistState({ resume: wasPlaying, updatedFrom: BUILD.sha }); },
+  onChange: () => { paintUpdateBanner(); if (S.tab === 'settings') render(true); },
+});
+function swText() {
+  const u = updater.st;
+  if (!u.supported) return 'No disponible en este navegador';
+  if (!u.controller) return 'Sin controlador (primera carga)';
+  const a = u.activeSW; if (!a) return 'Activo';
+  return a.sha === BUILD.sha ? `Activo · ${shortOf(a)}` : `Activo · ${shortOf(a)} (distinto de la página)`;
+}
+function updPill() { const d = describeUpdate(updater.st, BUILD); return d.status === 'current' ? 'ok' : d.status === 'error' ? 'bad' : d.canApply ? 'warn' : ''; }
+function paintUpdateBanner() {
+  const el = $('#upd'), st = updater.st;
+  const show = st.waiting && updDismissed !== (st.waitingBuild?.sha || 'any') && updDismissed !== 'any';
+  el.hidden = !show; if (!show) return;
+  $('span', el).textContent = `Versión nueva lista (${shortOf(st.waitingBuild) || 'build nuevo'}). Tu biblioteca se conserva.`;
+}
+async function applyUpdate() {
+  const why = busyReason({ importing: importLock.busy, editing: editing(), enriching: E.running });
+  if (why) return toast(BUSY_TEXT[why] + ': aplica la actualización al terminar');
+  // La reproducción no bloquea una aplicación pedida por el usuario: se pausa y se guarda la posición.
+  const r = await updater.apply({ force: true });
+  if (!r.ok) toast(r.reason === 'none' ? 'No hay actualización pendiente' : r.reason === 'persistence' ? 'No se pudo guardar el estado; vuelve a intentarlo' : BUSY_TEXT[r.reason] || 'No se pudo aplicar');
+}
 document.addEventListener('change', (e) => { if (e.target.matches('[data-sort]')) { S.sort = e.target.value; render(true); } });
 let qT; document.addEventListener('input', (e) => { if (e.target.id === 'q') { S.q = e.target.value; clearTimeout(qT); qT = setTimeout(renderResults, 80); } });
 $('#picker').addEventListener('change', (e) => { importFiles(e.target.files); e.target.value = ''; });
@@ -648,8 +908,9 @@ async function restoreCatalog(txt) {
   try {
     const d = JSON.parse(txt); if (d.app !== 'isymusic') throw new Error('No es un respaldo de ISyMusic');
     let n = 0;
-    for (const r of d.tracks || []) { const t = S.tracks.get(r.id); if (t) { t.fav = r.fav; t.plays = Math.max(t.plays || 0, r.plays || 0); await db.put('tracks', strip(t)); n++; } }
-    for (const p of d.playlists || []) if (!S.playlists.find((x) => x.id === p.id)) { await db.put('playlists', p); S.playlists.push(p); }
+    const byId = (id) => S.tracks.get(id) || list().find((x) => x.prevIds?.includes(id));
+    for (const r of d.tracks || []) { const t = byId(r.id); if (t) { t.fav = r.fav; t.plays = Math.max(t.plays || 0, r.plays || 0); await db.replaceTrack(strip(t)); n++; } }
+    for (const p of d.playlists || []) if (!S.playlists.find((x) => x.id === p.id)) { p.trackIds = [...new Set(p.trackIds.map((i) => byId(i)?.id || i))]; await db.put('playlists', p); S.playlists.push(p); }
     S.history = [...new Set([...(d.history || []), ...S.history])].slice(0, 200); saveSoon();
     const missing = (d.tracks || []).length - n;
     toast(`Restaurado: ${n} canciones${missing ? ` · ${missing} faltan (impórtalas)` : ''}`); render();
@@ -658,10 +919,44 @@ async function restoreCatalog(txt) {
 function showDupes() {
   const g = findDupes();
   const m = document.createElement('div'); m.className = 'menu';
-  m.innerHTML = `<div style="max-height:75vh;overflow:auto"><div class="mh"><div><b>Posibles duplicados</b><span>Mismo título y artista, archivo distinto. Los idénticos ya se omiten al importar.</span></div></div>
-  ${g.length ? g.map((ts) => ts.map((t) => `<div class="row">${coverHTML(t)}<div class="tx"><b>${esc(t.title)}</b><span>${esc(t.format.toUpperCase())} · ${bytes(t.size)} · ${fmt(t.duration)} · ${esc(t.fileName)}</span></div><button class="ic more" data-dmenu="${t.id}">${I.more}</button></div>`).join('') + '<hr style="border:0;border-top:1px solid var(--line)">').join('') : '<div class="empty"><b>Sin duplicados</b>Todo en orden.</div>'}</div>`;
+  const info = (t) => `${esc(t.format.toUpperCase())} · ${bytes(t.size)} · ${fmt(t.duration)} · ${esc(t.fileName)}`;
+  m.innerHTML = `<div style="max-height:75vh;overflow:auto"><div class="mh"><div><b>Posibles duplicados</b><span>Toca la copia que quieras quitar. Mismo título y artista, archivo distinto.</span></div></div>
+  ${g.length ? g.map((ts) => ts.map((t) => `<div class="row" data-ddel="${t.id}" role="button">${coverHTML(t)}<div class="tx"><b>${esc(t.title)}</b><span>${info(t)}</span></div><button class="ic more" data-dmenu="${t.id}" aria-label="Más">${I.more}</button></div>`).join('') + '<hr style="border:0;border-top:1px solid var(--line)">').join('') : '<div class="empty"><b>Sin duplicados</b>Todo en orden.</div>'}</div>`;
   document.body.append(m); hydrate(m);
-  m.addEventListener('click', (e) => { const b = e.target.closest('[data-dmenu]'); if (b) { m.remove(); menu(S.tracks.get(b.dataset.dmenu)); } else if (e.target === m) m.remove(); });
+  m.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-dmenu]'); if (b) { m.remove(); return menu(S.tracks.get(b.dataset.dmenu)); }
+    const r = e.target.closest('[data-ddel]'); if (r) { const t = S.tracks.get(r.dataset.ddel); const grp = g.find((ts) => ts.some((x) => x.id === t?.id)); if (t && grp) { m.remove(); confirmDupe(t, grp); } return; }
+    if (e.target === m) m.remove();
+  });
+}
+// Confirmación para quitar una copia duplicada: deja claro cuál se va y cuál se queda.
+function confirmDupe(t, grp) {
+  const keep = pickKeeper(grp, t.id); if (!keep) return showDupes();
+  const playing = cur()?.id === t.id;
+  const pls = S.playlists.filter((p) => p.trackIds.includes(t.id)).length;
+  const kept = [t.fav && 'favorito', pls && `${pls} playlist${pls > 1 ? 's' : ''}`, t.plays && `${t.plays} reproducciones`].filter(Boolean);
+  const line = (x) => `${esc(x.format.toUpperCase())} · ${bytes(x.size)} · ${fmt(x.duration)}<br><span style="color:var(--tx3);overflow-wrap:anywhere">${esc(x.fileName)}</span>`;
+  const m = document.createElement('div'); m.className = 'menu';
+  m.innerHTML = `<div><div class="mh">${coverHTML(t)}<div><b>¿Quitar esta copia?</b><span>${esc(t.title)} · ${esc(t.artist || 'Artista desconocido')}</span></div></div>
+    <div class="dupe-cmp"><div class="gone"><small>Se quita</small><p>${line(t)}</p></div><div class="stay"><small>Se conserva</small><p>${line(keep)}</p></div></div>
+    <p class="dupe-note">${playing ? 'Esta copia está sonando ahora. Cambia de canción para poder quitarla.' : `${kept.length ? `Pasan a la copia que se conserva: ${kept.join(', ')}. ` : ''}Tu archivo original no se toca.`}</p>
+    ${playing ? '' : `<button class="mi" data-m="del" style="color:var(--eq1)">${I.trash} Quitar esta copia</button>`}
+    <button class="mi" data-m="cancel" style="color:var(--tx2)">Cancelar</button></div>`;
+  document.body.append(m); hydrate(m);
+  m.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-m]'); if (!b && e.target !== m) return; m.remove();
+    if (b?.dataset.m === 'del') await removeDuplicate(t, keep);
+    if (findDupes().length) showDupes();
+  });
+}
+async function removeDuplicate(t, keep) {
+  if (cur()?.id === t.id) return toast('Está sonando: cambia de canción primero');
+  const r = transferRefs({ drop: t, keep, playlists: S.playlists, queue: S.queue, qi: S.qi, history: S.history });
+  for (const p of r.playlists) { await db.put('playlists', p); const i = S.playlists.findIndex((x) => x.id === p.id); if (i > -1) S.playlists[i] = p; }
+  Object.assign(keep, r.keepPatch); await db.replaceTrack(strip(keep));
+  S.queue = r.queue; S.qi = r.qi; S.history = r.history; S.origQueue = (S.origQueue || []).map((id) => (id === t.id ? keep.id : id)).filter((id, i, a) => a.indexOf(id) === i);
+  await deleteAudio(t); S.tracks.delete(t.id);
+  await persistState(); toast('Copia quitada'); render(true); updateUI();
 }
 
 // ---------------- eventos de audio ----------------
@@ -670,7 +965,8 @@ audio.addEventListener('pause', () => { updateUI(); navigator.mediaSession && (n
 audio.addEventListener('timeupdate', () => { tick(); if (Math.floor(audio.currentTime) % 5 === 0) saveSoon(); });
 audio.addEventListener('loadedmetadata', async () => {
   positionState();
-  const t = cur(); if (t && isFinite(audio.duration) && Math.abs((t.duration || 0) - audio.duration) > 1) { t.duration = audio.duration; db.put('tracks', strip(t)); }
+  // La duración se atribuye a la pista realmente cargada, no a la seleccionada en ese instante.
+  const t = S.tracks.get(loader.loadedId); if (t && loader.owns(t.id) && isFinite(audio.duration) && Math.abs((t.duration || 0) - audio.duration) > 1) { t.duration = audio.duration; db.replaceTrack(strip(t)); }
 });
 audio.addEventListener('ended', () => { closeSession(true); next(true); });
 // Escucha real: acumula segundos solo con avance continuo (ignora seeks/pausas); 1 sesión por carga de pista.
@@ -683,52 +979,61 @@ function closeSession(ended) {
     if (sess.sec >= 30 || ended) { t.plays = (t.plays || 0) + 1; t.lastPlayed = Date.now(); }
     if (ended || (d && sess.sec >= d * 0.8)) t.completes = (t.completes || 0) + 1;
     else if (sess.sec < 30 && sess.sec > 0.5) t.skips = (t.skips || 0) + 1;
-    db.put('tracks', strip(t));
+    db.replaceTrack(strip(t));
   }
   sess = null;
 }
 audio.addEventListener('timeupdate', () => {
-  const c = cur(); if (!c) return;
+  // Estadísticas: cuentan para el audio que suena de verdad (loader.loadedId), no para cur().
+  const c = S.tracks.get(loader.loadedId); if (!c || !loader.owns(c.id)) return;
   if (!sess || sess.id !== c.id) { closeSession(false); sess = { id: c.id, sec: 0 }; lastT = audio.currentTime; return; }
   const dt = audio.currentTime - lastT; lastT = audio.currentTime;
   if (!audio.paused && dt > 0 && dt < 2) sess.sec += dt;
 });
 audio.addEventListener('playing', () => {
-  const t = cur(); if (t && S.history[0] !== t.id) { S.history.unshift(t.id); S.history = S.history.slice(0, 200); saveSoon(); }
+  const t = cur(); if (t && loader.owns(t.id) && S.history[0] !== t.id) { S.history.unshift(t.id); S.history = S.history.slice(0, 200); saveSoon(); }
 });
-audio.addEventListener('error', () => { const t = cur(); if (t && audio.src) toast(`Error al reproducir «${t.title}»: formato no soportado por este dispositivo`); });
+audio.addEventListener('error', () => {
+  // Solo cuenta si el error es de la fuente vigente; los de cargas anteriores se ignoran.
+  const t = cur(); if (!t || !audio.error || !loader.owns(t.id)) return;
+  reportPlayError(t, { code: classify({ mediaError: audio.error }), mediaError: audio.error });
+});
 window.addEventListener('online', () => {}); window.addEventListener('offline', () => toast('Sin conexión: tu música sigue disponible'));
 document.addEventListener('visibilitychange', () => { if (document.hidden) persistState(); });
 
 // ---------------- ecualizador (modo DSP, opcional) ----------------
-// Web Audio solo procesa el audio de ISyMusic (no hay EQS global en iOS). Apagado por defecto:
-// en WebKit el AudioContext puede quedarse mudo tras bloquear la pantalla; al desactivarlo se recarga
-// la app para volver al <audio> directo.
+// Web Audio solo procesa el audio de ISyMusic (no hay EQ global en iOS). El <audio> principal nunca
+// pasa por Web Audio: el EQ suena a través de un <audio> sombra sincronizado (ver dsp-route.js).
+// Al salir de la app o bloquear la pantalla, WebKit suspende el AudioContext; entonces la ruta vuelve
+// al <audio> directo y la música sigue sin EQ hasta que la app vuelve a primer plano.
 const BANDS = [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
 const PRESETS = { Plano: [0,0,0,0,0,0,0,0,0,0], Bajos: [6,5,4,2,0,0,0,0,0,0], Vocal: [-2,-1,0,2,4,4,3,1,0,-1], Rock: [4,3,1,-1,-2,0,2,3,4,4], Electrónica: [5,4,2,0,-1,1,0,2,4,3], Psytrance: [5,6,3,-1,-2,0,1,3,4,2], Acústica: [2,2,1,0,1,1,2,3,2,1] };
 const EQS = { on: false, gains: PRESETS.Plano.slice(), preamp: 0, preset: 'Plano' };
-let actx, filters, pre;
-function buildDSP() {
-  if (actx) return;
-  actx = new (window.AudioContext || window.webkitAudioContext)();
-  const src = actx.createMediaElementSource(audio);
-  pre = actx.createGain();
-  filters = BANDS.map((f, i) => { const b = actx.createBiquadFilter(); b.type = i === 0 ? 'lowshelf' : i === BANDS.length - 1 ? 'highshelf' : 'peaking'; b.frequency.value = f; b.Q.value = 1.1; return b; });
-  const tail = [src, pre, ...filters].reduce((a, b) => (a.connect(b), b));
-  tail.connect(actx.destination);
-  try {
-    const analyser = actx.createAnalyser();
-    analyser.fftSize = 2048;
-    analyser.smoothingTimeConstant = .65;
-    tail.connect(analyser);
-    orb.attach(analyser, actx);
-  } catch (error) { console.warn('Visualizer unavailable', error); }
-  audio.addEventListener('play', () => actx.state !== 'running' && actx.resume());
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && actx.state !== 'running') actx.resume(); });
-  applyEQ();
-}
+let filters, pre;
+const dsp = createDspRoute({
+  main: audio,
+  createShadow: () => { const a = document.createElement('audio'); a.className = 'dsp-shadow'; a.hidden = true; a.setAttribute('aria-hidden', 'true'); document.body.append(a); return a; },
+  createContext: () => new (window.AudioContext || window.webkitAudioContext)(),
+  buildGraph: (ctx, src) => {
+    pre = ctx.createGain();
+    filters = BANDS.map((f, i) => { const b = ctx.createBiquadFilter(); b.type = i === 0 ? 'lowshelf' : i === BANDS.length - 1 ? 'highshelf' : 'peaking'; b.frequency.value = f; b.Q.value = 1.1; return b; });
+    const tail = [src, pre, ...filters].reduce((a, b) => (a.connect(b), b));
+    try {
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 2048;
+      analyser.smoothingTimeConstant = .65;
+      tail.connect(analyser);
+      orb.attach(analyser, ctx);
+    } catch (error) { console.warn('Visualizer unavailable', error); }
+    applyEQ();
+    return tail;
+  },
+  onChange: () => orb.sync(),
+});
+function enableDSP() { if (!FEATURES.dsp) return; dsp.enable(); applyEQ(); }
+function disableDSP() { orb.detach(); dsp.disable(); filters = pre = null; }
 function applyEQ() {
-  if (!actx) return;
+  if (!pre || !filters) return;
   pre.gain.value = Math.pow(10, EQS.preamp / 20);
   filters.forEach((b, i) => { b.gain.value = EQS.gains[i]; });
 }
@@ -742,7 +1047,7 @@ function eqHTML() {
       <div class="eqgrid">${BANDS.map((f, i) => `<label><span class="db">${EQS.gains[i] > 0 ? '+' : ''}${EQS.gains[i]}</span><input type="range" min="-12" max="12" step="1" value="${EQS.gains[i]}" data-eqb="${i}" orient="vertical"><span>${lab(f)}</span></label>`).join('')}</div>
       <div style="display:flex;align-items:center;gap:10px;margin-top:12px;font-size:13px;color:var(--tx2)">Preamp <input type="range" min="-12" max="6" step="1" value="${EQS.preamp}" data-eqpre style="flex:1"><span class="db">${EQS.preamp} dB</span></div>
     </div>` : ''}
-    <div class="it" style="display:block;color:var(--tx2);font-size:13px">Solo afecta a ISyMusic, sin internet. Es experimental en iPhone: si al bloquear la pantalla se corta el sonido, desactívalo (la app vuelve al modo directo, el más compatible).</div>
+    <div class="it" style="display:block;color:var(--tx2);font-size:13px">Solo afecta a ISyMusic, sin internet. En segundo plano o con la pantalla bloqueada la música sigue sin ecualizar; el ecualizador vuelve al regresar a la app.</div>
   </div>`;
 }
 document.addEventListener('input', (e) => {
@@ -766,13 +1071,139 @@ function pickCover(t) {
     const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.88));
     if (!t.orig) t.orig = { title: t.title, artist: t.artist, album: t.album, year: t.year };
     t.origHadCover = t.origHadCover ?? (t.hasCover && !t.coverSource);
-    await db.put('covers', blob, t.id); t.hasCover = true; t.coverSource = 'user'; coverURL.delete(t.id);
-    await db.put('tracks', strip(t)); mini.dataset.id = ''; updateUI(); if (cur()?.id === t.id) setMediaSession(t); render(true); toast('Portada actualizada');
+    await db.put('covers', blob, t.id); t.hasCover = true; t.coverSource = 'user'; dropCover(t.id);
+    await db.replaceTrack(strip(t)); mini.dataset.id = ''; updateUI(); if (cur()?.id === t.id) setMediaSession(t); render(true); toast('Portada actualizada');
   };
   inp.click();
 }
 
 // ---------------- enriquecimiento ----------------
+// ---------------- edición de título y artista ----------------
+// 1) Siempre: la edición queda en la biblioteca (listas, reproductor, Media Session, agrupado).
+// 2) Si el formato lo permite (MP3/ID3, M4A/MP4) y el usuario lo deja marcado: las etiquetas se
+//    escriben en el archivo guardado en la app, se verifica releyéndolo, se recalcula el SHA-256 y
+//    se migran favoritos, reproducciones, portada, playlists, historial y cola al id nuevo.
+//    Si algo falla, el archivo y el id anteriores quedan intactos (ver tag-write.js).
+const canWriteFile = (t) => ['mp3', 'm4a', 'mp4'].includes(t.container) || /^(mp3|m4a|mp4|m4b)$/i.test(t.format || '');
+function editTrack(t) {
+  if (!t) return;
+  const m = document.createElement('div'); m.className = 'menu';
+  const fileOK = canWriteFile(t);
+  m.innerHTML = `<div><form class="edit-f" autocomplete="off">
+    <div class="mh">${coverHTML(t)}<div><b>Editar información</b><span>${esc(t.fileName || '')}</span></div></div>
+    <label>Título<input name="title" required maxlength="300" value="${esc(t.title)}" enterkeyhint="next"></label>
+    <label>Artista<input name="artist" maxlength="300" value="${esc(t.artist || '')}" enterkeyhint="done"></label>
+    <label class="chk"><input type="checkbox" name="file" ${fileOK ? 'checked' : 'disabled'}><span><b>Guardar también en el archivo</b>
+      ${fileOK ? 'Escribe las etiquetas en la copia de la app y recalcula su SHA-256. El audio no se toca.' : `El formato ${esc((t.format || '').toUpperCase())} solo se edita en la biblioteca.`}</span></label>
+    <div class="btnrow"><button type="button" class="btn ghost" data-x>Cancelar</button><button class="btn">Guardar</button></div>
+  </form></div>`;
+  document.body.append(m); hydrate(m);
+  const f = $('form', m);
+  m.addEventListener('click', (e) => { if (e.target === m || e.target.closest('[data-x]')) m.remove(); });
+  f.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const title = f.title.value.trim(), artist = f.artist.value.trim();
+    if (!title) return f.title.focus();
+    m.remove();
+    const same = title === t.title && artist === (t.artist || '');
+    // Sin cambios de texto solo se hace algo si se pide escribir el archivo y aún no refleja la edición.
+    if (same && (!f.file.checked || (t.tagsWrittenAt && t.tagsWrittenAt >= (t.editedAt || 0)))) return toast('Sin cambios');
+    await saveEdit(t, { title, artist }, f.file.checked);
+  });
+  setTimeout(() => f.title.focus(), 50);
+}
+function refreshTrackViews(t) {
+  t._n = norm(`${t.title} ${t.artist} ${t.album}`);
+  mini.dataset.id = ''; updateUI(); if (cur()?.id === t.id) setMediaSession(t);
+  render(true);
+  const sh = $('.p-sheet'); if (!sh.hidden && sh.dataset.kind === 'info') showInfo();
+}
+async function saveEdit(t, tags, toFile) {
+  // Exclusión con la importación: ambos escriben en el almacenamiento de audio.
+  const r = await importLock.run(async () => {
+    applyLibraryEdit(t, tags);
+    delete t.tagsNote;
+    await db.replaceTrack(strip(t));
+    refreshTrackViews(t);
+    if (!toFile) return 'library';
+    return writeFileTags(t);
+  });
+  if (r === null) return toast('Espera a que termine la importación');
+  toast({ library: 'Guardado en la biblioteca', file: 'Guardado en la biblioteca y en el archivo', skip: 'Guardado en la biblioteca (el archivo no se modificó)' }[r] || 'Guardado');
+}
+async function writeFileTags(t) {
+  const note = async (why) => { t.tagsNote = why; await db.replaceTrack(strip(t)); return 'skip'; };
+  try {
+    const f = await loadAudio(t);
+    if (!f) return note('No se encontró el audio en la app');
+    const container = t.container && t.container !== 'unknown' ? t.container : sniffContainer(new Uint8Array(await f.slice(0, 16).arrayBuffer()));
+    const tags = { title: t.title, artist: t.artist || '' };
+    if (t.albumArtist && t.orig && t.albumArtist !== t.orig.albumArtist) tags.albumArtist = t.albumArtist;
+    const w = await writeTags(f, tags, container);
+    if (!w.blob) return note(w.skip);
+    // Verificación: el archivo nuevo debe releerse con lo que el usuario escribió.
+    const back = await readMeta(new File([w.blob], t.fileName || 'x', { type: f.type }));
+    if (back.title !== t.title || (t.artist && back.artist !== t.artist)) return note('La verificación del archivo reescrito no coincidió; se conserva el original');
+    const est = await navigator.storage.estimate?.().catch(() => null);
+    if (est && est.quota && est.usage + w.blob.size * 1.1 > est.quota) return note('Almacenamiento insuficiente para reescribir el archivo');
+    const newId = await sha256(w.blob);
+    const res = await rehashTrack({ track: strip(t), blob: w.blob, newId, deps: rehashDeps() });
+    if (res.status === 'collision') return note('Ya existe en la biblioteca un archivo idéntico al resultado');
+    if (res.status === 'error') return note(`No se pudo guardar el archivo nuevo: ${res.error?.message || res.error}`);
+    if (res.status === 'same') return 'file';
+    refreshTrackViews(S.tracks.get(newId));
+    return 'file';
+  } catch (e) {
+    console.warn('writeFileTags', e);
+    return note(`Error al escribir el archivo: ${e.message || e}`);
+  }
+}
+/** Dependencias reales de rehashTrack/resumeRehash (IndexedDB/OPFS + estado en memoria). */
+function rehashDeps() {
+  return {
+    saveAudio, removeAudio: (id, st) => removeAudio(id, st),
+    getCover: (id) => db.get('covers', id), putCover: (id, b) => db.put('covers', b, id), delCover: (id) => db.del('covers', id),
+    getTrack: (id) => db.get('tracks', id), putTrack: (x) => db.put('tracks', strip(x)), delTrack: (id) => db.del('tracks', id),
+    setPending: (p) => (p ? db.put('kv', p, 'rehash') : db.del('kv', 'rehash')),
+    migrateRefs: async (oldId, newId, nt) => {
+      const old = S.tracks.get(oldId);
+      const t = Object.assign(old || {}, nt); t._n = norm(`${t.title} ${t.artist} ${t.album}`);
+      S.tracks.delete(oldId); S.tracks.set(newId, t);
+      const r = remapIds({ queue: S.queue, qi: S.qi, history: S.history, playlists: S.playlists, enrich: { queue: E.queue, review: E.review } }, oldId, newId);
+      S.queue = r.queue; S.history = r.history; S.playlists = r.playlists;
+      if (S.origQueue) S.origQueue = S.origQueue.map((x) => (x === oldId ? newId : x));
+      E.queue = r.enrich.queue; E.review = r.enrich.review;
+      if (E.force.delete(oldId)) E.force.add(newId);
+      for (const id of r.changedPlaylists) await db.put('playlists', S.playlists.find((p) => p.id === id));
+      for (const k in ctxLists) ctxLists[k] = ctxLists[k].map((x) => (x === oldId ? newId : x));
+      if (sess?.id === oldId) sess.id = newId;
+      if (playErr?.trackId === oldId) playErr.trackId = newId;
+      // El <audio> puede seguir sonando desde el archivo viejo: mismo Object URL, id nuevo.
+      if (loader.rename(oldId, newId)) liveOld = oldId;
+      if (coverURL.has(oldId)) { coverURL.set(newId, coverURL.get(oldId)); coverURL.delete(oldId); }
+      if (mini.dataset.id === oldId) mini.dataset.id = '';
+      await persistState(); await saveEnrich();
+      render(true);
+    },
+    dropOld: async ({ oldId, oldStorage }) => {
+      await db.del('tracks', oldId); await db.del('covers', oldId);
+      // Borrar el archivo que está sonando corta la reproducción en WebKit: se difiere hasta el siguiente cambio de fuente.
+      if (liveOld === oldId) { const gc = (await db.get('kv', 'audioGC')) || []; gc.push({ id: oldId, storage: oldStorage }); await db.put('kv', gc, 'audioGC'); return; }
+      await removeAudio(oldId, oldStorage).catch(() => {});
+    },
+  };
+}
+let liveOld = null;
+async function gcAudio() {
+  try {
+    const gc = (await db.get('kv', 'audioGC')) || []; if (!gc.length) return;
+    liveOld = null;
+    // Nunca se borra el audio de una pista que exista en la biblioteca.
+    for (const x of gc) if (!S.tracks.has(x.id)) await removeAudio(x.id, x.storage).catch(() => {});
+    await db.del('kv', 'audioGC');
+  } catch (e) { console.warn('gcAudio', e); }
+}
+
 const E = { queue: [], total: 0, ok: 0, none: 0, review: [], paused: false, running: false, error: '', force: new Set() };
 const saveEnrich = () => db.put('kv', { queue: E.queue, total: E.total, ok: E.ok, none: E.none, review: E.review, paused: E.paused }, 'enrich');
 function bar(p) { const n = Math.round(p * 20); return '[' + '#'.repeat(n) + '.'.repeat(20 - n) + ']'; }
@@ -794,20 +1225,27 @@ function startEnrich(ids) {
   Object.assign(E, { queue: ids, total: ids.length, ok: 0, none: 0, paused: false, error: '' });
   saveEnrich(); render(true); runEnrich();
 }
-async function applyMatch(t, data) {
-  if (!t.orig) t.orig = { title: t.title, artist: t.artist, album: t.album, year: t.year };
-  t.mb = data;
-  // Los tags del archivo mandan; MusicBrainz solo rellena huecos (y corrige si el usuario lo pidió).
-  const force = E.force.has(t.id);
-  if (force || !t.album) t.album = data.album;
-  if (force || !t.year) t.year = data.year;
-  if (force) { t.title = data.title; t.artist = data.artist; }
-  if (!t.hasCover || force && t.coverSource?.startsWith('coverart')) {
-    const c = await fetchCover(data, E.ctrl?.signal).catch(() => null);
-    if (c) { await db.put('covers', c.blob, t.id); t.hasCover = true; t.coverSource = c.source; coverURL.delete(t.id); }
-  }
-  t._n = norm(`${t.title} ${t.artist} ${t.album}`);
-  await db.put('tracks', strip(t));
+// Caché persistente de MusicBrainz en kv (claves mb1|…), con TTL y límite de entradas.
+const mbCache = createMbCache({ store: { get: (k) => db.get('kv', k), set: (k, v) => db.put('kv', v, k), del: (k) => db.del('kv', k) } });
+const identifyCached = cachedIdentify(identify, mbCache);
+async function applyMatch(t, data, signal) {
+  // Fetch outside the transaction; merge into the latest record inside it.
+  const preview = { ...t };
+  const { needsCover } = mergeMatch(preview, data, { force: E.force.has(t.id) });
+  let cover = null;
+  if (needsCover) cover = await fetchCover(data, signal).catch((e) => { if (e.name === 'AbortError') throw e; return null; });
+  if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+  let usedCover = false;
+  const updated = await db.changeTrack(t.id, (latest) => {
+    const { needsCover: stillNeeded } = mergeMatch(latest, data, { force: E.force.has(t.id) });
+    if (cover && stillNeeded) { latest.hasCover = true; latest.coverSource = cover.source; usedCover = true; }
+    return latest;
+  }, () => usedCover ? cover.blob : null);
+  if (!updated) return false;
+  if (S.tracks.get(t.id) !== t) return false;
+  Object.assign(t, updated); t._n = norm(`${t.title} ${t.artist} ${t.album}`);
+  if (usedCover) dropCover(t.id);
+  return true;
 }
 async function runEnrich() {
   if (E.running) return; E.running = true;
@@ -819,8 +1257,9 @@ async function runEnrich() {
       E.ctrl = new AbortController();
       if (t) {
         try {
-          const r = await identify(t, E.ctrl.signal);
-          if (r.status === 'match') { await applyMatch(t, r.data); E.ok++; }
+          const r = await identifyCached(t, E.ctrl.signal);
+          if (E.ctrl.signal.aborted) break;
+          if (r.status === 'match') { await applyMatch(t, r.data, E.ctrl.signal); E.ok++; }
           else if (r.status === 'ambiguous') { E.review = [...E.review.filter((x) => x.id !== id), { id, candidates: r.candidates }]; }
           else E.none++;
           if (cur()?.id === id) { mini.dataset.id = ''; updateUI(); setMediaSession(t); }
@@ -854,7 +1293,7 @@ async function runEnrichPick(id, c) {
   // Re-identificar usando el título/artista elegidos (la búsqueda devolverá esa grabación como coincidencia exacta).
   const t = S.tracks.get(id); E.queue = E.queue.filter((x) => x !== id);
   const r = await identify({ ...t, title: c.title, artist: c.artist, duration: c.length ? c.length / 1000 : t.duration }).catch((e) => ({ status: 'err', e }));
-  if (r.status === 'match') { E.force.add(id); await applyMatch(t, r.data); E.force.delete(id); toast('Información aplicada'); }
+  if (r.status === 'match') { E.force.add(id); await applyMatch(t, r.data); E.force.delete(id); mbCache.set(t, r); toast('Información aplicada'); }
   else toast('No se pudo aplicar; queda como estaba');
   mini.dataset.id = ''; updateUI(); render(true);
 }
@@ -877,7 +1316,7 @@ function dsRecsHTML(live) {
     const items = recs.filter((r) => r.section === sec); if (!items.length) continue;
     h += `<h3>${sec}</h3><div class="rows">${items.map((r) => `<div class="row" style="align-items:flex-start">${coverHTML({ title: r.title, artist: r.artist, album: r.album })}
       <div class="tx"><b>${esc(r.kind === 'artist' ? r.artist : r.title)}</b><span>${esc(r.kind === 'artist' ? 'Artista' : r.artist)}${r.album ? ' · ' + esc(r.album) : ''}</span><span style="white-space:normal;color:var(--tx3);font-size:12.5px;margin-top:2px">${esc(r.reason)}</span>
-      <div style="display:flex;gap:14px;margin-top:6px;font-size:12.5px"><a style="color:var(--ac)" target="_blank" rel="noopener" href="${r.mbid ? `https://musicbrainz.org/${r.kind === 'artist' ? 'artist' : 'recording'}/${r.mbid}` : `https://musicbrainz.org/search?type=artist&query=${encodeURIComponent(r.artist)}`}">Ver fuente</a>
+      <div style="display:flex;gap:14px;margin-top:6px;font-size:12.5px"><a style="color:var(--ac)" target="_blank" rel="noopener" href="${r.mbid && validMbid(r.mbid) && ['artist', 'recording'].includes(r.kind) ? `https://musicbrainz.org/${r.kind}/${encodeURIComponent(r.mbid)}` : `https://musicbrainz.org/search?type=artist&amp;query=${encodeURIComponent(String(r.artist || ''))}`}">Ver fuente</a>
       <button data-dsfb="save" data-k="${esc(r.key)}" style="color:var(--tx2)">${DS.saved.includes(r.key) ? '[*] Guardada' : 'Guardar'}</button><button data-dsfb="more" data-k="${esc(r.key)}" style="color:var(--tx2)">Más como esta</button><button data-dsfb="no" data-k="${esc(r.key)}" style="color:var(--tx3)">No me interesa</button></div></div></div>`).join('')}</div>`;
   }
   return h;
@@ -886,14 +1325,29 @@ function renderDiscovery() {
   let h = `<div class="top"><div class="brand">${EQ(DS.running)} Discovery</div></div><h1>Descubre.</h1>`;
   if (!DS.key || !DS.relay) {
     return h + `<div class="group"><div class="it" style="display:block;color:var(--tx2);font-size:14px;line-height:1.55">
-      Discovery usa tu biblioteca y lo que escuchas para encontrarte música nueva con un modelo de NVIDIA. Es opcional: el reproductor funciona igual sin él.<br><br>
-      <b style="color:var(--tx)">1.</b> Crea una cuenta o entra en NVIDIA.<br><b style="color:var(--tx)">2.</b> Genera una API key.<br><b style="color:var(--tx)">3.</b> Pégala aquí con la URL de tu relay.<br><b style="color:var(--tx)">4.</b> Pulsa Conectar.
-      <br><a class="btn ghost" href="https://build.nvidia.com/settings/api-keys" target="_blank" rel="noopener">Obtener API key de NVIDIA</a></div>
-      <div class="it" style="display:block"><input id="dsKey" type="password" placeholder="nvapi-…" autocomplete="off" value="${esc(DS.key)}" class="field">
-      <input id="dsRelay" type="url" placeholder="https://tu-maquina.ts.net/nim" value="${esc(DS.relay)}" class="field" style="margin-top:8px">
+      Discovery usa tu biblioteca y lo que escuchas para encontrarte música nueva con un modelo de NVIDIA. Es opcional: el reproductor funciona igual sin él. Necesitas dos cosas:
+      <button class="btn" data-act="dsGuide" style="margin:12px 0 4px">Ver guía paso a paso</button><br><br>
+      <b style="color:var(--tx)">1. Una API key de NVIDIA.</b> Entra en NVIDIA, genera una clave (empieza por <span class="mono">nvapi-</span>) y pégala abajo.
+      <br><a class="btn ghost" href="https://build.nvidia.com/settings/api-keys" target="_blank" rel="noopener">Obtener API key de NVIDIA</a><br><br>
+      <b style="color:var(--tx)">2. La URL de tu relay.</b> NVIDIA no acepta llamadas directas desde una app web, así que se usa un pequeño programa intermediario que corre en tu ordenador. Arráncalo, publícalo con Tailscale y pega aquí su dirección, que tiene esta forma:
+      <div class="mono ds-url">https://&lt;tu-pc&gt;.&lt;tu-red&gt;.ts.net/nim</div>
+      <details class="ds-help"><summary>Cómo poner en marcha el relay</summary>
+        <p><b style="color:var(--tx)">Qué es.</b> <span class="mono">relay/relay.mjs</span> (en el repositorio de ISyMusic) recibe la petición de la app y la reenvía a NVIDIA añadiendo el permiso CORS que NVIDIA no da. Solo reenvía al chat de NVIDIA; tu clave pasa por él en cada petición, pero no la guarda ni la registra.</p>
+        <p><b style="color:var(--tx)">a. En tu ordenador</b> (Node 18 o superior), dentro de la carpeta del repositorio:</p>
+        <pre>node relay/relay.mjs</pre>
+        <p>Queda escuchando solo en el propio ordenador (<span class="mono">127.0.0.1:8797</span>). Déjalo abierto.</p>
+        <p><b style="color:var(--tx)">b. Publícalo en tu red privada</b> con Tailscale (en el mismo ordenador):</p>
+        <pre>tailscale serve --bg --set-path /nim 8797</pre>
+        <p>Tailscale te mostrará la dirección, por ejemplo <span class="mono">https://mi-pc.tail1234.ts.net/nim</span>. Esa es la URL que va aquí. Si te pide activar HTTPS, acéptalo en el panel de Tailscale.</p>
+        <p><b style="color:var(--tx)">c. En este teléfono</b> instala la app de Tailscale, entra con la misma cuenta y déjala conectada. Para comprobarlo, abre en Safari la URL terminada en <span class="mono">/nim/health</span>: debe responder <span class="mono">{"error":null}</span>.</p>
+        <p><b style="color:var(--tx)">Otras opciones.</b> Sirve cualquier dirección HTTPS que lleve a ese relay (otro proxy o túnel propio). En el mismo ordenador donde abres la app vale <span class="mono">http://127.0.0.1:8797</span>. No lo publiques abierto a internet (Tailscale Funnel) sin revisarlo antes.</p>
+        <p><b style="color:var(--tx)">Si falla.</b> El ordenador del relay debe estar encendido, con el relay abierto y con internet. Más detalles en <span class="mono">relay/README.md</span>.</p>
+      </details></div>
+      <div class="it" style="display:block"><input id="dsKey" type="password" placeholder="nvapi-…" autocomplete="off" value="${esc(DS.key)}" class="field" aria-label="API key de NVIDIA">
+      <input id="dsRelay" type="url" placeholder="https://tu-pc.tu-red.ts.net/nim" value="${esc(DS.relay)}" class="field" style="margin-top:8px" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="URL del relay">
       <label style="display:flex;gap:8px;align-items:center;margin-top:10px;font-size:13px;color:var(--tx2)"><input type="checkbox" id="dsRemember" ${DS.remember ? 'checked' : ''}> Recordar la clave en este dispositivo (queda en el almacenamiento de la app; cualquiera con acceso al teléfono desbloqueado podría verla)</label>
       <button class="btn" data-act="dsConnect">Conectar Discovery</button>${DS.conn ? `<div class="sub" style="margin-top:10px">${esc(DS.conn)}</div>` : ''}</div>
-      <div class="it" style="display:block;color:var(--tx3);font-size:12px">NVIDIA no permite llamadas directas desde el navegador (CORS), así que hace falta un relay propio: <span style="font-family:var(--mono)">relay/relay.mjs</span> en el repo. Tu clave pasa por ese relay en cada petición; no la guarda. NVIDIA puede cambiar sus límites o condiciones.</div></div>` + dsRecsHTML(false);
+      <div class="it" style="display:block;color:var(--tx3);font-size:12px">NVIDIA puede cambiar sus límites o condiciones.</div></div>` + dsRecsHTML(false);
   }
   if (!DS.consentLib || !DS.consentStats) {
     return h + `<div class="group"><div class="it" style="display:block;font-size:14px;color:var(--tx2);line-height:1.5"><b style="color:var(--tx)">¿Qué se comparte con NVIDIA?</b><br>Títulos, artistas, álbumes y géneros de tu biblioteca, y estadísticas agregadas (más escuchados, favoritos, saltos). Nunca el audio, tus archivos, la clave ni tus fotos.</div>
@@ -907,7 +1361,7 @@ function renderDiscovery() {
     const agg = new Map(); for (const s of DS.steps) { const a = agg.get(s.name) || { n: 0, state: s.state, ms: 0, err: 0 }; a.n++; a.state = s.state === 'run' ? 'run' : a.state === 'run' ? s.state : a.state; a.ms += s.ms || 0; if (s.state === 'err') a.err++; agg.set(s.name, a); }
     h += `<div class="importing" style="display:block;font-family:var(--mono);font-size:12.5px;line-height:1.7;margin-top:14px">${[...agg].map(([n, a]) => `<div>${a.state === 'run' ? '<span style="color:var(--ac)">[&gt;&gt;]</span>' : a.err === a.n ? '[!!]' : '<span style="color:var(--ac)">[OK]</span>'} ${STEP_LABEL[n] || esc(n)}${a.n > 1 ? ` ×${a.n}` : ''}</div>`).join('')}
       ${DS.error ? `<div style="color:var(--eq1)">[!!] ${esc(DS.error)}</div>` : ''}
-      <details><summary>Detalles</summary><pre>${DS.steps.filter((s) => s.state !== 'run').map((s) => `${s.state.padEnd(6)} ${s.name} ${s.ms}ms ${s.detail || ''}`).join('\n')}</pre></details></div>`;
+      <details><summary>Detalles</summary><pre>${DS.steps.filter((s) => s.state !== 'run').map((s) => `${esc(String(s.state).padEnd(6))} ${esc(s.name)} ${esc(s.ms)}ms ${esc(s.detail || '')}`).join('\n')}</pre></details></div>`;
   }
   h += dsRecsHTML(true);
   h += `<div class="gtitle" style="margin-top:28px">Privacidad</div><div class="group">
@@ -921,7 +1375,7 @@ async function dsRun(ask) {
   if (DS.running) return;
   Object.assign(DS, { running: true, steps: [], error: '', ctrl: new AbortController() }); render(true);
   try {
-    const ctx = { tracks: list(), history: S.history, consent: { library: DS.consentLib, stats: DS.consentStats && !DS.statsOff }, explore: DS.explore, feedback: DS.feedback, seen: new Set(DS.hidden) };
+    const ctx = { tracks: list(), history: S.history, get consent() { return { library: DS.consentLib, stats: DS.consentStats && !DS.statsOff }; }, explore: DS.explore, feedback: DS.feedback, seen: new Set(DS.hidden) };
     const r = await runDiscovery({ key: DS.key, relay: DS.relay }, ctx, { signal: DS.ctrl.signal, ask, onStep: (s) => { const i = DS.steps.findIndex((x) => x.id === s.id); i > -1 ? (DS.steps[i] = s) : DS.steps.push(s); if (S.tab === 'discovery') render(true); } });
     DS.recs = r.items.map((x) => ({ ...x, key: x.mbid || norm(x.artist + ' ' + x.title) })); DS.at = Date.now();
   } catch (e) { DS.error = e.name === 'AbortError' ? 'Detenido' : e.message || String(e); }
@@ -938,50 +1392,66 @@ document.addEventListener('click', async (e) => {
 document.addEventListener('input', (e) => { if (e.target.matches('[data-dsexp]')) { DS.explore = e.target.value / 100; e.target.nextElementSibling.textContent = e.target.value + '%'; saveDS(); } });
 Object.assign(ACTIONS_EXTRA, {
   dsConnect: async () => {
-    DS.key = $('#dsKey').value.trim(); DS.relay = $('#dsRelay').value.trim(); DS.remember = $('#dsRemember').checked;
-    if (!/^https:\/\//.test(DS.relay) && !/^http:\/\/(127\.0\.0\.1|localhost)/.test(DS.relay)) { DS.conn = 'La URL del relay debe ser HTTPS'; DS.key = ''; return render(true); }
+    DS.key = $('#dsKey').value.trim(); DS.remember = $('#dsRemember').checked;
+    const rel = normalizeRelay($('#dsRelay').value); DS.relay = rel.url || $('#dsRelay').value.trim();
+    if (!DS.key) { DS.conn = 'Falta la API key de NVIDIA'; return render(true); }
+    if (rel.error) { DS.conn = rel.error; DS.key = ''; return render(true); }
     DS.conn = 'Probando conexión…'; const k = DS.key; DS.key = ''; render(true); DS.key = k;
     try { const r = await testConnection({ key: DS.key, relay: DS.relay }); DS.conn = ''; toast(`Discovery conectado (${r.ms} ms)`); saveDS(); }
     catch (e) { DS.conn = 'No se pudo conectar: ' + e.message; DS.key = ''; }
     render(true);
   },
+  dsGuide: () => {
+    if ($('#guide')) return;
+    const g = document.createElement('div'); g.id = 'guide'; g.setAttribute('role', 'dialog'); g.setAttribute('aria-label', 'Guía de Discovery');
+    g.innerHTML = '<div class="g-top"><b>Guía de Discovery</b><button class="g-x" aria-label="Cerrar guía">Cerrar</button></div><iframe src="guia-discovery.html" title="Guía paso a paso"></iframe>';
+    g.querySelector('.g-x').onclick = () => g.remove();
+    document.body.appendChild(g);
+  },
   dsConsent: () => { DS.consentLib = $('#dsCLib').checked; DS.consentStats = $('#dsCStats').checked; if (!DS.consentLib && !DS.consentStats) return toast('Sin ninguno de los dos, Discovery no puede personalizar'); saveDS(); render(true); },
   dsRun: () => dsRun(), dsStop: () => DS.ctrl?.abort(),
-  dsStats: () => { DS.statsOff = !DS.statsOff; saveDS(); render(true); },
+  dsStats: () => { DS.ctrl?.abort(); DS.statsOff = !DS.statsOff; saveDS(); render(true); },
   dsForget: () => { Object.assign(DS, { recs: [], hidden: [], saved: [], feedback: {}, steps: [], error: '' }); saveDS(); render(true); toast('Historial de Discovery borrado'); },
-  dsDisconnect: () => { Object.assign(DS, { key: '', remember: false, consentLib: false, consentStats: false }); saveDS(); render(true); },
+  dsDisconnect: () => { DS.ctrl?.abort(); Object.assign(DS, { key: '', remember: false, consentLib: false, consentStats: false }); saveDS(); render(true); },
 });
 
 // ---------------- arranque ----------------
 (async () => {
+  let st = null;
   try {
-    const [ts, pls, st] = await Promise.all([db.all('tracks'), db.all('playlists'), db.get('kv', 'state')]);
+    const [ts, pls] = await Promise.all([db.all('tracks'), db.all('playlists')]);
+    st = await db.get('kv', 'state');
     for (const t of ts) { t._n = norm(`${t.title} ${t.artist} ${t.album}`); S.tracks.set(t.id, t); }
     S.playlists = pls.sort((a, b) => a.createdAt - b.createdAt);
-    if (st) { Object.assign(S, { queue: st.queue.filter((id) => S.tracks.has(id)), shuffle: st.shuffle, repeat: st.repeat, history: st.history || [] }); S.qi = Math.min(st.qi, S.queue.length - 1); S.origQueue = S.queue.slice(); if (cur()) loadTrack(cur(), false, st.pos); }
+    if (st) { Object.assign(S, { queue: (st.queue || []).filter((id) => S.tracks.has(id)), shuffle: st.shuffle, repeat: st.repeat || 'off', history: st.history || [] }); S.qi = Math.min(st.qi, S.queue.length - 1); S.origQueue = S.queue.slice(); }
   } catch (e) { console.error(e); toast('No se pudo abrir la biblioteca'); }
+  try { ERRLOG = (await db.get('kv', 'errlog')) || []; } catch {}
   try { Object.assign(E, (await db.get('kv', 'enrich')) || {}); E.force = new Set(); } catch {}
+  // Una edición con SHA nuevo interrumpida (app cerrada a mitad) se completa o se descarta aquí.
+  try { const pend = await db.get('kv', 'rehash'); if (pend) console.info('rehash pendiente:', await resumeRehash(pend, rehashDeps())); } catch (e) { console.warn('rehash', e); }
+  gcAudio();
   try { Object.assign(DS, (await db.get('kv', 'discovery')) || {}); } catch {}
-  try { Object.assign(EQS, (await db.get('kv', 'eq')) || {}); if (EQS.on) buildDSP(); } catch {}
+  try { Object.assign(EQS, (await db.get('kv', 'eq')) || {}); if (EQS.on && FEATURES.dsp) enableDSP(); } catch {}
   setupMediaSession();
   render();
   if (E.queue.length && !E.paused) runEnrich(); updateUI();
   setTimeout(() => $('#splash').classList.add('out'), 250);
-  if ('serviceWorker' in navigator) {
-    let updateReloadPending = false, updateReloading = false;
-    const reloadWhenPaused = async () => {
-      if (!updateReloadPending || !audio.paused || updateReloading) return;
-      updateReloading = true;
-      updateReloadPending = false;
-      try { await persistState(); } catch {}
-      location.reload();
-    };
-    navigator.serviceWorker.addEventListener('controllerchange', () => {
-      if (updateReloadPending || updateReloading) return;
-      updateReloadPending = true;
-      if (audio.paused) reloadWhenPaused();
-      else audio.addEventListener('pause', reloadWhenPaused, { once: true });
-    });
-    navigator.serviceWorker.register('sw.js').catch(() => {});
+  // Restaurar cola, pista y posición. La posición solo se aplica si pertenece a esa misma pista.
+  if (st && cur()) {
+    const samePos = !st.trackId || st.trackId === cur().id;
+    loadTrack(cur(), !!st.resume, samePos ? st.pos || 0 : 0);
+    if (st.updatedFrom && st.updatedFrom !== BUILD.sha) toast(`Actualizado a ${shortOf(BUILD)} · ${S.tracks.size} canciones intactas`);
+    if (st.resume || st.updatedFrom) { st.resume = false; delete st.updatedFrom; db.put('kv', st, 'state').catch(() => {}); }
   }
+  await updater.register('sw.js');
+  // Punto seguro: recién abierta, sin reproducción, importación ni edición. Un intento por sesión.
+  let tried = false; try { tried = sessionStorage.getItem('isymusic.launchApply') === '1'; sessionStorage.setItem('isymusic.launchApply', '1'); } catch {}
+  if (!tried && updater.st.waiting && !busyReason({ playing: !audio.paused, importing: importLock.busy, editing: editing(), enriching: E.running })) updater.apply();
 })();
+
+// Superficie de QA de solo lectura (sin red, sin escritura): la usan las pruebas E2E y el diagnóstico.
+Object.defineProperty(window, 'ISyMusicDebug', { value: Object.freeze({
+  build: BUILD, orbStats: () => orb.stats(), orbReset: () => orb.resetStats(), orbRunning: () => orb.running,
+  loaded: () => ({ id: loader.loadedId, gen: loader.gen, cur: cur()?.id || null, title: cur()?.title || null }),
+  update: () => ({ ...updater.st }), errors: () => ERRLOG.slice(), tracks: () => S.tracks.size, engine: () => engineText(), dspRoute: () => dsp.state(), features: () => ({ ...FEATURES }), eqSaved: () => ({ ...EQS }), queue: () => ({ ids: S.queue.slice(), qi: S.qi }),
+}) });

@@ -1,0 +1,192 @@
+{
+  "startedAt": "2026-11-30T01:25:57.500Z",
+  "browser": "chromium (Playwright 1.63.0)",
+  "checks": [
+    {
+      "name": "build A activo en la página",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "caché por build",
+      "ok": true,
+      "detail": "isymusic-shell-2.0.0-a1a1a1a"
+    },
+    {
+      "name": "importación de 4 archivos sintéticos",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "reimportar no duplica (SHA-256)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "reproduce M4A sintético (modo directo)",
+      "ok": true,
+      "detail": "HTMLAudioElement directo"
+    },
+    {
+      "name": "botón del visualizador visible en el reproductor",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "sin DSP: el botón explica cómo activarlo",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "ráfaga de 5 selecciones: gana la última y audio/UI/Media Session coinciden",
+      "ok": true,
+      "detail": "{\"id\":\"234e38aa38ba8079b08eca119a3156b6c6c467958cdf69cd9ad8d77d42c2672e\",\"gen\":6,\"cur\":\"234e38aa38ba8079b08eca119a3156b6c6c467958cdf69cd9ad8d77d42c2672e\",\"title\":\"Tono Medio\",\"mini\":\"Tono Medio\",\"ms\":\"Tono Medio\",\"playing\":true}"
+    },
+    {
+      "name": "archivo dañado -> error tipado (no \"formato\" genérico)",
+      "ok": true,
+      "detail": "MEDIA_ERR_SRC_NOT_SUPPORTED native=4 container=unknown mime=audio/mpeg rs=0 ns=3"
+    },
+    {
+      "name": "un fallo = un registro (play() y evento error no se duplican)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "panel de error con Reintentar y Copiar",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "error obsoleto desaparece al cambiar de pista",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "visualizador animando con DSP",
+      "ok": true,
+      "detail": "{\"samples\":151,\"avgWorkMs\":0.1636,\"maxWorkMs\":0.4,\"seconds\":5.01}"
+    },
+    {
+      "name": "muestreo FFT ≤ 30 Hz",
+      "ok": true,
+      "detail": "30.1 Hz"
+    },
+    {
+      "name": "en pausa el visualizador se detiene",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "reproductor cerrado: visualizador detenido",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "una sola instancia de AudioContext (motor DSP)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Ajustes muestra SHA, caché, SW, almacenamiento y motor",
+      "ok": true,
+      "detail": " Versión2.0.0 Builda1a1a1a Fecha del build30/11/2026, 1:25:55 Caché activaisymusic-shell-2.0.0-a1a1a1a Service WorkerActivo · a1a1a1a ActualizaciónActivo Instalada en inicioNo En Safari: botón Compartir → «Añadir a pantalla de inicio». Así se abre a pantalla completa y conserva tu biblioteca. AlmacenamientoOPFS Motor de audioWeb Audio DSP (running) Buscar actualizacionesCopiar diagnóstico Errores "
+    },
+    {
+      "name": "etiqueta corregida: IndexedDB ya no figura como motor de audio",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "SW no intercepta ni cachea /Other/ del mismo origen",
+      "ok": true,
+      "detail": "{\"a\":\"otro-proyecto-1\",\"b\":\"otro-proyecto-2\",\"cached\":false}"
+    },
+    {
+      "name": "build B detectado como disponible sin recargar sola mientras suena",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "tras aplicar: build B activo",
+      "ok": true,
+      "detail": "isymusic-shell-2.0.0-b2b2b2b"
+    },
+    {
+      "name": "biblioteca intacta tras actualizar (IndexedDB)",
+      "ok": true,
+      "detail": "4 -> 4"
+    },
+    {
+      "name": "pista y posición restauradas",
+      "ok": true,
+      "detail": "37ed4aac@12.7 -> 37ed4aac@13.7"
+    },
+    {
+      "name": "caché antigua eliminada, solo la de B",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "biblioteca de 5004 pistas: renderizado incremental",
+      "ok": true,
+      "detail": "{\"v2\":{\"ms\":48,\"rows\":240},\"previous_2a02dfc\":{\"ms\":830.8,\"rows\":5004},\"note\":\"tiempo desde el toque en Biblioteca hasta 2 frames; Chromium headless\"}"
+    },
+    {
+      "name": "migración v7 -> V2 sin borrar datos: build V2 activo y biblioteca intacta",
+      "ok": true,
+      "detail": "{\"legacy\":{\"caches\":[\"isymusic-shell-v7\"],\"v2\":false},\"mig\":{\"v2\":true,\"sha\":\"a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\"tracks\":2,\"caches\":[\"isymusic-shell-2.0.0-a1a1a1a\"]},\"merr\":[]}"
+    },
+    {
+      "name": "safe areas: viewport-fit=cover y env(safe-area-inset-*) en vista, nav, reproductor y banner",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "sin errores de JavaScript en consola",
+      "ok": true,
+      "detail": ""
+    }
+  ],
+  "metrics": {
+    "orb": {
+      "note": "Chromium headless en contenedor Linux; no extrapolar a iPhone",
+      "taskSecPer5s_off": 0.1072,
+      "taskSecPer5s_on": 0.2015,
+      "framesOff": {
+        "frames": 302,
+        "p50": 16.69999999999891,
+        "p95": 16.700000000000728,
+        "max": 16.80000000000109
+      },
+      "framesOn": {
+        "frames": 301,
+        "p50": 16.69999999999709,
+        "p95": 16.799999999999272,
+        "max": 16.80000000000291
+      },
+      "orbStats": {
+        "samples": 151,
+        "avgWorkMs": 0.1636,
+        "maxWorkMs": 0.4,
+        "seconds": 5.01
+      },
+      "sampleHz": 30.14
+    },
+    "library5000": {
+      "v2": {
+        "ms": 48,
+        "rows": 240
+      },
+      "previous_2a02dfc": {
+        "ms": 830.8,
+        "rows": 5004
+      },
+      "note": "tiempo desde el toque en Biblioteca hasta 2 frames; Chromium headless"
+    }
+  },
+  "consoleErrors": [],
+  "finishedAt": "2026-11-30T01:26:37.153Z",
+  "passed": 29,
+  "total": 29
+}
