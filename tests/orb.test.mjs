@@ -113,3 +113,93 @@ test('DSP en segundo plano: el visualizador se detiene si el audio audible no pa
   ctx.dispatchEvent(new Event('statechange')); // sin listener colgando
   orb.attach(fakeAnalyser(), fakeCtx()); assert.equal(orb.attached, true, 'se puede volver a adjuntar sin recargar');
 });
+
+// ---------- Esfera de humo: paleta y golpes sin dependencia de audio ----------
+import { paletteFromPixels, applyOrbPalette, DEFAULT_PALETTE, createBeatDetector, createRipples } from '../web/orb-fluid.js';
+
+test('paleta: detecta tres colores distintos y no utiliza píxeles transparentes', () => {
+  const pixels = [];
+  for (let i = 0; i < 100; i++) pixels.push(240, 40, 32, 255);
+  for (let i = 0; i < 60; i++) pixels.push(20, 130, 230, 255);
+  for (let i = 0; i < 50; i++) pixels.push(40, 210, 90, 255);
+  for (let i = 0; i < 300; i++) pixels.push(255, 255, 255, 0);
+  assert.deepEqual(paletteFromPixels(Uint8Array.from(pixels)), ['#f02820', '#1482e6', '#28d25a']);
+});
+test('paleta: imagen vacía usa reserva; imagen monocroma no inventa colores', () => {
+  assert.deepEqual(paletteFromPixels(new Uint8Array()), [...DEFAULT_PALETTE]);
+  assert.deepEqual(paletteFromPixels(Uint8Array.from([42, 100, 120, 255])), ['#2a6478', '#2a6478', '#2a6478']);
+});
+test('paleta: no acepta CSS arbitrario', () => {
+  const d = fakeDOM(); applyOrbPalette(d.panel, ['#123456', 'url(javascript:alert(1))', '#aabbcc']);
+  assert.equal(d.panel.props['--orb-color-1'], '#123456');
+  assert.equal(d.panel.props['--orb-color-2'], DEFAULT_PALETTE[1]);
+});
+test('golpes: el silencio y un grave sostenido no generan una ráfaga de ondas', () => {
+  const beat = createBeatDetector();
+  assert.equal(beat.update(0, 0), false);
+  assert.equal(beat.update(.8, 50), true);
+  assert.equal(beat.update(.8, 100), false);
+  for (let i = 0; i < 20; i++) beat.update(.8, 150 + i * 34);
+  assert.equal(beat.update(.8, 900), false);
+  for (let i = 0; i < 30; i++) beat.update(0, 1000 + i * 34);
+  assert.equal(beat.update(.8, 2200), true);
+});
+test('ondas: tres anillos reutilizados y cancelados al detener', () => {
+  let created = 0, canceled = 0;
+  const ring = () => ({ animate() { created++; return { cancel() { canceled++; } }; } });
+  const ripples = createRipples({ querySelectorAll: () => [ring(), ring(), ring()] });
+  ripples.hit(); ripples.hit(); ripples.hit(); ripples.hit();
+  assert.equal(created, 4); assert.equal(canceled, 1);
+  ripples.stop(); assert.equal(canceled, 4);
+});
+
+test('paleta: una portada anterior que termina tarde no pisa la nueva', async () => {
+  const d = fakeDOM(), images = [];
+  const PreviousImage = globalThis.Image;
+  globalThis.Image = class { set src(v) { this.url = v; images.push(this); } };
+  document.createElement = () => ({ getContext: () => {
+    let img; return { drawImage(i) { img = i; }, getImageData() { return { data: Uint8Array.from(img.url === 'blob:old' ? [220, 20, 30, 255] : [20, 80, 200, 255]) }; } };
+  } });
+  try {
+    const orb = createOrbVisualizer({ player: d.player, audio: d.audio, clock: d.clock });
+    const old = orb.setCover('blob:old'), current = orb.setCover('blob:new');
+    images[1].onload(); await current; images[0].onload(); await old;
+    assert.equal(d.panel.props['--orb-color-1'], '#1450c8');
+  } finally { globalThis.Image = PreviousImage; }
+});
+
+test('ondas: el golpe también desplaza el humo y se detiene con la animación', () => {
+  let moved = 0, canceled = 0;
+  const anim = () => ({ cancel() { canceled++; } });
+  const ball = {
+    querySelectorAll: () => [{ animate: anim }],
+    querySelector: () => ({ animate() { moved++; return anim(); } }),
+  };
+  const ripples = createRipples(ball); ripples.hit();
+  assert.equal(moved, 1); ripples.stop(); assert.equal(canceled, 2);
+});
+
+test('golpe: la onda y la dispersión siguen la posición de la nube densa', () => {
+  const ring = { style: {}, animate: () => ({ cancel() {} }) };
+  const fluid = { style: {}, animate: () => ({ cancel() {} }) };
+  let sourceRect = { left: 149, top: 239, width: 2, height: 2 };
+  const density = { getBoundingClientRect: () => sourceRect };
+  const ball = {
+    getBoundingClientRect: () => ({ left: 100, top: 100, width: 200, height: 200 }),
+    querySelectorAll: () => [ring],
+    querySelector: (s) => s === '.orb-impulse' ? fluid : density,
+  };
+  const ripples = createRipples(ball); ripples.hit();
+  assert.equal(ring.style.left, '25%'); assert.equal(ring.style.top, '70%');
+  assert.equal(fluid.style.transformOrigin, '25% 70%');
+  sourceRect = { left: 219, top: 199, width: 2, height: 2 }; ripples.hit();
+  assert.equal(ring.style.left, '60%'); assert.equal(ring.style.top, '50%');
+  assert.equal(fluid.style.transformOrigin, '60% 50%');
+});
+
+test('golpe: si la nube sale del borde, el origen queda dentro de la esfera', async () => {
+  const { smokeImpactPosition } = await import('../web/orb-fluid.js');
+  const pos = smokeImpactPosition({ left: 0, top: 0, width: 200, height: 200 }, { left: 400, top: 100, width: 0, height: 0 });
+  assert.ok(pos.x <= 93.001 && pos.x >= 92.999); assert.equal(pos.y, 50);
+  assert.deepEqual(smokeImpactPosition(null, null), { x: 50, y: 50 });
+});

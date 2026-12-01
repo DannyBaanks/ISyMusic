@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ISyMusic · Laboratorio de la esfera</title>
+<link rel="stylesheet" href="../web/orb-fluid.css">
+<style>
+  :root{color-scheme:dark;font-family:ui-sans-serif,system-ui,-apple-system,sans-serif;background:#101014;color:#f4f3f8}
+  *{box-sizing:border-box} body{margin:0;min-height:100vh;display:grid;place-items:center;padding:32px 20px}
+  main{width:min(100%,640px)} .eyebrow{font:600 11px ui-monospace,monospace;letter-spacing:.18em;color:#afa8c7;text-transform:uppercase}
+  h1{font-size:clamp(28px,6vw,42px);letter-spacing:-.04em;margin:.45em 0 .2em} p{color:#aaa8b7;line-height:1.6;margin:.5em 0}
+  .stage{margin:28px 0 22px;border-radius:22px;border:1px solid #ffffff10;position:relative;overflow:hidden;aspect-ratio:1.2;background:#0b0a10}
+  .stage .p-orb{position:absolute;inset:0;display:grid;place-items:center;overflow:hidden;pointer-events:none}
+  .stage .orb-ball{width:60%} .controls{display:flex;flex-wrap:wrap;gap:10px;margin:18px 0}
+  button,.upload{cursor:pointer;border:1px solid #ffffff24;border-radius:999px;padding:11px 16px;background:#22212b;color:white;font:600 14px inherit;font-family:inherit}
+  button:hover,.upload:hover{background:#363344} button:focus-visible,.upload:focus-within{outline:2px solid #c7bcff;outline-offset:3px}
+  .primary{background:#e8e2ff;color:#191622;border-color:transparent} .primary:hover{background:#fff}
+  input[type=file]{position:absolute;width:1px;height:1px;opacity:0} .note{font-size:13px;color:#858394} .swatches{display:flex;gap:6px;align-items:center;margin-top:12px;font:11px ui-monospace,monospace;color:#aaa8b7;text-transform:uppercase;letter-spacing:.1em}
+  .swatch{width:18px;height:18px;border-radius:50%;border:1px solid #ffffff33} .swatch:first-of-type{margin-left:8px}
+</style>
+</head>
+<body><main>
+  <div class="eyebrow">ISyMusic / laboratorio visual</div>
+  <h1>Una esfera que respira.</h1>
+  <p>Humo líquido en una esfera con su propio pequeño motor de fluidos. Juega con un golpe y con los colores de una portada.</p>
+  <div class="stage"><div class="p-orb live" aria-hidden="true"><div class="orb-halo"></div><div class="orb-ball"><div class="orb-current"><div class="orb-impulse"><div class="orb-cloud orb-cloud-a"><span class="orb-density"></span></div><div class="orb-cloud orb-cloud-b"></div><div class="orb-cloud orb-cloud-c"></div></div></div><div class="orb-ripple"></div><div class="orb-ripple"></div><div class="orb-ripple"></div><canvas class="orb-fluid-canvas" aria-hidden="true"></canvas><div class="orb-glass"></div></div></div></div>
+  <div class="controls"><button class="primary" id="hit">Simular un golpe</button><button id="motion" aria-pressed="true">Pausar movimiento</button><label class="upload">Elegir portada<input type="file" id="cover" accept="image/*"></label><button id="reset">Colores originales</button></div>
+  <label class="note" for="amount">Cantidad de humo que se genera: <output id="amount-value">100%</output></label><input id="amount" type="range" min="0" max="200" value="100" aria-label="Cantidad de humo que se genera">
+  <div class="swatches">Paleta <span class="swatch"></span><span class="swatch"></span><span class="swatch"></span></div>
+  <p class="note" id="status" role="status">Prototipo 2D aproximado: el botón simula el golpe. No analiza audio ni activa el ecualizador. La portada elegida se procesa solo en tu dispositivo.</p>
+</main>
+<script type="module">
+import { applyOrbPalette, paletteFromImage, DEFAULT_PALETTE, createRipples } from '../web/orb-fluid.js';
+import { createSmokeRenderer } from '../web/smoke-renderer.js';
+const panel = document.querySelector('.p-orb'), ball = panel.querySelector('.orb-ball');
+const fallback = createRipples(ball), motion = document.querySelector('#motion');
+const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+let current = [...DEFAULT_PALETTE], epoch = 0, fluid = null, frame = null, last = 0, enabled = !reduce.matches;
+try { fluid = createSmokeRenderer(ball.querySelector('.orb-fluid-canvas')); ball.classList.add('fluid-ready'); }
+catch { document.querySelector('#status').textContent = 'Canvas no disponible: se muestra la versión visual de reserva, sin físicas.'; }
+function paint(colors) {
+  current = colors; applyOrbPalette(panel, colors);
+  if (fluid) { fluid.setPalette(colors); fluid.render(); }
+  document.querySelectorAll('.swatch').forEach((el, i) => el.style.background = colors[i]);
+}
+function tick(now) {
+  frame = null;
+  if (!enabled || reduce.matches || document.hidden) return;
+  if (now - last >= 1000 / 30 - 1) { last = now; fluid?.step(1 / 30); fluid?.render(); }
+  frame = requestAnimationFrame(tick);
+}
+function sync() {
+  const live = enabled && !reduce.matches && !document.hidden;
+  panel.classList.toggle('live', live);
+  motion.setAttribute('aria-pressed', String(enabled && !reduce.matches));
+  motion.textContent = enabled && !reduce.matches ? 'Pausar movimiento' : 'Activar movimiento';
+  if (live && frame === null) frame = requestAnimationFrame(tick);
+  if (!live && frame !== null) { cancelAnimationFrame(frame); frame = null; fallback.stop(); }
+}
+paint(current); sync();
+document.querySelector('#hit').onclick = () => {
+  if (reduce.matches) document.querySelector('#status').textContent = 'Movimiento reducido está activado en el dispositivo; las ondas permanecen quietas.';
+  else if (enabled && !document.hidden) { if (fluid) fluid.kick(); else fallback.hit(); }
+};
+reduce.addEventListener?.('change', () => { if (reduce.matches) enabled = false; sync(); });
+document.addEventListener('visibilitychange', sync);
+motion.onclick = () => { if (!reduce.matches) enabled = !enabled; sync(); };
+document.querySelector('#amount').oninput = (event) => {
+  const value = Number(event.target.value); document.querySelector('#amount-value').textContent = value + '%'; fluid?.setAmount(value / 100);
+};
+document.querySelector('#reset').onclick = () => { epoch++; paint([...DEFAULT_PALETTE]); };
+document.querySelector('#cover').onchange = async (event) => {
+  const file = event.target.files[0]; event.target.value = ''; if (!file) return;
+  const n = ++epoch, url = URL.createObjectURL(file);
+  try { const colors = await paletteFromImage(url); if (n === epoch) { paint(colors); document.querySelector('#status').textContent = 'Paleta extraída de la portada en este dispositivo; el golpe sigue siendo simulado.'; } }
+  catch { if (n === epoch) document.querySelector('#status').textContent = 'No se pudo leer esa imagen. Prueba con otra portada.'; }
+  finally { URL.revokeObjectURL(url); }
+};
+</script>
+</body></html>
