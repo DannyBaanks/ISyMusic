@@ -288,10 +288,16 @@ export async function rehashTrack({ track, blob, newId, deps }) {
     await setPending(null).catch(() => {});
     return { status: 'error', error: e };
   }
-  await migrateRefs(oldId, newId, nt);
-  await dropOld({ oldId, oldStorage: track.storage });
-  await setPending(null);
-  return { status: 'ok', track: nt, oldId };
+  try {
+    await migrateRefs(oldId, newId, nt);
+    await dropOld({ oldId, oldStorage: track.storage });
+    await setPending(null);
+    return { status: 'ok', track: nt, oldId };
+  } catch (e) {
+    // Commit boundary ya cruzado: newId existe en tracks y `pending` sigue persistido para resumeRehash().
+    if (e && typeof e === 'object') { e.rehashCommitted = true; e.newId = newId; e.track = nt; }
+    throw e;
+  }
 }
 
 /** Recuperación al arrancar. pending = {oldId,newId,oldStorage,newStorage?}. */

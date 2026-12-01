@@ -1,4 +1,4 @@
-import { db, saveAudio, loadAudio, deleteAudio, removeAudio, audioBackend } from './db.js';
+import { db, saveAudio, loadAudio, deleteAudio, removeAudio, audioBackend, wipeLibraryData, setDbBlockedHandler } from './db.js';
 import { readMeta } from './meta.js';
 import { identify, fetchCover, mergeMatch } from './enrich.js';
 import { runDiscovery, testConnection, normalizeRelay, validMbid, POLICY } from './discovery.js';
@@ -18,6 +18,7 @@ import { writeTags, applyLibraryEdit, remapIds, rehashTrack, resumeRehash } from
 import { validateCatalogBackup } from './backup.js';
 
 installViewportFix(); // alto real de la PWA en iPhone (ver viewport.js)
+setDbBlockedHandler((msg) => toast(msg));
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const norm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
@@ -392,6 +393,12 @@ async function importBatch(files) {
       // Audio -> portada -> catálogo; si falla un paso se revierte lo escrito por ESTA importación.
       const t = await commitTrack({ id, file, meta: m, deps: {
         saveAudio, removeAudio, putCover: (k, b) => db.put('covers', b, k), delCover: (k) => db.del('covers', k), putTrack: (x) => db.put('tracks', strip(x)),
+        canReclaimOrphan: async (oid) => {
+          if (await db.get('tracks', oid)) return false;
+          const pend = await db.get('kv', 'rehash').catch(() => null);
+          if (pend && (pend.newId === oid || pend.oldId === oid)) return false;
+          return true;
+        },
       }, build: (storage) => ({
         id, title: m.title, artist: m.artist, album: m.album, albumArtist: m.albumArtist, genre: m.genre, year: m.year,
         duration: m.duration, format: (file.name.split('.').pop() || '').toLowerCase(), mime: file.type, container, size: file.size,
@@ -802,7 +809,16 @@ document.addEventListener('click', async (e) => {
       if (EQS.on) enableDSP(); else disableDSP();
       render(true);
     },
-    wipe: async () => { if (importLock.busy) return toast('Espera a que termine la importación'); if (!confirm('¿Borrar TODA la biblioteca de esta app? Tus archivos originales no se tocan.')) return; audio.pause(); for (const t of list()) await deleteAudio(t); S.tracks.clear(); S.queue = []; S.qi = -1; await persistState(); render(); updateUI(); },
+    wipe: async () => {
+      if (importLock.busy) return toast('Espera a que termine la importación');
+      if (!confirm('¿Borrar TODA la biblioteca de esta app? Tus archivos originales no se tocan.')) return;
+      E.queue = []; E.review = []; E.ctrl?.abort();
+      loader.reset();
+      for (const id of [...coverURL.keys()]) dropCover(id);
+      await wipeLibraryData();
+      S.tracks.clear(); S.playlists = []; S.queue = []; S.origQueue = []; S.qi = -1; S.history = [];
+      await persistState(); render(); updateUI();
+    },
   })[act]?.() ?? ACTIONS_EXTRA[act]?.();
 });
 const ACTIONS_EXTRA = {
@@ -1160,6 +1176,11 @@ async function writeFileTags(t) {
     return 'file';
   } catch (e) {
     console.warn('writeFileTags', e);
+    if (e?.rehashCommitted) {
+      // Commit boundary ya cruzado: no sobrescribir oldId; resumeRehash completará al reiniciar.
+      refreshTrackViews(S.tracks.get(e.newId) || e.track || t);
+      return 'file';
+    }
     return note(`Error al escribir el archivo: ${e.message || e}`);
   }
 }

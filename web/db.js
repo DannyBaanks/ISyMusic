@@ -1,20 +1,36 @@
 // Catálogo en IndexedDB; audio en OPFS si existe (con escritura), si no Blob en IndexedDB.
 const DB = 'isymusic', VER = 1;
-let dbp;
+let dbp = null;
+let onBlockedHandler = null;
+export function setDbBlockedHandler(fn) { onBlockedHandler = typeof fn === 'function' ? fn : null; }
+
 function open() {
-  return dbp ||= new Promise((res, rej) => {
+  if (dbp) return dbp;
+  dbp = new Promise((res, rej) => {
     const r = indexedDB.open(DB, VER);
     r.onupgradeneeded = () => {
       const d = r.result;
-      d.createObjectStore('tracks', { keyPath: 'id' });
-      d.createObjectStore('blobs');      // audio (fallback sin OPFS)
-      d.createObjectStore('covers');     // portadas incrustadas
-      d.createObjectStore('playlists', { keyPath: 'id' });
-      d.createObjectStore('kv');
+      if (!d.objectStoreNames.contains('tracks')) d.createObjectStore('tracks', { keyPath: 'id' });
+      if (!d.objectStoreNames.contains('blobs')) d.createObjectStore('blobs');      // audio (fallback sin OPFS)
+      if (!d.objectStoreNames.contains('covers')) d.createObjectStore('covers');     // portadas incrustadas
+      if (!d.objectStoreNames.contains('playlists')) d.createObjectStore('playlists', { keyPath: 'id' });
+      if (!d.objectStoreNames.contains('kv')) d.createObjectStore('kv');
     };
-    r.onsuccess = () => res(r.result);
-    r.onerror = () => rej(r.error);
+    r.onblocked = () => {
+      onBlockedHandler?.('Otra pestaña está bloqueando la actualización de la base de datos.');
+    };
+    r.onsuccess = () => {
+      const d = r.result;
+      d.onversionchange = () => { d.close(); dbp = null; };
+      d.onclose = () => { dbp = null; };
+      res(d);
+    };
+    r.onerror = () => {
+      dbp = null;
+      rej(r.error);
+    };
   });
+  return dbp;
 }
 function req(r) { return new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); }
 async function store(name, mode = 'readonly') { return (await open()).transaction(name, mode).objectStore(name); }
@@ -60,26 +76,39 @@ export const db = {
 
 // ---------- audio ----------
 let opfsOK = null;
+let opfsProbe = null;
 async function opfsDir() {
   const root = await navigator.storage.getDirectory();
   return root.getDirectoryHandle('isymusic-audio', { create: true });
 }
 export async function audioBackend() {
   if (opfsOK !== null) return opfsOK ? 'opfs' : 'idb';
-  try {
-    const d = await opfsDir();
-    const h = await d.getFileHandle('.probe', { create: true });
-    if (!h.createWritable) throw 0;
-    const w = await h.createWritable(); await w.write('x'); await w.close();
-    await d.removeEntry('.probe');
-    opfsOK = true;
-  } catch { opfsOK = false; }
-  return opfsOK ? 'opfs' : 'idb';
+  if (opfsProbe) return opfsProbe;
+  opfsProbe = (async () => {
+    try {
+      if (!navigator.storage?.getDirectory) { opfsOK = false; return 'idb'; }
+      const d = await opfsDir();
+      const h = await d.getFileHandle('.probe', { create: true });
+      if (!h.createWritable) { await d.removeEntry('.probe').catch(() => {}); opfsOK = false; return 'idb'; }
+      const w = await h.createWritable(); await w.write('x'); await w.close();
+      await d.removeEntry('.probe').catch(() => {});
+      opfsOK = true;
+      return 'opfs';
+    } catch (e) {
+      // Errores transitorios (bloqueo/cuota) no degradan permanentemente a IDB.
+      const transient = e && (e.name === 'NoModificationAllowedError' || e.name === 'QuotaExceededError' || e.name === 'AbortError');
+      if (!transient) opfsOK = false;
+      return 'idb';
+    } finally {
+      opfsProbe = null;
+    }
+  })();
+  return opfsProbe;
 }
 export async function saveAudio(id, file) {
   if ((await audioBackend()) === 'opfs') {
     const dir = await opfsDir();
-    // Never overwrite an existing audio file, even when it is orphaned.
+    // Never overwrite an existing audio file unless reclaimed explicitly by caller.
     try { await dir.getFileHandle(id); throw new Error('Audio already exists'); }
     catch (e) { if (e.name !== 'NotFoundError') throw e; }
     let w, created = false;
@@ -101,16 +130,55 @@ export async function loadAudio(t) {
   if (t.storage === 'opfs') return (await (await opfsDir()).getFileHandle(t.id)).getFile();
   return db.get('blobs', t.id);
 }
+/**
+ * Eliminación recuperable: primero borra tracks+covers en una única transacción IDB (evita
+ * registros fantasma sin audio), luego borra el audio. Si el borrado del audio falla por un
+ * error distinto de NotFoundError, lo reporta en `audioError` (y encola en audioGC) sin silenciarlo.
+ */
 export async function deleteAudio(t) {
+  const tx = (await open()).transaction(['tracks', 'covers'], 'readwrite');
+  const done = transactionDone(tx);
+  tx.objectStore('tracks').delete(t.id);
+  tx.objectStore('covers').delete(t.id);
+  await done;
   try {
     if (t.storage === 'opfs') await (await opfsDir()).removeEntry(t.id);
     else await db.del('blobs', t.id);
-  } catch {}
-  await db.del('covers', t.id);
-  await db.del('tracks', t.id);
+    return { ok: true, audioError: null };
+  } catch (e) {
+    if (e?.name === 'NotFoundError') return { ok: true, audioError: null };
+    return { ok: false, audioError: e };
+  }
 }
-/** Borra solo el audio (reversión de una importación fallida). No toca catálogo ni portada. */
+/** Borra solo el audio (reversión de una importación fallida o limpieza de huérfano). */
 export async function removeAudio(id, storage) {
-  if (storage === 'opfs') await (await opfsDir()).removeEntry(id);
-  else await db.del('blobs', id);
+  if (storage === 'opfs') {
+    try { await (await opfsDir()).removeEntry(id); } catch (e) { if (e?.name !== 'NotFoundError') throw e; }
+  } else {
+    await db.del('blobs', id);
+  }
+}
+/** Limpia exclusivamente la biblioteca de ISyMusic (incluyendo huérfanos OPFS/blobs), preservando credenciales/ajustes en kv. */
+export async function wipeLibraryData() {
+  const tx = (await open()).transaction(['tracks', 'blobs', 'covers', 'playlists', 'kv'], 'readwrite');
+  const done = transactionDone(tx);
+  tx.objectStore('tracks').clear();
+  tx.objectStore('blobs').clear();
+  tx.objectStore('covers').clear();
+  tx.objectStore('playlists').clear();
+  const kv = tx.objectStore('kv');
+  kv.delete('state');
+  kv.delete('audioGC');
+  kv.delete('rehash');
+  await done;
+  if (navigator.storage?.getDirectory) {
+    try {
+      const dir = await opfsDir();
+      if (dir.keys) {
+        const names = [];
+        for await (const name of dir.keys()) names.push(name);
+        for (const name of names) await dir.removeEntry(name).catch(() => {});
+      }
+    } catch { /* OPFS no disponible */ }
+  }
 }

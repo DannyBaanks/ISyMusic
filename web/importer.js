@@ -19,10 +19,18 @@ export function createExclusive() {
  * (nunca los de una pista ya existente), para no dejar audio huérfano ni catálogo sin audio.
  */
 export async function commitTrack({ id, file, meta, build, deps }) {
-  const { saveAudio, removeAudio, putCover, delCover, putTrack } = deps;
+  const { saveAudio, removeAudio, putCover, delCover, putTrack, canReclaimOrphan } = deps;
   let storage = null, coverWritten = false;
   try {
-    storage = await saveAudio(id, file);
+    try {
+      storage = await saveAudio(id, file);
+    } catch (e) {
+      const exists = e?.name === 'ConstraintError' || /already exists/i.test(e?.message || '');
+      if (!exists || typeof canReclaimOrphan !== 'function' || !(await canReclaimOrphan(id))) throw e;
+      // Audio huérfano verificado (no está en tracks ni en transacción pendiente): limpiar y reintentar una vez.
+      for (const st of ['opfs', 'idb']) await removeAudio(id, st).catch(() => {});
+      storage = await saveAudio(id, file);
+    }
     if (meta.cover) { await putCover(id, meta.cover); coverWritten = true; }
     const t = build(storage);
     await putTrack(t);
