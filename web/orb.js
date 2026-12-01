@@ -1,3 +1,6 @@
+import { createSmokeRenderer } from './smoke-renderer.js';
+import { applyOrbPalette, paletteFromImage, createBeatDetector, createRipples, DEFAULT_PALETTE } from './orb-fluid.js';
+
 // ISyMusic — Bola bailarina V2. Consumidor solo-visual del grafo DSP existente:
 // no crea AudioContext, no toca la ruta de audio, no conecta nada a destination.
 // Presupuesto: muestreo FFT y pintura limitados a MAX_HZ, cero asignaciones por frame,
@@ -52,8 +55,17 @@ export function createOrbVisualizer({ player, audio, onNeedDSP = () => {}, clock
   const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
   let analyser = null, context = null, bins = null, reader = null, frame = null, enabled = readPref(), last = 0;
   const raw = { bass: 0, mid: 0, high: 0 }, energy = { bass: 0, mid: 0, high: 0 };
+  const beats = createBeatDetector(), ripples = createRipples(ball);
+  let paletteEpoch = 0, currentPalette = DEFAULT_PALETTE, fluid = null, fluidUnavailable = false;
   const stats = { samples: 0, workMs: 0, maxWorkMs: 0, since: 0 };
 
+  function ensureFluid() {
+    if (fluid || fluidUnavailable) return;
+    const canvas = ball.querySelector?.('.orb-fluid-canvas');
+    if (!canvas) { fluidUnavailable = true; return; }
+    try { fluid = createSmokeRenderer(canvas); fluid.setPalette(currentPalette); fluid.render(); ball.classList.add('fluid-ready'); }
+    catch (e) { fluidUnavailable = true; console.warn('Visualizador de humo no disponible', e); }
+  }
   function paint() {
     ball.style.setProperty('--orb-bass', energy.bass.toFixed(3));
     ball.style.setProperty('--orb-mid', energy.mid.toFixed(3));
@@ -70,6 +82,7 @@ export function createOrbVisualizer({ player, audio, onNeedDSP = () => {}, clock
     if (frame !== null) cancelAnimationFrame(frame);
     frame = null;
     energy.bass = energy.mid = energy.high = 0;
+    beats.reset(); ripples.stop();
     paint();
     panel.classList.remove('live');
   }
@@ -82,6 +95,8 @@ export function createOrbVisualizer({ player, audio, onNeedDSP = () => {}, clock
       const t0 = clock();
       analyser.getByteFrequencyData(bins);
       reader.read(bins, raw);
+      if (beats.update(raw.bass, now)) { if (fluid) fluid.kick(); else ripples.hit(); }
+      if (fluid) { fluid.step(1 / MAX_HZ); fluid.render(); }
       energy.bass = smooth(energy.bass, raw.bass); energy.mid = smooth(energy.mid, raw.mid); energy.high = smooth(energy.high, raw.high);
       paint();
       const w = clock() - t0; stats.samples++; stats.workMs += w; if (w > stats.maxWorkMs) stats.maxWorkMs = w;
@@ -98,7 +113,7 @@ export function createOrbVisualizer({ player, audio, onNeedDSP = () => {}, clock
     button.classList.toggle('needs-dsp', !dsp);
     panel.hidden = !showing;
     player.classList.toggle('orb-on', showing);
-    if (allowed()) { if (frame === null) { panel.classList.add('live'); frame = requestAnimationFrame(draw); } }
+    if (allowed()) { if (frame === null) { ensureFluid(); panel.classList.add('live'); frame = requestAnimationFrame(draw); } }
     else stop();
   }
   button.addEventListener('click', () => {
@@ -112,6 +127,14 @@ export function createOrbVisualizer({ player, audio, onNeedDSP = () => {}, clock
   sync();
   return {
     sync,
+    async setCover(url) {
+      const epoch = ++paletteEpoch;
+      currentPalette = DEFAULT_PALETTE; applyOrbPalette(panel, currentPalette);
+      if (fluid) { fluid.setPalette(currentPalette); fluid.render(); }
+      let palette;
+      try { palette = await paletteFromImage(url); } catch { palette = DEFAULT_PALETTE; }
+      if (epoch === paletteEpoch) { currentPalette = palette; applyOrbPalette(panel, palette); if (fluid) { fluid.setPalette(palette); fluid.render(); } }
+    },
     get attached() { return !!analyser; },
     get enabled() { return enabled; },
     setEnabled(v) { enabled = !!v; writePref(enabled); sync(); },

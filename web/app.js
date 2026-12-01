@@ -579,9 +579,11 @@ async function updateUI() {
   if (playErr && playErr.trackId !== t.id) clearPlayError();
   if (mini.dataset.id !== t.id) {
     mini.dataset.id = t.id;
+    if (FEATURES.dsp) orb.setCover(''); // invalida la portada anterior antes de esperar
     paintCover($('.mini-cover', mini), t);
     const u = await paintCover($('.p-cover', player), t);
     if (u === null || cur()?.id !== t.id) return;
+    if (FEATURES.dsp) orb.setCover(u);
     $('.p-bg', player).style.backgroundImage = u ? `url("${u}")` : `linear-gradient(hsl(${hue(t.album || t.artist || t.title)} 40% 30%),transparent)`;
   }
   const sheet = $('.p-sheet'); if (!sheet.hidden && sheet.dataset.kind === 'queue') showQueue();

@@ -1,0 +1,80 @@
+/* Esfera de humo líquido. Solo se anima cuando el panel tiene la clase live. */
+.p-orb{
+  --orb-color-1:#ecd2ff;--orb-color-2:#bd00ec;--orb-color-3:#6b34bb;
+  background:radial-gradient(ellipse at 50% 55%,#181925 0,#0e0e14 70%,#09090d 100%);
+}
+.p-orb .orb-halo{
+  position:absolute;width:75%;aspect-ratio:1;border-radius:50%;
+  background:radial-gradient(circle,var(--orb-color-3) 0,transparent 68%);
+  opacity:.23;filter:blur(24px);transform:none;pointer-events:none;
+}
+.p-orb .orb-ball{
+  --orb-bass:0;--orb-mid:0;--orb-high:0;
+  position:relative;width:65%;max-width:360px;aspect-ratio:1;border-radius:50%;
+  overflow:hidden;isolation:isolate;transform:none;
+  background:var(--orb-color-2);
+  box-shadow:0 16px 48px #0008,0 0 30px #c3caff22,inset 0 0 30px #0c112a66;
+}
+.orb-current,.orb-impulse{position:absolute;inset:0}
+.orb-current{transform:scale(calc(1 + var(--orb-bass) * .07));transition:transform .15s ease-out}
+/* Capas irregulares: masa clara abajo, borde más contrastado y vetas de color. */
+.orb-cloud{position:absolute;inset:-20%;border-radius:45%;filter:blur(7px);opacity:.95;will-change:transform}
+.orb-cloud-a{
+  background:
+    radial-gradient(ellipse 14% 8% at 50% 62%,#fffffff2 0,transparent 100%),
+    radial-gradient(ellipse 13% 7% at 36% 63%,#ffffffb3 0,transparent 100%),
+    radial-gradient(ellipse 12% 7% at 64% 61%,#ffffffc9 0,transparent 100%),
+    radial-gradient(ellipse 14% 9% at 23% 68%,#ffffffa0 0,transparent 100%),
+    radial-gradient(ellipse 15% 9% at 75% 67%,#ffffffbd 0,transparent 100%),
+    radial-gradient(ellipse 54% 27% at 50% 75%,var(--orb-color-1) 3%,transparent 95%),
+    radial-gradient(ellipse 52% 37% at 54% 76%,var(--orb-color-3) 0,transparent 100%);
+}
+/* Este punto sigue el máximo principal de la nube-a y se usa como origen del golpe. */
+.orb-density{position:absolute;left:50%;top:62%;width:1px;height:1px;pointer-events:none}
+.orb-cloud-b{
+  background:
+    radial-gradient(ellipse 18% 6% at 40% 62%,#ffffffa8 0,transparent 100%),
+    radial-gradient(ellipse 15% 6% at 62% 66%,#ffffffb8 0,transparent 100%),
+    radial-gradient(ellipse 19% 8% at 30% 72%,var(--orb-color-1) 0,transparent 100%),
+    radial-gradient(ellipse 20% 10% at 71% 73%,var(--orb-color-1) 0,transparent 100%),
+    radial-gradient(ellipse 28% 14% at 52% 82%,var(--orb-color-3) 0,transparent 100%);
+  filter:blur(5px);opacity:.8;mix-blend-mode:screen;
+}
+.orb-cloud-c{
+  background:
+    radial-gradient(ellipse 18% 5% at 49% 58%,var(--orb-color-3) 0,transparent 100%),
+    radial-gradient(ellipse 16% 5% at 68% 66%,var(--orb-color-2) 0,transparent 100%),
+    radial-gradient(ellipse 20% 6% at 34% 71%,var(--orb-color-3) 0,transparent 100%),
+    radial-gradient(ellipse 17% 7% at 60% 77%,var(--orb-color-2) 0,transparent 100%);
+  filter:blur(4px);opacity:.8;mix-blend-mode:multiply;
+}
+.p-orb.live .orb-cloud-a{animation:orb-flow-a 14s ease-in-out infinite alternate}
+.p-orb.live .orb-cloud-b{animation:orb-flow-b 18s ease-in-out infinite alternate}
+.p-orb.live .orb-cloud-c{animation:orb-flow-c 21s ease-in-out infinite alternate}
+@keyframes orb-flow-a{
+  from{transform:translate(-3%,2%) rotate(-4deg) scale(1)}
+  to{transform:translate(4%,-2%) rotate(6deg) scale(calc(1.06 + var(--orb-bass) * .1))}
+}
+@keyframes orb-flow-b{
+  from{transform:translate(3%,-2%) rotate(4deg) scale(1.05)}
+  to{transform:translate(-4%,3%) rotate(-6deg) scale(calc(1.06 + var(--orb-mid) * .08))}
+}
+@keyframes orb-flow-c{
+  from{transform:translate(-3%,-2%) rotate(-3deg)}
+  to{transform:translate(4%,3%) rotate(8deg) scale(1.1)}
+}
+.orb-ripple{position:absolute;left:50%;top:65%;width:80%;aspect-ratio:1;border-radius:50%;opacity:0;
+  border:1px solid #ffffffb0;box-shadow:0 0 20px 8px #ffffff30,inset 0 0 20px #ffffff22;
+  mix-blend-mode:soft-light;pointer-events:none}
+.orb-glass{position:absolute;inset:0;border-radius:50%;pointer-events:none;
+  background:radial-gradient(circle at 38% 25%,#ffffff25 0,transparent 29%),
+    radial-gradient(circle at 50% 42%,transparent 44%,#13132545 100%);
+  box-shadow:inset 0 0 0 1px #ffffff70,inset 0 1px 2px #ffffff66,inset 0 -8px 20px #11152d45;
+}
+@media(prefers-reduced-motion:reduce){.p-orb .orb-cloud{animation:none!important}.p-orb .orb-ripple{display:none}}
+
+/* El motor solo reemplaza las capas de reserva cuando Canvas está disponible. */
+.orb-fluid-canvas{position:absolute;inset:0;width:100%;height:100%;display:none;pointer-events:none}
+.orb-ball.fluid-ready .orb-fluid-canvas{display:block}
+.orb-ball.fluid-ready .orb-current,.orb-ball.fluid-ready .orb-ripple{visibility:hidden}
+.orb-ball.fluid-ready .orb-cloud{animation:none!important}
