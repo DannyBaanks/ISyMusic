@@ -8,7 +8,15 @@ const enc = new TextEncoder();
 const latin1 = (u8) => String.fromCharCode(...u8);
 const u32 = (u8, o) => ((u8[o] << 24) | (u8[o + 1] << 16) | (u8[o + 2] << 8) | u8[o + 3]) >>> 0;
 const w32 = (u8, o, v) => { u8[o] = (v >>> 24) & 255; u8[o + 1] = (v >>> 16) & 255; u8[o + 2] = (v >>> 8) & 255; u8[o + 3] = v & 255; };
-const syncsafe = (u8, o) => (u8[o] << 21) | (u8[o + 1] << 14) | (u8[o + 2] << 7) | u8[o + 3];
+const MAX_SYNCSAFE = 0x0fffffff; // 28 bits (268,435,455)
+const MAX_ID3_FRAMES = 4096;
+/** Lee un entero syncsafe ID3v2 de 28 bits; devuelve -1 si falta algún byte o algún bit 7 está en 1. */
+export function readSyncsafe(u8, o) {
+  if (!u8 || o < 0 || o + 4 > u8.length) return -1;
+  const b0 = u8[o], b1 = u8[o + 1], b2 = u8[o + 2], b3 = u8[o + 3];
+  if ((b0 | b1 | b2 | b3) & 0x80) return -1;
+  return ((b0 << 21) | (b1 << 14) | (b2 << 7) | b3) >>> 0;
+}
 const wSync = (u8, o, v) => { u8[o] = (v >>> 21) & 127; u8[o + 1] = (v >>> 14) & 127; u8[o + 2] = (v >>> 7) & 127; u8[o + 3] = v & 127; };
 const fourcc = (s) => Uint8Array.from(s, (c) => c.charCodeAt(0)); // \xa9nam: 4 bytes latin-1, no UTF-8
 const cat = (parts) => { const n = parts.reduce((a, p) => a + p.length, 0); const o = new Uint8Array(n); let i = 0; for (const p of parts) { o.set(p, i); i += p.length; } return o; };
@@ -46,35 +54,41 @@ function patchID3v1(tail, tags) {
 }
 
 export async function writeID3(file, tags, { canCreate = true } = {}) {
-  const head = await bytes(file, 0, 10);
-  const has = latin1(head.subarray(0, 3)) === 'ID3';
+  const head = await bytes(file, 0, Math.min(10, file.size));
+  const has = head.length >= 3 && latin1(head.subarray(0, 3)) === 'ID3';
   let ver = 3, frames = [], oldEnd = 0, oldBodySize = 0;
   if (has) {
+    if (head.length < 10) return { skip: 'Cabecera ID3 truncada' };
     ver = head[3];
     const flags = head[5];
     if (ver !== 3 && ver !== 4) return { skip: `ID3v2.${ver} no soportado para escritura` };
     if (flags & 0x80) return { skip: 'ID3 con desincronización: no se reescribe' };
     if (flags & 0x40) return { skip: 'ID3 con cabecera extendida: no se reescribe' };
     if (ver === 4 && flags & 0x10) return { skip: 'ID3v2.4 con pie: no se reescribe' };
-    oldBodySize = syncsafe(head, 6);
+    oldBodySize = readSyncsafe(head, 6);
+    if (oldBodySize < 0) return { skip: 'Tamaño syncsafe de cabecera ID3 inválido' };
     oldEnd = 10 + oldBodySize;
     if (oldEnd > file.size) return { skip: 'Etiqueta ID3 truncada' };
     const u8 = await bytes(file, 10, oldEnd);
     const drop = new Set(pick(tags).map((k) => ID3_ID[k]));
-    let o = 0;
+    let o = 0, count = 0;
     while (o + 10 <= u8.length) {
+      if (++count > MAX_ID3_FRAMES) return { skip: 'Demasiadas tramas ID3' };
       const id = latin1(u8.subarray(o, o + 4));
       if (!/^[A-Z0-9]{4}$/.test(id)) break; // padding
-      const fs = ver === 4 ? syncsafe(u8, o + 4) : u32(u8, o + 4);
-      if (o + 10 + fs > u8.length) return { skip: 'Trama ID3 corrupta' };
-      if (!drop.has(id)) frames.push(u8.slice(o, o + 10 + fs)); // copia exacta (flags incluidos)
-      o += 10 + fs;
+      const fs = ver === 4 ? readSyncsafe(u8, o + 4) : u32(u8, o + 4);
+      if (fs < 0) return { skip: 'Tamaño syncsafe de trama ID3 inválido' };
+      const next = o + 10 + fs;
+      if (next <= o || next > u8.length) return { skip: 'Trama ID3 corrupta' };
+      if (!drop.has(id)) frames.push(u8.slice(o, next)); // copia exacta (flags incluidos)
+      o = next;
     }
   } else if (!canCreate) return { skip: 'El archivo no tiene etiqueta ID3' };
   for (const k of pick(tags)) if (tags[k]) frames.push(textFrame(ver, ID3_ID[k], tags[k]));
   const body = cat(frames);
   // Si cabe en el espacio anterior se reutiliza el relleno: el audio no se desplaza.
   const size = has && body.length <= oldBodySize ? oldBodySize : body.length + 1024;
+  if (size > MAX_SYNCSAFE) return { skip: 'Etiqueta ID3 excede el límite syncsafe' };
   const tag = new Uint8Array(10 + size); tag.set(fourcc('ID3'), 0); tag[3] = ver; tag[4] = 0; tag[5] = 0; wSync(tag, 6, size); tag.set(body, 10);
   const parts = [tag];
   let audioEnd = file.size;
