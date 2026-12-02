@@ -1,4 +1,4 @@
-import { db, saveAudio, loadAudio, deleteAudio, removeAudio, audioBackend } from './db.js';
+import { db, saveAudio, loadAudio, deleteAudio, removeAudio, audioBackend, wipeLibraryData, setDbBlockedHandler } from './db.js';
 import { readMeta } from './meta.js';
 import { identify, fetchCover, mergeMatch } from './enrich.js';
 import { runDiscovery, testConnection, normalizeRelay, validMbid, POLICY } from './discovery.js';
@@ -6,7 +6,7 @@ import { createOrbVisualizer } from './orb.js';
 import { createDspRoute } from './dsp-route.js';
 import { FEATURES } from './features.js';
 import { attachLongPress, describeItem, PRESSABLE } from './longpress.js';
-import { queueInsert } from './queue-ops.js';
+import { queueInsert, queueShuffleToggle, queueRemoveTrack, restoreQueueState } from './queue-ops.js';
 import { pickKeeper, transferRefs } from './dupes.js';
 import { BUILD } from './build-info.js';
 import { createLoader, sniffContainer, classify, explain, buildDiagnostic, formatDiagnostic, pushBounded } from './playback.js';
@@ -15,8 +15,10 @@ import { createMbCache, cachedIdentify } from './mb-cache.js';
 import { createExclusive, commitTrack } from './importer.js';
 import { installViewportFix } from './viewport.js';
 import { writeTags, applyLibraryEdit, remapIds, rehashTrack, resumeRehash } from './tag-write.js';
+import { validateCatalogBackup } from './backup.js';
 
 installViewportFix(); // alto real de la PWA en iPhone (ver viewport.js)
+setDbBlockedHandler((msg) => toast(msg));
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const norm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
@@ -60,7 +62,7 @@ async function persistState(extra = {}) {
   const c = cur(), owned = c && loader.loadedId === c.id;
   const prev = owned ? null : await db.get('kv', 'state').catch(() => null);
   const pos = owned ? audio.currentTime || 0 : (prev && prev.queue?.[prev.qi] === c?.id ? prev.pos || 0 : 0);
-  await db.put('kv', { queue: S.queue, qi: S.qi, shuffle: S.shuffle, repeat: S.repeat, pos, trackId: c?.id || null, history: S.history.slice(0, 200), ...extra }, 'state');
+  await db.put('kv', { queue: S.queue, qi: S.qi, origQueue: S.shuffle ? S.origQueue || [] : [], shuffle: S.shuffle, repeat: S.repeat, pos, trackId: c?.id || null, history: S.history.slice(0, 200), ...extra }, 'state');
 }
 let saveT; const saveSoon = () => { clearTimeout(saveT); saveT = setTimeout(persistState, 600); };
 
@@ -76,15 +78,27 @@ function coverHTML(t, cls = '') {
   return `<div class="cover gen ${cls}" style="--h:${hue(key)}"><span>${esc(t ? initials(t) : '')}</span></div>`;
 }
 const coverInflight = new Map();
-// Un solo Object URL por portada aunque varias vistas la pidan a la vez; se revoca al reemplazarla.
+const MAX_COVER_URLS = 250;
+// Un solo Object URL por portada aunque varias vistas la pidan a la vez; acotado LRU y se revoca al reemplazarla.
 function getCoverURL(id) {
-  if (coverURL.has(id)) return Promise.resolve(coverURL.get(id));
+  if (coverURL.has(id)) {
+    const existing = coverURL.get(id);
+    coverURL.delete(id); coverURL.set(id, existing); // refrescar posición LRU
+    return Promise.resolve(existing);
+  }
   let p = coverInflight.get(id); if (p) return p;
   p = db.get('covers', id).then((b) => {
     if (coverInflight.get(id) !== p) return getCoverURL(id); // invalidada mientras se leía: releer
     coverInflight.delete(id);
     const u = b ? URL.createObjectURL(b) : '';
-    coverURL.set(id, u); return u;
+    coverURL.set(id, u);
+    if (coverURL.size > MAX_COVER_URLS) {
+      const activeId = cur()?.id;
+      for (const oldest of coverURL.keys()) {
+        if (oldest !== id && oldest !== activeId) { dropCover(oldest); break; }
+      }
+    }
+    return u;
   }, (e) => { if (coverInflight.get(id) === p) coverInflight.delete(id); throw e; });
   coverInflight.set(id, p);
   return p;
@@ -128,11 +142,11 @@ function groupBy(key) {
 const view = $('#view');
 function row(t, ctx) {
   const c = cur(), isCur = c && c.id === t.id;
-  return `<div class="row ${isCur ? 'cur' : ''}" data-play="${t.id}" data-ctx="${ctx}" role="button">
+  return `<div class="row ${isCur ? 'cur' : ''}" data-play="${esc(t.id)}" data-ctx="${esc(ctx)}" role="button">
     ${coverHTML(t)}
     <div class="tx"><b>${esc(t.title)}</b><span>${t.fav ? '<span class="fav-dot" style="display:inline">&#9829;</span> ' : ''}${esc(t.artist || 'Artista desconocido')}</span></div>
     ${isCur ? EQ(!audio.paused) : `<span class="dur">${t.duration ? fmt(t.duration) : ''}</span>`}
-    <button class="ic more" data-menu="${t.id}" aria-label="Más">${I.more}</button>
+    <button class="ic more" data-menu="${esc(t.id)}" aria-label="Más">${I.more}</button>
   </div>`;
 }
 let ctxLists = {};
@@ -182,10 +196,10 @@ function renderHome() {
   h += `<div class="quick"><button data-act="shuffleAll">${I.shuffle} Aleatorio</button><button data-act="favs">${I.heart} Favoritos</button></div>`;
   const hist = S.history.map((id) => S.tracks.get(id)).filter(Boolean);
   const seen = new Set(), recentPlayed = hist.filter((t) => !seen.has(t.id) && seen.add(t.id)).slice(0, 12);
-  if (recentPlayed.length) h += `<h3>Continuar escuchando</h3><div class="rail">${recentPlayed.map((t) => tile(t.title, t.artist, t, `data-play="${t.id}" data-ctx="recent"`)).join('')}</div>`, ctxLists.recent = recentPlayed.map((t) => t.id);
+  if (recentPlayed.length) h += `<h3>Continuar escuchando</h3><div class="rail">${recentPlayed.map((t) => tile(t.title, t.artist, t, `data-play="${esc(t.id)}" data-ctx="recent"`)).join('')}</div>`, ctxLists.recent = recentPlayed.map((t) => t.id);
   const added = sorted(all, 'added').slice(0, 12);
   ctxLists.added = added.map((t) => t.id);
-  h += `<h3>Añadidas recientemente</h3><div class="rail">${added.map((t) => tile(t.title, t.artist, t, `data-play="${t.id}" data-ctx="added"`)).join('')}</div>`;
+  h += `<h3>Añadidas recientemente</h3><div class="rail">${added.map((t) => tile(t.title, t.artist, t, `data-play="${esc(t.id)}" data-ctx="added"`)).join('')}</div>`;
   const favs = all.filter((t) => t.fav);
   if (favs.length) h += `<h3>Favoritos <button data-act="favs">Ver todo</button></h3>${rows(favs.slice(0, 5), 'favs5')}`;
   const plays = new Map(); for (const t of all) if (t.plays) { const a = t.artist || '—'; plays.set(a, (plays.get(a) || 0) + t.plays); }
@@ -218,7 +232,7 @@ function renderLibrary() {
   if (seg === 'folders') return h + `<div class="rows">${groupBy('folder').map(([f, ts]) => `<button class="row" data-open="folder" data-key="${esc(f)}"><div class="cover gen" style="--h:${hue(f)}"><span>/</span></div><div class="tx"><b>${esc(f)}</b><span>${ts.length} canciones</span></div></button>`).join('')}</div>`;
   if (seg === 'playlists') {
     h += `<button class="row" data-act="newPl"><div class="cover gen" style="--h:140"><span>+</span></div><div class="tx"><b>Nueva playlist</b><span>Crea una lista con tus canciones</span></div></button>`;
-    return h + S.playlists.map((p) => `<button class="row" data-open="playlist" data-key="${p.id}">${coverHTML(S.tracks.get(p.trackIds[0]))}<div class="tx"><b>${esc(p.name)}</b><span>${p.trackIds.length} canciones</span></div></button>`).join('');
+    return h + S.playlists.map((p) => `<button class="row" data-open="playlist" data-key="${esc(p.id)}">${coverHTML(S.tracks.get(p.trackIds[0]))}<div class="tx"><b>${esc(p.name)}</b><span>${p.trackIds.length} canciones</span></div></button>`).join('');
   }
   return h;
 }
@@ -233,7 +247,7 @@ function renderSub() {
   const { kind, key } = S.sub; const { name, ts } = subTracks();
   const lead = ts.find((t) => t.hasCover) || ts[0];
   const label = { artist: 'Artista', album: 'Álbum', folder: 'Carpeta', playlist: 'Playlist' }[kind];
-  let h = `<div class="top"><button class="ic" data-act="back" aria-label="Volver"><svg viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></svg></button>${kind === 'playlist' ? `<button class="ic" data-act="delPl" data-key="${key}" aria-label="Borrar playlist">${I.trash}</button>` : ''}</div>`;
+  let h = `<div class="top"><button class="ic" data-act="back" aria-label="Volver"><svg viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></svg></button>${kind === 'playlist' ? `<button class="ic" data-act="delPl" data-key="${esc(key)}" aria-label="Borrar playlist">${I.trash}</button>` : ''}</div>`;
   h += `<div style="display:flex;gap:16px;align-items:flex-end;margin:6px 0 18px">${lead ? coverHTML(lead, kind === 'artist' ? 'round' : '').replace('class="cover', `style="width:120px;${kind === 'artist' ? 'border-radius:50%' : ''}" class="cover`) : ''}<div style="min-width:0"><div class="sub">${label}</div><h1 style="margin:2px 0 4px;font-size:24px;overflow-wrap:anywhere">${esc(name)}</h1><div class="sub">${ts.length} canciones · ${fmt(ts.reduce((a, t) => a + (t.duration || 0), 0))}</div></div></div>`;
   if (!ts.length) return h + `<div class="empty"><b>Lista vacía</b>Añade canciones desde el menú ··· de cualquier canción.</div>`;
   h += `<div class="quick" style="margin-bottom:10px"><button data-act="playCtx" data-ctx="sub">${I.play} Reproducir</button><button data-act="shuffleCtx" data-ctx="sub">${I.shuffle} Aleatorio</button></div>`;
@@ -261,7 +275,7 @@ function renderResults() {
   let h = '';
   if (artists.length) h += `<h3>Artistas</h3><div class="rail">${artists.map(([a, ts]) => tile(a, 'Artista', ts.find((t) => t.hasCover) || ts[0], `data-open="artist" data-key="${esc(a)}"`, true)).join('')}</div>`;
   if (albums.length) h += `<h3>Álbumes</h3><div class="rail">${albums.map(([a, ts]) => tile(a, ts[0].artist, ts.find((t) => t.hasCover) || ts[0], `data-open="album" data-key="${esc(a)}"`)).join('')}</div>`;
-  if (pls.length) h += `<h3>Playlists</h3>${pls.map((p) => `<button class="row" data-open="playlist" data-key="${p.id}">${coverHTML(S.tracks.get(p.trackIds[0]))}<div class="tx"><b>${esc(p.name)}</b><span>${p.trackIds.length} canciones</span></div></button>`).join('')}`;
+  if (pls.length) h += `<h3>Playlists</h3>${pls.map((p) => `<button class="row" data-open="playlist" data-key="${esc(p.id)}">${coverHTML(S.tracks.get(p.trackIds[0]))}<div class="tx"><b>${esc(p.name)}</b><span>${p.trackIds.length} canciones</span></div></button>`).join('')}`;
   if (songs.length) h += `<h3>Canciones</h3>${rows(sorted(songs, 'title').slice(0, 200), 'search')}`;
   box.innerHTML = h || `<div class="empty"><pre>  ( · _ · )\n   &lt;)   )&gt;\n    /   \\</pre><b>Sin resultados para "${esc(S.q)}"</b>Prueba con otra palabra o revisa la ortografía.</div>`;
   hydrate(box);
@@ -331,13 +345,17 @@ async function renderSettings() {
   </div>`;
 }
 
+let renderSeq = 0;
 async function render(keepScroll) {
+  const my = ++renderSeq;
   const y = view.scrollTop;
   rowsKeep = keepScroll ? view.querySelectorAll('.row[data-play]').length : 0;
   pendingRows.clear(); moreIO.disconnect();
   ctxLists = Object.fromEntries(Object.entries(ctxLists).filter(([k]) => k === 'queueSrc'));
   const r = { home: renderHome, library: renderLibrary, search: renderSearch, settings: renderSettings, discovery: renderDiscovery }[S.tab];
-  view.innerHTML = await r();
+  const html = await r();
+  if (my !== renderSeq) return; // un render más reciente ya tomó el control
+  view.innerHTML = html;
   if (S.tab === 'search') { renderResults(); }
   hydrate(view);
   document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === S.tab));
@@ -391,6 +409,12 @@ async function importBatch(files) {
       // Audio -> portada -> catálogo; si falla un paso se revierte lo escrito por ESTA importación.
       const t = await commitTrack({ id, file, meta: m, deps: {
         saveAudio, removeAudio, putCover: (k, b) => db.put('covers', b, k), delCover: (k) => db.del('covers', k), putTrack: (x) => db.put('tracks', strip(x)),
+        canReclaimOrphan: async (oid) => {
+          if (await db.get('tracks', oid)) return false;
+          const pend = await db.get('kv', 'rehash').catch(() => null);
+          if (pend && (pend.newId === oid || pend.oldId === oid)) return false;
+          return true;
+        },
       }, build: (storage) => ({
         id, title: m.title, artist: m.artist, album: m.album, albumArtist: m.albumArtist, genre: m.genre, year: m.year,
         duration: m.duration, format: (file.name.split('.').pop() || '').toLowerCase(), mime: file.type, container, size: file.size,
@@ -495,9 +519,8 @@ function prev() {
 }
 function toggle() { if (!cur()) return; if (loader.loadedId !== cur().id || playErr) { if (playErr) loader.invalidate(); return loadTrack(cur()); } audio.paused ? audio.play().catch((e) => { const c = classify({ error: e }); if (c !== 'AUTOPLAY_BLOCKED' && c !== 'SUPERSEDED') reportPlayError(cur(), { code: c, error: e }); }) : audio.pause(); }
 function toggleShuffle() {
-  const c = S.queue[S.qi]; S.shuffle = !S.shuffle;
-  if (S.shuffle) { const rest = S.queue.filter((_, i) => i !== S.qi).sort(() => Math.random() - .5); S.queue = [c, ...rest]; S.qi = 0; }
-  else if (S.origQueue) { S.queue = S.origQueue.slice(); S.qi = Math.max(0, S.queue.indexOf(c)); }
+  const r = queueShuffleToggle({ queue: S.queue, qi: S.qi, origQueue: S.origQueue, shuffle: S.shuffle });
+  S.queue = r.queue; S.qi = r.qi; S.origQueue = r.origQueue; S.shuffle = r.shuffle;
   updateUI(); saveSoon(); toast(S.shuffle ? 'Aleatorio activado' : 'Aleatorio desactivado');
 }
 function cycleRepeat() { S.repeat = { off: 'all', all: 'one', one: 'off' }[S.repeat]; updateUI(); saveSoon(); toast({ off: 'Repetir: no', all: 'Repetir cola', one: 'Repetir canción' }[S.repeat]); }
@@ -528,8 +551,15 @@ function positionState() {
 
 // ---------------- UI del reproductor ----------------
 const mini = $('#mini'), player = $('#player');
-const orb = createOrbVisualizer({ player, audio, onNeedDSP: () => showDSPHelp(), live: () => dsp.route === 'dsp' });
-// Sin DSP en la PWA no hay visualizador: el botón desaparece (el panel ya queda oculto sin analizador).
+// Sin DSP en la PWA no se instancia el visualizador (cero listeners y cero trabajo residual).
+const noopOrb = {
+  sync() {}, setCover() {}, attach() {}, detach() {}, setEnabled() {},
+  get attached() { return false; }, get enabled() { return false; }, get running() { return false; },
+  stats: () => ({ samples: 0, avgWorkMs: 0, maxWorkMs: 0, seconds: 0 }), resetStats() {},
+};
+const orb = FEATURES.dsp
+  ? createOrbVisualizer({ player, audio, onNeedDSP: () => showDSPHelp(), live: () => dsp.route === 'dsp' })
+  : noopOrb;
 if (!FEATURES.dsp) player.querySelector('.orb-toggle')?.remove();
 function showDSPHelp() {
   const m = document.createElement('div'); m.className = 'menu';
@@ -671,8 +701,25 @@ function menu(t, opts = {}) {
     else if (k === 'unpl') { const p = S.playlists.find((x) => x.id === S.sub.key); p.trackIds = p.trackIds.filter((x) => x !== t.id); await db.put('playlists', p); render(true); }
     else if (k === 'del') {
       if (!confirm(`¿Quitar «${t.title}» de la app? El archivo original no se toca.`)) return;
-      await deleteAudio(t); S.tracks.delete(t.id);
-      S.queue = S.queue.filter((x) => x !== t.id); if (S.qi >= S.queue.length) S.qi = S.queue.length - 1;
+      const wasPlaying = !audio.paused && cur()?.id === t.id;
+      const delRes = await deleteAudio(t);
+      if (delRes?.audioError) {
+        const gc = (await db.get('kv', 'audioGC').catch(() => null)) || [];
+        gc.push({ id: t.id, storage: t.storage });
+        await db.put('kv', gc, 'audioGC').catch(() => {});
+      }
+      S.tracks.delete(t.id);
+      dropCover(t.id);
+      const r = queueRemoveTrack({ queue: S.queue, qi: S.qi, origQueue: S.origQueue, history: S.history, playlists: S.playlists, enrich: E }, t.id);
+      S.queue = r.queue; S.qi = r.qi; S.origQueue = r.origQueue; S.history = r.history; S.playlists = r.playlists;
+      E.queue = r.enrich.queue; E.review = r.enrich.review;
+      for (const pid of r.changedPlaylists) { const pl = S.playlists.find((x) => x.id === pid); if (pl) await db.put('playlists', pl); }
+      if (r.wasCurrent) {
+        loader.reset();
+        const nextTrack = cur();
+        if (nextTrack) loadTrack(nextTrack, wasPlaying);
+        else if ('mediaSession' in navigator) { navigator.mediaSession.metadata = null; navigator.mediaSession.playbackState = 'none'; }
+      }
       saveSoon(); render(true); updateUI();
     }
   });
@@ -723,7 +770,7 @@ async function newPlaylist(name) {
 function pickPlaylist(t) {
   const m = document.createElement('div'); m.className = 'menu';
   m.innerHTML = `<div><div class="mh"><div><b>Añadir a playlist</b><span>${esc(t.title)}</span></div></div>
-  <button class="mi" data-p="__new">${I.plus} Nueva playlist</button>${S.playlists.map((p) => `<button class="mi" data-p="${p.id}">${I.list} ${esc(p.name)}</button>`).join('')}</div>`;
+  <button class="mi" data-p="__new">${I.plus} Nueva playlist</button>${S.playlists.map((p) => `<button class="mi" data-p="${esc(p.id)}">${I.list} ${esc(p.name)}</button>`).join('')}</div>`;
   document.body.append(m);
   m.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-p]'); if (!b && e.target !== m) return; m.remove(); if (!b) return;
@@ -801,7 +848,20 @@ document.addEventListener('click', async (e) => {
       if (EQS.on) enableDSP(); else disableDSP();
       render(true);
     },
-    wipe: async () => { if (importLock.busy) return toast('Espera a que termine la importación'); if (!confirm('¿Borrar TODA la biblioteca de esta app? Tus archivos originales no se tocan.')) return; audio.pause(); for (const t of list()) await deleteAudio(t); S.tracks.clear(); S.queue = []; S.qi = -1; await persistState(); render(); updateUI(); },
+    wipe: async () => {
+      if (importLock.busy) return toast('Espera a que termine la importación');
+      if (!confirm('¿Borrar TODA la biblioteca de esta app? Tus archivos originales no se tocan.')) return;
+      E.queue = []; E.review = []; E.ctrl?.abort();
+      Object.assign(E, { total: 0, ok: 0, none: 0, paused: false, error: '' }); E.force.clear();
+      loader.reset();
+      for (const id of [...coverURL.keys()]) dropCover(id);
+      await mbCache.clear().catch(() => {}); // índice en memoria; wipeLibraryData borra también las entradas
+      await wipeLibraryData();
+      S.tracks.clear(); S.playlists = []; S.queue = []; S.origQueue = []; S.qi = -1; S.history = []; S.sub = null;
+      ERRLOG = []; clearPlayError(); sess = null;
+      if ('mediaSession' in navigator) { navigator.mediaSession.metadata = null; navigator.mediaSession.playbackState = 'none'; }
+      await persistState(); render(); updateUI();
+    },
   })[act]?.() ?? ACTIONS_EXTRA[act]?.();
 });
 const ACTIONS_EXTRA = {
@@ -902,19 +962,21 @@ $('#restore').addEventListener('change', async (e) => { const f = e.target.files
 function exportCatalog() {
   const data = { app: 'isymusic', version: 1, exportedAt: new Date().toISOString(), tracks: list().map(strip), playlists: S.playlists, history: S.history };
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' }));
+  const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' }));
+  a.href = url;
   a.download = `isymusic-catalogo-${new Date().toISOString().slice(0, 10)}.json`; a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
   toast('Catálogo exportado (sin audio)');
 }
 async function restoreCatalog(txt) {
   try {
-    const d = JSON.parse(txt); if (d.app !== 'isymusic') throw new Error('No es un respaldo de ISyMusic');
+    const d = validateCatalogBackup(txt);
     let n = 0;
     const byId = (id) => S.tracks.get(id) || list().find((x) => x.prevIds?.includes(id));
-    for (const r of d.tracks || []) { const t = byId(r.id); if (t) { t.fav = r.fav; t.plays = Math.max(t.plays || 0, r.plays || 0); await db.replaceTrack(strip(t)); n++; } }
-    for (const p of d.playlists || []) if (!S.playlists.find((x) => x.id === p.id)) { p.trackIds = [...new Set(p.trackIds.map((i) => byId(i)?.id || i))]; await db.put('playlists', p); S.playlists.push(p); }
-    S.history = [...new Set([...(d.history || []), ...S.history])].slice(0, 200); saveSoon();
-    const missing = (d.tracks || []).length - n;
+    for (const r of d.tracks) { const t = byId(r.id); if (t) { t.fav = r.fav; t.plays = Math.max(t.plays || 0, r.plays || 0); await db.replaceTrack(strip(t)); n++; } }
+    for (const p of d.playlists) if (!S.playlists.find((x) => x.id === p.id)) { p.trackIds = [...new Set(p.trackIds.map((i) => byId(i)?.id || i))]; await db.put('playlists', p); S.playlists.push(p); }
+    S.history = [...new Set([...d.history, ...S.history])].slice(0, 200); saveSoon();
+    const missing = d.tracks.length - n;
     toast(`Restaurado: ${n} canciones${missing ? ` · ${missing} faltan (impórtalas)` : ''}`); render();
   } catch (e) { toast('No se pudo restaurar: ' + e.message); }
 }
@@ -923,7 +985,7 @@ function showDupes() {
   const m = document.createElement('div'); m.className = 'menu';
   const info = (t) => `${esc(t.format.toUpperCase())} · ${bytes(t.size)} · ${fmt(t.duration)} · ${esc(t.fileName)}`;
   m.innerHTML = `<div style="max-height:75vh;overflow:auto"><div class="mh"><div><b>Posibles duplicados</b><span>Toca la copia que quieras quitar. Mismo título y artista, archivo distinto.</span></div></div>
-  ${g.length ? g.map((ts) => ts.map((t) => `<div class="row" data-ddel="${t.id}" role="button">${coverHTML(t)}<div class="tx"><b>${esc(t.title)}</b><span>${info(t)}</span></div><button class="ic more" data-dmenu="${t.id}" aria-label="Más">${I.more}</button></div>`).join('') + '<hr style="border:0;border-top:1px solid var(--line)">').join('') : '<div class="empty"><b>Sin duplicados</b>Todo en orden.</div>'}</div>`;
+  ${g.length ? g.map((ts) => ts.map((t) => `<div class="row" data-ddel="${esc(t.id)}" role="button">${coverHTML(t)}<div class="tx"><b>${esc(t.title)}</b><span>${info(t)}</span></div><button class="ic more" data-dmenu="${esc(t.id)}" aria-label="Más">${I.more}</button></div>`).join('') + '<hr style="border:0;border-top:1px solid var(--line)">').join('') : '<div class="empty"><b>Sin duplicados</b>Todo en orden.</div>'}</div>`;
   document.body.append(m); hydrate(m);
   m.addEventListener('click', (e) => {
     const b = e.target.closest('[data-dmenu]'); if (b) { m.remove(); return menu(S.tracks.get(b.dataset.dmenu)); }
@@ -957,7 +1019,13 @@ async function removeDuplicate(t, keep) {
   for (const p of r.playlists) { await db.put('playlists', p); const i = S.playlists.findIndex((x) => x.id === p.id); if (i > -1) S.playlists[i] = p; }
   Object.assign(keep, r.keepPatch); await db.replaceTrack(strip(keep));
   S.queue = r.queue; S.qi = r.qi; S.history = r.history; S.origQueue = (S.origQueue || []).map((id) => (id === t.id ? keep.id : id)).filter((id, i, a) => a.indexOf(id) === i);
-  await deleteAudio(t); S.tracks.delete(t.id);
+  const delRes = await deleteAudio(t);
+  if (delRes?.audioError) {
+    const gc = (await db.get('kv', 'audioGC').catch(() => null)) || [];
+    gc.push({ id: t.id, storage: t.storage });
+    await db.put('kv', gc, 'audioGC').catch(() => {});
+  }
+  S.tracks.delete(t.id); dropCover(t.id);
   await persistState(); toast('Copia quitada'); render(true); updateUI();
 }
 
@@ -1068,9 +1136,18 @@ function pickCover(t) {
     // Reescalar a 600px (las fotos del iPhone pesan MB); queda solo en este dispositivo.
     const bmp = await createImageBitmap(f).catch(() => null);
     if (!bmp) return toast('No se pudo leer la imagen');
-    const s = Math.min(bmp.width, bmp.height), c = document.createElement('canvas'); c.width = c.height = 600;
-    c.getContext('2d').drawImage(bmp, (bmp.width - s) / 2, (bmp.height - s) / 2, s, s, 0, 0, 600, 600);
-    const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.88));
+    let blob = null;
+    try {
+      const s = Math.min(bmp.width, bmp.height), c = document.createElement('canvas'); c.width = c.height = 600;
+      const ctx = c.getContext('2d');
+      if (ctx) {
+        ctx.drawImage(bmp, (bmp.width - s) / 2, (bmp.height - s) / 2, s, s, 0, 0, 600, 600);
+        blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.88));
+      }
+    } finally {
+      bmp.close?.();
+    }
+    if (!blob) return toast('No se pudo procesar la imagen');
     if (!t.orig) t.orig = { title: t.title, artist: t.artist, album: t.album, year: t.year };
     t.origHadCover = t.origHadCover ?? (t.hasCover && !t.coverSource);
     await db.put('covers', blob, t.id); t.hasCover = true; t.coverSource = 'user'; dropCover(t.id);
@@ -1157,6 +1234,11 @@ async function writeFileTags(t) {
     return 'file';
   } catch (e) {
     console.warn('writeFileTags', e);
+    if (e?.rehashCommitted) {
+      // Commit boundary ya cruzado: no sobrescribir oldId; resumeRehash completará al reiniciar.
+      refreshTrackViews(S.tracks.get(e.newId) || e.track || t);
+      return 'file';
+    }
     return note(`Error al escribir el archivo: ${e.message || e}`);
   }
 }
@@ -1280,21 +1362,24 @@ function showReview() {
   const m = document.createElement('div'); m.className = 'menu';
   m.innerHTML = `<div style="max-height:78vh;overflow:auto"><div class="mh"><div><b>Pendientes de revisión</b><span>Elige la coincidencia correcta o descártala. Nada se aplica sin tu confirmación.</span></div></div>
   ${E.review.map((r) => { const t = S.tracks.get(r.id); if (!t) return ''; return `<div style="padding:8px 10px 14px;border-bottom:1px solid var(--line)"><b>${esc(t.title)}</b> <span class="sub">${esc(t.artist || '—')} · ${fmt(t.duration)}</span>
-    ${r.candidates.map((c, i) => `<button class="mi" data-rv="${r.id}" data-i="${i}">[ ] ${esc(c.title)} — ${esc(c.artist)}${c.album ? ' · ' + esc(c.album) : ''} · ${c.length ? fmt(c.length / 1000) : '?'}</button>`).join('')}
-    <button class="mi" data-rv="${r.id}" data-i="-1" style="color:var(--tx3)">[x] Ninguna, conservar lo actual</button></div>`; }).join('') || '<div class="empty"><b>Nada pendiente</b></div>'}</div>`;
+    ${r.candidates.map((c, i) => `<button class="mi" data-rv="${esc(r.id)}" data-i="${i}">[ ] ${esc(c.title)} — ${esc(c.artist)}${c.album ? ' · ' + esc(c.album) : ''} · ${c.length ? fmt(c.length / 1000) : '?'}</button>`).join('')}
+    <button class="mi" data-rv="${esc(r.id)}" data-i="-1" style="color:var(--tx3)">[x] Ninguna, conservar lo actual</button></div>`; }).join('') || '<div class="empty"><b>Nada pendiente</b></div>'}</div>`;
   document.body.append(m);
   m.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-rv]'); if (!b) { if (e.target === m) m.remove(); return; }
     const id = b.dataset.rv, i = +b.dataset.i, r = E.review.find((x) => x.id === id);
+    if (!r) { m.remove(); return; }
     E.review = E.review.filter((x) => x.id !== id); saveEnrich(); m.remove();
-    if (i >= 0) { E.force.add(id); E.queue = [id, ...E.queue]; E.total = Math.max(E.total, 1); E.reviewPick = { id, recording: r.candidates[i].id }; }
-    if (i >= 0) runEnrichPick(id, r.candidates[i]); else render(true);
+    if (i >= 0 && r.candidates[i]) { E.force.add(id); E.queue = [id, ...E.queue]; E.total = Math.max(E.total, 1); E.reviewPick = { id, recording: r.candidates[i].id }; runEnrichPick(id, r.candidates[i]); }
+    else render(true);
   });
 }
 async function runEnrichPick(id, c) {
   // Re-identificar usando el título/artista elegidos (la búsqueda devolverá esa grabación como coincidencia exacta).
   const t = S.tracks.get(id); E.queue = E.queue.filter((x) => x !== id);
+  if (!t || !c) return;
   const r = await identify({ ...t, title: c.title, artist: c.artist, duration: c.length ? c.length / 1000 : t.duration }).catch((e) => ({ status: 'err', e }));
+  if (S.tracks.get(id) !== t) return; // pista eliminada o rehasheada mientras se consultaba
   if (r.status === 'match') { E.force.add(id); await applyMatch(t, r.data); E.force.delete(id); mbCache.set(t, r); toast('Información aplicada'); }
   else toast('No se pudo aplicar; queda como estaba');
   mini.dataset.id = ''; updateUI(); render(true);
@@ -1387,8 +1472,8 @@ document.addEventListener('click', async (e) => {
   const fb = e.target.closest('[data-dsfb]'); if (!fb) return;
   const k = fb.dataset.k, r = DS.recs.find((x) => x.key === k), kind = fb.dataset.dsfb;
   if (kind === 'save') DS.saved = DS.saved.includes(k) ? DS.saved.filter((x) => x !== k) : [...DS.saved, k];
-  if (kind === 'no') { DS.hidden.push(k); DS.feedback[`${r.artist} — ${r.title}`] = 'no_interesa'; }
-  if (kind === 'more') { DS.feedback[`${r.artist} — ${r.title}`] = 'mas_como_esta'; saveDS(); if (!DS.key || !DS.relay) return render(true); return dsRun(`Más como "${r.title}" de ${r.artist}. Recomiéndame música parecida que no tenga.`); }
+  if (kind === 'no' && r) { DS.hidden.push(k); DS.feedback[`${r.artist} — ${r.title}`] = 'no_interesa'; }
+  if (kind === 'more' && r) { DS.feedback[`${r.artist} — ${r.title}`] = 'mas_como_esta'; saveDS(); if (!DS.key || !DS.relay) return render(true); return dsRun(`Más como "${r.title}" de ${r.artist}. Recomiéndame música parecida que no tenga.`); }
   saveDS(); render(true);
 });
 document.addEventListener('input', (e) => { if (e.target.matches('[data-dsexp]')) { DS.explore = e.target.value / 100; e.target.nextElementSibling.textContent = e.target.value + '%'; saveDS(); } });
@@ -1425,7 +1510,7 @@ Object.assign(ACTIONS_EXTRA, {
     st = await db.get('kv', 'state');
     for (const t of ts) { t._n = norm(`${t.title} ${t.artist} ${t.album}`); S.tracks.set(t.id, t); }
     S.playlists = pls.sort((a, b) => a.createdAt - b.createdAt);
-    if (st) { Object.assign(S, { queue: (st.queue || []).filter((id) => S.tracks.has(id)), shuffle: st.shuffle, repeat: st.repeat || 'off', history: st.history || [] }); S.qi = Math.min(st.qi, S.queue.length - 1); S.origQueue = S.queue.slice(); }
+    if (st) Object.assign(S, restoreQueueState(st, (id) => S.tracks.has(id)));
   } catch (e) { console.error(e); toast('No se pudo abrir la biblioteca'); }
   try { ERRLOG = (await db.get('kv', 'errlog')) || []; } catch {}
   try { Object.assign(E, (await db.get('kv', 'enrich')) || {}); E.force = new Set(); } catch {}

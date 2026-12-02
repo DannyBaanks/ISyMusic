@@ -81,7 +81,12 @@ async function readMP4(file) {
 }
 
 // ---------- ID3v2 ----------
-const syncsafe = (u8, o) => (u8[o] << 21) | (u8[o + 1] << 14) | (u8[o + 2] << 7) | u8[o + 3];
+const readSyncsafe = (u8, o) => {
+  if (!u8 || o < 0 || o + 4 > u8.length) return -1;
+  const b0 = u8[o], b1 = u8[o + 1], b2 = u8[o + 2], b3 = u8[o + 3];
+  if ((b0 | b1 | b2 | b3) & 0x80) return -1;
+  return ((b0 << 21) | (b1 << 14) | (b2 << 7) | b3) >>> 0;
+};
 
 function decText(enc, u8) {
   let s;
@@ -93,30 +98,36 @@ function decText(enc, u8) {
 }
 
 async function readID3(file) {
+  if (file.size < 10) return null;
   const h = await slice(file, 0, 10);
-  if (latin1(h.subarray(0, 3)) !== 'ID3') return null;
+  if (h.length < 10 || latin1(h.subarray(0, 3)) !== 'ID3') return null;
   const ver = h[3];
-  const size = syncsafe(h, 6);
+  if (ver !== 3 && ver !== 4) return null;
+  const size = readSyncsafe(h, 6);
+  if (size < 0 || 10 + size > file.size) return null;
   const u8 = await slice(file, 10, 10 + size);
   const out = {};
   const map = { TIT2: 'title', TPE1: 'artist', TALB: 'album', TPE2: 'albumArtist', TCON: 'genre', TYER: 'year', TDRC: 'year' };
-  let o = 0;
-  while (o + 10 <= u8.length) {
+  let o = 0, frames = 0;
+  while (o + 10 <= u8.length && ++frames <= 4096) {
     const id = latin1(u8.subarray(o, o + 4));
     if (!/^[A-Z0-9]{4}$/.test(id)) break;
-    const fs = ver === 4 ? syncsafe(u8, o + 4) : u32(u8, o + 4);
-    const body = u8.subarray(o + 10, o + 10 + fs);
-    if (map[id]) out[map[id]] = decText(body[0], body.subarray(1));
-    else if (id === 'APIC' && !out.cover) {
+    const fs = ver === 4 ? readSyncsafe(u8, o + 4) : u32(u8, o + 4);
+    if (fs < 0) break;
+    const next = o + 10 + fs;
+    if (next <= o || next > u8.length) break;
+    const body = u8.subarray(o + 10, next);
+    if (map[id] && body.length > 0) out[map[id]] = decText(body[0], body.subarray(1));
+    else if (id === 'APIC' && !out.cover && body.length > 4) {
       const enc = body[0];
       let p = 1; while (p < body.length && body[p] !== 0) p++;
       const mime = latin1(body.subarray(1, p)) || 'image/jpeg';
       p += 2; // \0 + picture type
       if (enc === 1 || enc === 2) { while (p + 1 < body.length && !(body[p] === 0 && body[p + 1] === 0)) p += 2; p += 2; }
       else { while (p < body.length && body[p] !== 0) p++; p++; }
-      out.cover = new Blob([body.slice(p)], { type: mime.includes('/') ? mime : 'image/' + mime.toLowerCase() });
+      if (p < body.length) out.cover = new Blob([body.slice(p)], { type: mime.includes('/') ? mime : 'image/' + mime.toLowerCase() });
     }
-    o += 10 + fs;
+    o = next;
   }
   if (out.genre) out.genre = out.genre.replace(/^\((\d+)\)$/, '').trim() || undefined;
   return out;

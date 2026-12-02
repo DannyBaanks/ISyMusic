@@ -17,7 +17,7 @@ const INTEGRITY = {};
 // @@INTEGRITY_END@@
 const P = 'isymusic-shell-';
 const V = BUILD.cache;
-const SHELL = ['index.html', 'app.css', 'app.js', 'build-info.js', 'build.json', 'db.js', 'meta.js', 'enrich.js', 'discovery.js', 'orb.js', 'orb-fluid.js', 'orb-fluid.css', 'smoke-sim.js', 'smoke-renderer.js', 'dsp-route.js', 'features.js', 'viewport.js', 'playback.js', 'mb-cache.js', 'update.js', 'importer.js', 'tag-write.js', 'ipa-link.js', 'longpress.js', 'queue-ops.js', 'dupes.js', 'manifest.webmanifest', 'guia-discovery.html', 'guide/discovery-conectar.png', 'icons/icon.svg', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
+const SHELL = ['index.html', 'app.css', 'app.js', 'backup.js', 'build-info.js', 'build.json', 'db.js', 'meta.js', 'enrich.js', 'discovery.js', 'orb.js', 'orb-fluid.js', 'orb-fluid.css', 'smoke-sim.js', 'smoke-renderer.js', 'dsp-route.js', 'features.js', 'viewport.js', 'playback.js', 'mb-cache.js', 'update.js', 'importer.js', 'tag-write.js', 'ipa-link.js', 'longpress.js', 'queue-ops.js', 'dupes.js', 'manifest.webmanifest', 'guia-discovery.html', 'guide/discovery-conectar.png', 'icons/icon.svg', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 const SCOPE = new URL(self.registration.scope);
 const inScope = (u) => u.origin === SCOPE.origin && u.pathname.startsWith(SCOPE.pathname);
 const LEGACY = /^isymusic-shell-v\d+$/;
@@ -65,6 +65,15 @@ self.addEventListener('message', (e) => {
   else if (m.type === 'GET_BUILD') e.ports[0]?.postMessage({ ...BUILD });
 });
 
+const SHELL_SET = new Set(SHELL);
+const cacheableRuntimePath = (rel, search) => !search && (SHELL_SET.has(rel) || (rel.startsWith('ipa/') && !rel.includes('..')));
+const canStoreResponse = (r) => {
+  if (!r || !r.ok || r.type !== 'basic') return false;
+  const cc = (r.headers?.get?.('cache-control') || '').toLowerCase();
+  if (cc.includes('no-store') || cc.includes('private')) return false;
+  return true;
+};
+
 self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET') return;
@@ -81,10 +90,12 @@ self.addEventListener('fetch', (e) => {
     const c = await caches.open(V);
     const hit = await c.match(req, { ignoreSearch: false }) || (url.search ? null : await c.match(rel));
     if (hit) return hit;
-    // Fuera del precache (p. ej. ipa/*): red primero, copia en la caché de ESTE build.
+    // Fuera del precache: red primero, y solo guarda rutas explícitamente permitidas (sin query ni no-store).
     try {
       const r = await fetch(req);
-      if (r.ok && r.type === 'basic') c.put(req, r.clone());
+      if (cacheableRuntimePath(rel, url.search) && canStoreResponse(r)) {
+        c.put(req, r.clone()).catch(() => {});
+      }
       return r;
     } catch (err) {
       const any = await c.match(req, { ignoreSearch: true });

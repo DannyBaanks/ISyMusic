@@ -8,6 +8,27 @@ const norm = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toL
 const VERSION_WORDS = /\b(live|remix|remaster(ed)?|acoustic|demo|edit|version|instrumental|mix|en vivo|directo)\b/;
 
 let last = 0;
+let mbGate = Promise.resolve();
+
+/** Escapa texto para ser interpolado dentro de una frase entrecomillada Lucene ("..."). */
+export function escapeLucene(s) {
+  return String(s || '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/([\\"])/g, '\\$1').trim();
+}
+
+/** Parsea Retry-After en segundos o fecha HTTP. Siempre devuelve un entero finito en [0, maxMs]. */
+export function parseRetryAfter(value, now = Date.now(), maxMs = 60_000) {
+  if (value == null) return 0;
+  const s = String(value).trim();
+  if (!s) return 0;
+  if (/^\d+(?:\.\d+)?$/.test(s)) {
+    const ms = Math.round(Number(s) * 1000);
+    return Number.isFinite(ms) ? Math.max(0, Math.min(maxMs, ms)) : 0;
+  }
+  const ts = Date.parse(s);
+  if (!Number.isFinite(ts)) return 0;
+  return Math.max(0, Math.min(maxMs, ts - now));
+}
+
 /** Espera cancelable: un abort durante la espera corta en el acto (no tras el siguiente fetch). */
 export function sleep(ms, signal) {
   return new Promise((res, rej) => {
@@ -17,15 +38,31 @@ export function sleep(ms, signal) {
     signal?.addEventListener('abort', on, { once: true });
   });
 }
+
+function acquireSlot(signal) {
+  const prev = mbGate;
+  let release;
+  mbGate = new Promise((r) => { release = r; });
+  return (async () => {
+    try {
+      await prev;
+      const wait = Math.max(0, last + 1100 - Date.now());
+      if (wait) await sleep(wait, signal);
+      last = Date.now();
+    } finally {
+      release();
+    }
+  })();
+}
+
 export async function mbFetch(path, signal, fetchImpl = fetch) {
   for (let attempt = 0; attempt < 5; attempt++) {
-    const wait = Math.max(0, last + 1100 - Date.now());
-    if (wait) await sleep(wait, signal);
-    last = Date.now();
+    await acquireSlot(signal);
     const r = await fetchImpl(`${MB}${path}${path.includes('?') ? '&' : '?'}fmt=json`, { signal, headers: { Accept: 'application/json' } });
     if (r.status === 503 || r.status === 429) {
-      const ra = +(r.headers?.get?.('Retry-After') || 0);
-      last = Date.now() + Math.max(ra * 1000, 3000 * 2 ** attempt); continue;
+      const raMs = parseRetryAfter(r.headers?.get?.('Retry-After'));
+      last = Math.max(last, Date.now() + Math.max(raMs, 3000 * 2 ** attempt) - 1100);
+      continue;
     }
     if (!r.ok) throw new Error(`MusicBrainz HTTP ${r.status}`);
     return r.json();
@@ -36,7 +73,8 @@ export async function mbFetch(path, signal, fetchImpl = fetch) {
 function score(t, rec) {
   const artist = (rec['artist-credit'] || []).map((a) => a.name + (a.joinphrase || '')).join('');
   const sameTitle = norm(rec.title) === norm(t.title);
-  const sameArtist = !!t.artist && (norm(artist) === norm(t.artist) || norm(artist).includes(norm(t.artist)) || norm(t.artist).includes(norm(artist)));
+  const na = norm(artist), nt = norm(t.artist);
+  const sameArtist = !!nt && !!na && (na === nt || na.includes(nt) || nt.includes(na));
   const durOK = !t.duration || !rec.length || Math.abs(rec.length / 1000 - t.duration) <= 6;
   // Una versión (live/remix…) solo cuadra si ambos títulos la mencionan.
   const versionClash = VERSION_WORDS.test(norm(rec.title)) !== VERSION_WORDS.test(norm(t.title));
@@ -52,7 +90,7 @@ function pickRelease(rec) {
 
 // -> {status:'match'|'ambiguous'|'none', data?, candidates?}
 export async function identify(t, signal, fetchImpl) {
-  const q = `recording:"${t.title.replace(/"/g, '')}"` + (t.artist ? ` AND artist:"${t.artist.replace(/"/g, '')}"` : '');
+  const q = `recording:"${escapeLucene(t.title)}"` + (t.artist ? ` AND artist:"${escapeLucene(t.artist)}"` : '');
   const res = await mbFetch(`/recording?limit=10&query=${encodeURIComponent(q)}`, signal, fetchImpl);
   const recs = (res.recordings || []).filter((r) => (r.score || 0) >= 80);
   const good = recs.map((r) => ({ r, s: score(t, r) })).filter((x) => x.s.ok);
@@ -76,7 +114,9 @@ const brief = (r) => ({ id: r.id, title: r.title, artist: (r['artist-credit'] ||
 
 export async function fetchCover(mb, signal) {
   for (const path of [mb.releaseId && `release/${mb.releaseId}`, mb.releaseGroupId && `release-group/${mb.releaseGroupId}`].filter(Boolean)) {
-    const r = await fetch(`https://coverartarchive.org/${path}/front-500`, { signal }).catch(() => null);
+    let r = null;
+    try { r = await fetch(`https://coverartarchive.org/${path}/front-500`, { signal }); }
+    catch (e) { if (e?.name === 'AbortError') throw e; }
     if (r && r.ok) { const b = await r.blob(); if (b.size > 1000 && b.type.startsWith('image/')) return { blob: b, source: `coverartarchive:${path}` }; }
   }
   return null;

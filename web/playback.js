@@ -129,6 +129,8 @@ export function createLoader({ media, readFile, createURL, revokeURL, sniff = as
         media.src = next; url = next; loadedId = track.id; mime = m; container = c;
         if (prev) revokeURL(prev);
         if (at) media.addEventListener('loadedmetadata', () => { if (!stale() && loadedId === track.id) media.currentTime = at; }, { once: true });
+      } else if (at) {
+        media.currentTime = at;
       }
       if (autoplay) await media.play();
       if (stale()) return { status: 'stale', gen: my };
@@ -142,7 +144,12 @@ export function createLoader({ media, readFile, createURL, revokeURL, sniff = as
   }
   /** ¿Pertenece este evento del elemento a la carga vigente? */
   const owns = (trackId) => trackId === loadedId && media.src === url;
-  function reset() { gen++; if (url) revokeURL(url); url = null; loadedId = null; }
+  function reset() {
+    gen++;
+    try { media.pause?.(); media.removeAttribute?.('src'); media.src = ''; media.load?.(); } catch {}
+    if (url) revokeURL(url);
+    url = null; loadedId = null;
+  }
   /** Fuerza recargar la misma pista (reintento). */
   function invalidate() { loadedId = null; }
   /** La pista cargada cambió de id (SHA recalculado tras editar etiquetas): misma fuente, id nuevo. */

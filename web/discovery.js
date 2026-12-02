@@ -1,6 +1,6 @@
 // Discovery: mini harness agéntico sobre NVIDIA NIM (tool calling nativo).
 // El modelo solo PROPONE llamadas; aquí se validan y ejecutan. Política fija, el modelo no puede cambiarla.
-import { mbFetch } from './enrich.js';
+import { mbFetch, escapeLucene } from './enrich.js';
 
 export const MODEL = 'nvidia/nemotron-3.5-super-vl-120b-a12b';
 export const LIMITS = { toolCalls: 12, iterations: 8, maxTokens: 4096, timeoutMs: 90_000 };
@@ -91,11 +91,11 @@ function makeExec(ctx) {
         const r = await mbFetch(`/artist?limit=${kind === 'artist' ? limit : 1}&query=${q}`, signal);
         const a = (r.artists || []).map((x) => { remember(x.id, 'artist', x.name, x.name); return { mbid: x.id, name: x.name, country: x.country, tags: (x.tags || []).sort((p, n) => n.count - p.count).slice(0, 5).map((t) => t.name), ...membership(x.name) }; });
         if (kind === 'artist' || !a[0]?.tags.length) return { items: a };
-        const tq = a[0].tags.slice(0, 3).map((t) => `tag:"${t}"`).join(' AND ');
+        const tq = a[0].tags.slice(0, 3).map((t) => `tag:"${escapeLucene(t)}"`).join(' AND ');
         const s = await mbFetch(`/artist?limit=${limit + 5}&query=${encodeURIComponent(tq)}`, signal);
         return { seed: a[0], similar_by_tags: (s.artists || []).filter((x) => x.id !== a[0].id).slice(0, limit).map((x) => { remember(x.id, 'artist', x.name, x.name); return { mbid: x.id, name: x.name, tags: (x.tags || []).slice(0, 4).map((t) => t.name), ...membership(x.name) }; }) };
       }
-      const path = kind === 'tag_recordings' ? `/recording?limit=${limit}&query=${encodeURIComponent(`tag:"${query}"`)}` : `/recording?limit=${limit}&query=${q}`;
+      const path = kind === 'tag_recordings' ? `/recording?limit=${limit}&query=${encodeURIComponent(`tag:"${escapeLucene(query)}"`)}` : `/recording?limit=${limit}&query=${q}`;
       const r = await mbFetch(path, signal);
       const items = (r.recordings || []).map((x) => { const artist = (x['artist-credit'] || []).map((a) => a.name).join(', '); remember(x.id, 'recording', x.title, artist, x.releases?.[0]?.title); return { mbid: x.id, title: x.title, artist, album: x.releases?.[0]?.title, release_id: x.releases?.[0]?.id, ...membership(artist, x.title) }; });
       return { items };
@@ -169,12 +169,33 @@ export async function runDiscovery(cfg, ctx, { onStep, signal, ask }) {
         if (!TOOL_NAMES.has(name)) throw new Error('UNKNOWN_TOOL');
         const args = JSON.parse(tc.function.arguments || '{}'); validate(name, args);
         if (name === 'recommend') {
-          // Solo se aceptan recomendaciones verificables: mbid visto en catalog_search o canción de la biblioteca.
-          const items = args.items.filter((x) => {
-            if (!validMbid(x.mbid) || !['recording', 'artist'].includes(x.kind)) return false;
-            const evidence = exec._canonical.get(`${x.kind}:${x.mbid.toLowerCase()}`);
-            return evidence && x.title === evidence.title && x.artist === evidence.artist && (!x.album || x.album === evidence.album) && !ctx.seen.has(x.mbid);
-          }).map((x) => ({ ...x, evidence: exec._canonical.get(`${x.kind}:${x.mbid.toLowerCase()}`).source }));
+          // Solo se aceptan recomendaciones verificables: mbid visto en catalog_search o canción real de la biblioteca (con consentimiento).
+          const seenNorm = new Set([...(ctx.seen || [])].map((v) => String(v).toLowerCase()));
+          const emitted = new Set();
+          const items = [];
+          for (const x of args.items) {
+            if (x.kind === 'library') {
+              if (ctx.consent?.library !== true) continue;
+              const match = (ctx.tracks || []).find((t) => low(t.title) === low(x.title) && low(t.artist) === low(x.artist));
+              if (!match) continue;
+              const libKey = `library:${String(match.id || `${low(match.artist)}:${low(match.title)}`).toLowerCase()}`;
+              if (seenNorm.has(libKey) || emitted.has(libKey)) continue;
+              emitted.add(libKey);
+              items.push({
+                section: x.section, kind: 'library', reason: x.reason,
+                title: match.title, artist: match.artist, album: match.album || '',
+                evidence: 'Biblioteca local',
+              });
+              continue;
+            }
+            if (!validMbid(x.mbid) || !['recording', 'artist'].includes(x.kind)) continue;
+            const normId = x.mbid.toLowerCase();
+            const evidence = exec._canonical.get(`${x.kind}:${normId}`);
+            if (!evidence || x.title !== evidence.title || x.artist !== evidence.artist || (x.album && x.album !== evidence.album)) continue;
+            if (seenNorm.has(normId) || emitted.has(`${x.kind}:${normId}`)) continue;
+            emitted.add(`${x.kind}:${normId}`);
+            items.push({ ...x, mbid: normId, evidence: evidence.source });
+          }
           onStep({ id: tc.id, name, state: 'ok', ms: Math.round(performance.now() - t0), detail: `${items.length}/${args.items.length} verificadas` });
           return { items, dropped: args.items.length - items.length, toolCalls: calls };
         }

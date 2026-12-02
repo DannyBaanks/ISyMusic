@@ -30,6 +30,7 @@
 
     const title = document.createElement("div");
     title.className = "gtitle";
+    title.dataset.ipaEntry = "1";
     title.textContent = "Avanzado";
 
     const group = document.createElement("div");
