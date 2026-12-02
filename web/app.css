@@ -338,3 +338,7 @@ body.has-mini #azrail{bottom:calc(var(--nav) + var(--mini) + var(--tb) + 16px)}
 #azrail.big span{font-size:15px;line-height:1}
 #azbubble{position:fixed;z-index:16;right:62px;width:64px;height:64px;margin-top:-32px;border-radius:50%;display:grid;place-items:center;background:rgba(42,42,48,.94);color:var(--tx);font-size:32px;font-weight:700;box-shadow:0 8px 24px rgba(0,0,0,.45);pointer-events:none}
 body.has-az #view{padding-right:26px}
+
+/* Franja opaca bajo la barra de estado (status bar translúcida): sin ella las filas pasan por
+   debajo del reloj al hacer scroll. Solo ocupa la safe area superior (0 en navegador normal). */
+body::before{content:"";position:fixed;left:0;right:0;top:0;height:var(--st);z-index:19;pointer-events:none;background:rgba(18,18,20,.92);-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px)}
