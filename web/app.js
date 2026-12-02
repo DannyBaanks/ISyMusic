@@ -53,7 +53,7 @@ const EQ = (on) => `<span class="eq ${on ? 'anim' : ''}"><i></i><i></i><i></i><i
 const S = {
   tracks: new Map(), playlists: [],
   queue: [], qi: -1, shuffle: false, repeat: 'off', // off | all | one
-  history: [], tab: 'home', libSeg: 'songs', sort: 'added', q: '',
+  history: [], tab: 'home', libSeg: 'songs', sort: loadSort(), q: '',
   importing: null, sub: null,
 };
 const audio = $('#audio');
@@ -122,13 +122,27 @@ function hydrate(root = document) {
   root.querySelectorAll('[data-more]').forEach((el) => moreIO.observe(el));
 }
 
+// Orden de Canciones: alfabético por defecto, y se recuerda la elección.
+function loadSort() { try { const v = localStorage.getItem('isy.sort'); return ['added', 'title', 'artist', 'duration'].includes(v) ? v : 'title'; } catch { return 'title'; } }
+function saveSort(v) { try { localStorage.setItem('isy.sort', v); } catch {} }
+
 // ---------------- datos derivados ----------------
 const list = () => [...S.tracks.values()];
 const cur = () => S.tracks.get(S.queue[S.qi]);
+// Orden natural en español: «Canción 2» antes que «Canción 10», sin distinguir mayúsculas ni acentos.
+const COLL = new Intl.Collator('es', { numeric: true, sensitivity: 'base' });
 function sorted(arr, by = S.sort) {
-  const f = { title: (a, b) => a.title.localeCompare(b.title), artist: (a, b) => (a.artist || '').localeCompare(b.artist || '') || a.title.localeCompare(b.title), added: (a, b) => b.addedAt - a.addedAt, duration: (a, b) => b.duration - a.duration }[by];
+  const f = { title: (a, b) => COLL.compare(a.title, b.title), artist: (a, b) => COLL.compare(a.artist || '', b.artist || '') || COLL.compare(a.title, b.title), added: (a, b) => b.addedAt - a.addedAt, duration: (a, b) => b.duration - a.duration }[by];
   return arr.slice().sort(f);
 }
+// Índice A–Z: letra de cada elemento (sin acentos; dígitos y símbolos van a '#', que ordena primero).
+const AZ = ['#', ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'];
+function azLetter(s) {
+  const c = String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().charAt(0).toUpperCase();
+  return c >= 'A' && c <= 'Z' ? c : '#';
+}
+function azFirst(names) { const m = new Map(); names.forEach((n, i) => { const l = azLetter(n); if (!m.has(l)) m.set(l, i); }); return m; }
+let azMap = null; // Map letra → índice del primer elemento en la lista marcada con data-azlist
 function groupBy(key) {
   const m = new Map();
   for (const t of list()) {
@@ -137,7 +151,7 @@ function groupBy(key) {
     if (!m.has(k)) m.set(k, []);
     m.get(k).push(t);
   }
-  return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+  return [...m.entries()].sort((a, b) => COLL.compare(a[0], b[0]));
 }
 
 // ---------------- render ----------------
@@ -201,6 +215,62 @@ function rows(arr, ctx) {
   const key = 'r' + (++rowSeq); pendingRows.set(key, { arr, ctx, i: first });
   return `<div class="rows">${arr.slice(0, first).map((t) => row(t, ctx)).join('')}<div class="rows-more" data-more="${key}" aria-hidden="true"></div></div>`;
 }
+// Barra A–Z a la derecha: tocar o arrastrar salta a la letra; mantener pulsado la agranda
+// (más fácil llegar a la Z con el dedo). Sigue el dedo con captura de puntero, sin hacer scroll.
+const azRail = (() => {
+  const el = document.createElement('div'); el.id = 'azrail'; el.hidden = true; el.setAttribute('aria-label', 'Índice alfabético');
+  el.innerHTML = AZ.map((l) => `<span data-l="${l}">${l}</span>`).join('');
+  const bubble = document.createElement('div'); bubble.id = 'azbubble'; bubble.hidden = true;
+  document.body.append(el, bubble);
+  let pid = null, holdT = 0, last = '';
+  function jump(L) {
+    const listEl = view.querySelector('[data-azlist]'); if (!listEl || !azMap) return;
+    const i = AZ.indexOf(L); let idx;
+    for (let k = i; k < AZ.length && idx == null; k++) idx = azMap.get(AZ[k]);
+    for (let k = i - 1; k >= 0 && idx == null; k--) idx = azMap.get(AZ[k]);
+    if (idx == null) return;
+    let it;
+    while (!(it = listEl.children[idx]) || it.matches('.rows-more')) { // filas aún sin pintar: pintarlas hasta el destino
+      const s = listEl.querySelector(':scope > .rows-more'); if (!s) break; appendRows(s);
+    }
+    if (!it) return;
+    view.scrollTop += it.getBoundingClientRect().top - view.getBoundingClientRect().top - parseFloat(getComputedStyle(view).paddingTop);
+  }
+  function pick(y) {
+    const spans = [...el.children]; let best = spans[0], bd = Infinity;
+    for (const sp of spans) { const r = sp.getBoundingClientRect(); const d = y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0; if (d < bd) { bd = d; best = sp; } }
+    const L = best.dataset.l; if (L === last) return; last = L;
+    spans.forEach((sp) => sp.classList.toggle('hit', sp === best));
+    const r = best.getBoundingClientRect();
+    bubble.textContent = L; bubble.hidden = false; bubble.style.top = (r.top + r.height / 2) + 'px';
+    jump(L);
+  }
+  function end() {
+    if (pid == null) return; pid = null; last = ''; clearTimeout(holdT);
+    el.classList.remove('big'); bubble.hidden = true; [...el.children].forEach((sp) => sp.classList.remove('hit'));
+  }
+  el.addEventListener('pointerdown', (e) => {
+    e.preventDefault(); e.stopPropagation(); pid = e.pointerId;
+    try { el.setPointerCapture(pid); } catch {}
+    clearTimeout(holdT); holdT = setTimeout(() => { if (pid != null) { el.classList.add('big'); last = ''; pick(e.clientY); } }, 260);
+    pick(e.clientY);
+  });
+  el.addEventListener('pointermove', (e) => { if (e.pointerId === pid) { e.preventDefault(); pick(e.clientY); } });
+  el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end); el.addEventListener('lostpointercapture', end);
+  return {
+    update() {
+      const on = !!azMap && !!view.querySelector('[data-azlist]');
+      el.hidden = !on; document.body.classList.toggle('has-az', on); if (!on) end();
+      if (on) [...el.children].forEach((sp) => sp.classList.toggle('off', !azMap.has(sp.dataset.l)));
+    },
+    jump,
+  };
+})();
+// Respaldo del CSS: Safari a veces inicia una selección con el toque largo aunque user-select sea none.
+document.addEventListener('selectstart', (e) => {
+  const t = e.target instanceof Element ? e.target : e.target.parentElement;
+  if (!t || !t.closest('input,textarea,select,[contenteditable],details pre,.selectable')) e.preventDefault();
+});
 const tile = (title, sub, t, attrs, round) => `<button class="tile ${round ? 'round' : ''}" ${attrs}>${coverHTML(t)}<b>${esc(title)}</b><span>${esc(sub)}</span></button>`;
 
 const EMPTY_ART = `  ┌────────────┐
@@ -252,13 +322,15 @@ function renderLibrary() {
     h += `<div class="tools"><span>${arr.length} canciones</span><select data-sort>${[['added', 'Recientes'], ['title', 'Título'], ['artist', 'Artista'], ['duration', 'Duración']].map(([k, l]) => `<option value="${k}" ${S.sort === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>`;
     if (!arr.length) return h + `<div class="empty"><b>Sin favoritos todavía</b>Toca el corazón en el reproductor para guardar canciones aquí.</div>`;
     h += `<div class="quick" style="margin-bottom:10px"><button data-act="playCtx" data-ctx="lib">${I.play} Reproducir</button><button data-act="shuffleCtx" data-ctx="lib">${I.shuffle} Aleatorio</button></div>`;
-    return h + rows(arr, 'lib');
+    if (S.sort === 'title' || S.sort === 'artist') azMap = azFirst(arr.map((t) => S.sort === 'title' ? t.title : t.artist || 'Artista desconocido'));
+    return h + rows(arr, 'lib').replace('<div class="rows">', `<div class="rows"${azMap ? ' data-azlist' : ''}>`);
   }
-  if (seg === 'artists') return h + `<div class="grid">${groupBy('artist').map(([a, ts]) => tile(a, `${ts.length} canciones`, ts.find((t) => t.hasCover) || ts[0], `data-open="artist" data-key="${esc(a)}"`, true)).join('')}</div>`;
+  if (seg === 'artists') { const g = groupBy('artist'); azMap = azFirst(g.map(([a]) => a)); return h + `<div class="grid" data-azlist>${g.map(([a, ts]) => tile(a, `${ts.length} canciones`, ts.find((t) => t.hasCover) || ts[0], `data-open="artist" data-key="${esc(a)}"`, true)).join('')}</div>`; }
   if (seg === 'albums') {
     const g = groupBy('album');
     if (!g.length) return h + `<div class="empty"><b>Sin álbumes</b>Tus archivos no traen etiqueta de álbum. Aparecerán aquí cuando la tengan.</div>`;
-    return h + `<div class="grid">${g.map(([a, ts]) => tile(a, ts[0].albumArtist || ts[0].artist, ts.find((t) => t.hasCover) || ts[0], `data-open="album" data-key="${esc(a)}"`)).join('')}</div>`;
+    azMap = azFirst(g.map(([a]) => a));
+    return h + `<div class="grid" data-azlist>${g.map(([a, ts]) => tile(a, ts[0].albumArtist || ts[0].artist, ts.find((t) => t.hasCover) || ts[0], `data-open="album" data-key="${esc(a)}"`)).join('')}</div>`;
   }
   if (seg === 'folders') return h + `<div class="rows">${groupBy('folder').map(([f, ts]) => `<button class="row" data-open="folder" data-key="${esc(f)}"><div class="cover gen" style="--h:${hue(f)}"><span>/</span></div><div class="tx"><b>${esc(f)}</b><span>${ts.length} canciones</span></div></button>`).join('')}</div>`;
   if (seg === 'playlists') {
@@ -384,12 +456,14 @@ async function render(keepScroll) {
   rowsKeep = keepScroll ? view.querySelectorAll('.row[data-play]').length : 0;
   pendingRows.clear(); moreIO.disconnect();
   ctxLists = Object.fromEntries(Object.entries(ctxLists).filter(([k]) => k === 'queueSrc'));
+  azMap = null;
   const r = { home: renderHome, library: renderLibrary, search: renderSearch, settings: renderSettings, discovery: renderDiscovery }[S.tab];
   const html = await r();
   if (my !== renderSeq) return; // un render más reciente ya tomó el control
   view.innerHTML = html;
   if (S.tab === 'search') { renderResults(); }
   hydrate(view);
+  azRail.update();
   document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === S.tab));
   view.scrollTop = keepScroll ? y : 0;
 }
@@ -994,7 +1068,7 @@ async function applyUpdate() {
   const r = await updater.apply({ force: true });
   if (!r.ok) toast(r.reason === 'none' ? 'No hay actualización pendiente' : r.reason === 'persistence' ? 'No se pudo guardar el estado; vuelve a intentarlo' : BUSY_TEXT[r.reason] || 'No se pudo aplicar');
 }
-document.addEventListener('change', (e) => { if (e.target.matches('[data-sort]')) { S.sort = e.target.value; render(true); } });
+document.addEventListener('change', (e) => { if (e.target.matches('[data-sort]')) { S.sort = e.target.value; saveSort(S.sort); render(true); } });
 let qT; document.addEventListener('input', (e) => { if (e.target.id === 'q') { S.q = e.target.value; clearTimeout(qT); qT = setTimeout(renderResults, 80); } });
 $('#picker').addEventListener('change', (e) => { importFiles(e.target.files); e.target.value = ''; });
 $('#restore').addEventListener('change', async (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) restoreCatalog(await f.text()); });
