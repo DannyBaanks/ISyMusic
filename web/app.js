@@ -6,7 +6,7 @@ import { createOrbVisualizer } from './orb.js';
 import { createDspRoute } from './dsp-route.js';
 import { FEATURES } from './features.js';
 import { attachLongPress, describeItem, PRESSABLE } from './longpress.js';
-import { queueInsert, queueShuffleToggle, queueRemoveTrack } from './queue-ops.js';
+import { queueInsert, queueShuffleToggle, queueRemoveTrack, restoreQueueState } from './queue-ops.js';
 import { pickKeeper, transferRefs } from './dupes.js';
 import { BUILD } from './build-info.js';
 import { createLoader, sniffContainer, classify, explain, buildDiagnostic, formatDiagnostic, pushBounded } from './playback.js';
@@ -62,7 +62,7 @@ async function persistState(extra = {}) {
   const c = cur(), owned = c && loader.loadedId === c.id;
   const prev = owned ? null : await db.get('kv', 'state').catch(() => null);
   const pos = owned ? audio.currentTime || 0 : (prev && prev.queue?.[prev.qi] === c?.id ? prev.pos || 0 : 0);
-  await db.put('kv', { queue: S.queue, qi: S.qi, shuffle: S.shuffle, repeat: S.repeat, pos, trackId: c?.id || null, history: S.history.slice(0, 200), ...extra }, 'state');
+  await db.put('kv', { queue: S.queue, qi: S.qi, origQueue: S.shuffle ? S.origQueue || [] : [], shuffle: S.shuffle, repeat: S.repeat, pos, trackId: c?.id || null, history: S.history.slice(0, 200), ...extra }, 'state');
 }
 let saveT; const saveSoon = () => { clearTimeout(saveT); saveT = setTimeout(persistState, 600); };
 
@@ -1506,7 +1506,7 @@ Object.assign(ACTIONS_EXTRA, {
     st = await db.get('kv', 'state');
     for (const t of ts) { t._n = norm(`${t.title} ${t.artist} ${t.album}`); S.tracks.set(t.id, t); }
     S.playlists = pls.sort((a, b) => a.createdAt - b.createdAt);
-    if (st) { Object.assign(S, { queue: (st.queue || []).filter((id) => S.tracks.has(id)), shuffle: st.shuffle, repeat: st.repeat || 'off', history: st.history || [] }); S.qi = Math.min(st.qi, S.queue.length - 1); S.origQueue = S.queue.slice(); }
+    if (st) Object.assign(S, restoreQueueState(st, (id) => S.tracks.has(id)));
   } catch (e) { console.error(e); toast('No se pudo abrir la biblioteca'); }
   try { ERRLOG = (await db.get('kv', 'errlog')) || []; } catch {}
   try { Object.assign(E, (await db.get('kv', 'enrich')) || {}); E.force = new Set(); } catch {}

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { queueInsert, fisherYates, queueShuffleToggle, queueRemoveTrack } from '../web/queue-ops.js';
+import { queueInsert, fisherYates, queueShuffleToggle, queueRemoveTrack, restoreQueueState } from '../web/queue-ops.js';
 import { createLoader } from '../web/playback.js';
 
 test('D02: queueRemoveTrack ajusta qi al borrar antes del índice actual y limpia referencias', () => {
@@ -123,4 +123,51 @@ test('D05: secuencia combinada mantiene invariantes en cada paso', () => {
 test('D01: render() usa generación renderSeq para descartar renders obsoletos', () => {
   const src = readFileSync(new URL('../web/app.js', import.meta.url), 'utf8');
   assert.match(src, /let renderSeq = 0;[\s\S]*const my = \+\+renderSeq;[\s\S]*if \(my !== renderSeq\) return;/);
+});
+
+test('restoreQueueState: si faltan pistas anteriores, retoma la misma canción (no la que cae en el índice)', () => {
+  const lib = new Set(['b', 'c', 'd']); // 'a' ya no existe
+  const r = restoreQueueState({ queue: ['a', 'b', 'c', 'd'], qi: 2, trackId: 'c' }, (id) => lib.has(id));
+  assert.deepEqual(r.queue, ['b', 'c', 'd']);
+  assert.equal(r.queue[r.qi], 'c');
+  // Control: el cálculo antiguo Math.min(qi, len-1) apuntaba a 'd'.
+  assert.equal(r.queue[Math.min(2, r.queue.length - 1)], 'd');
+});
+
+test('restoreQueueState: estado antiguo sin trackId usa la pista del índice guardado', () => {
+  const lib = new Set(['b', 'c', 'd']);
+  const r = restoreQueueState({ queue: ['a', 'b', 'c', 'd'], qi: 2 }, (id) => lib.has(id));
+  assert.equal(r.queue[r.qi], 'c');
+});
+
+test('restoreQueueState: pista actual borrada -> la siguiente que quedaba; cola vacía -> qi -1', () => {
+  const lib = new Set(['a', 'b', 'd']);
+  const r = restoreQueueState({ queue: ['a', 'b', 'c', 'd'], qi: 2, trackId: 'c' }, (id) => lib.has(id));
+  assert.equal(r.queue[r.qi], 'd');
+  assert.equal(restoreQueueState({ queue: ['x'], qi: 0, trackId: 'x' }, () => false).qi, -1);
+  assert.equal(restoreQueueState({}, () => true).qi, -1);
+});
+
+test('restoreQueueState: repeticiones en la cola respetan la ocurrencia guardada', () => {
+  const r = restoreQueueState({ queue: ['a', 'b', 'a', 'c'], qi: 2, trackId: 'a' }, () => true);
+  assert.equal(r.qi, 2);
+});
+
+test('restoreQueueState: aleatorio tras reabrir conserva el orden original y al desactivarlo lo recupera', () => {
+  const st = { queue: ['c', 'a', 'd', 'b'], qi: 0, trackId: 'c', shuffle: true, origQueue: ['a', 'b', 'c', 'd'] };
+  const r = restoreQueueState(st, () => true);
+  assert.deepEqual(r.origQueue, ['a', 'b', 'c', 'd']);
+  const off = queueShuffleToggle({ queue: r.queue, qi: r.qi, origQueue: r.origQueue, shuffle: r.shuffle });
+  assert.deepEqual(off.queue, ['a', 'b', 'c', 'd']);
+  assert.equal(off.queue[off.qi], 'c');
+  // Estado sin origQueue (builds anteriores): comportamiento previo, la cola actual hace de original.
+  const legacy = restoreQueueState({ ...st, origQueue: undefined }, () => true);
+  assert.deepEqual(legacy.origQueue, st.queue);
+});
+
+test('app.js guarda origQueue y restaura la cola con restoreQueueState', () => {
+  const src = readFileSync(new URL('../web/app.js', import.meta.url), 'utf8');
+  assert.match(src, /origQueue: S\.shuffle \? S\.origQueue/);
+  assert.match(src, /restoreQueueState\(st, \(id\) => S\.tracks\.has\(id\)\)/);
+  assert.doesNotMatch(src, /S\.qi = Math\.min\(st\.qi/);
 });

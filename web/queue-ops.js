@@ -105,3 +105,40 @@ export function queueRemoveTrack({ queue = [], qi = -1, origQueue = [], history 
     wasCurrent,
   };
 }
+
+/**
+ * Reconstruye la cola guardada al abrir la app. `exists(id)` dice si la pista sigue en la biblioteca.
+ * - La pista actual se localiza por su id (`trackId`), no por el índice: si faltan pistas anteriores
+ *   el índice guardado apuntaría a otra canción.
+ * - `origQueue` (orden sin aleatorio) se restaura si se guardó; estados antiguos sin él usan la cola.
+ * Devuelve { queue, qi, origQueue, shuffle, repeat, history }.
+ */
+export function restoreQueueState(st, exists) {
+  const keep = (arr) => (Array.isArray(arr) ? arr.filter((id) => typeof id === 'string' && exists(id)) : []);
+  const rawQueue = Array.isArray(st?.queue) ? st.queue : [];
+  const queue = keep(rawQueue);
+  let qi = -1;
+  if (queue.length) {
+    const rawQi = Number.isInteger(st.qi) ? st.qi : -1;
+    const wanted = typeof st.trackId === 'string' ? st.trackId : rawQueue[rawQi];
+    if (wanted && exists(wanted)) {
+      // Si la pista aparece varias veces, la ocurrencia que corresponde al índice guardado.
+      const before = rawQueue.slice(0, Math.max(0, rawQi)).filter((id) => exists(id)).length;
+      const occ = queue.reduce((a, id, i) => (id === wanted ? [...a, i] : a), []);
+      qi = occ.find((i) => i >= before) ?? occ[0] ?? -1;
+    }
+    if (qi < 0 && rawQi >= 0) qi = Math.min(rawQueue.slice(0, rawQi).filter((id) => exists(id)).length, queue.length - 1);
+  }
+  const shuffle = !!st?.shuffle;
+  const savedOrig = keep(st?.origQueue);
+  let origQueue = queue.slice();
+  if (shuffle && savedOrig.length) {
+    const inOrig = new Set(savedOrig), inQueue = new Set(queue);
+    origQueue = [...savedOrig.filter((id) => inQueue.has(id)), ...queue.filter((id) => !inOrig.has(id))];
+  }
+  return {
+    queue, qi, origQueue, shuffle,
+    repeat: ['off', 'all', 'one'].includes(st?.repeat) ? st.repeat : 'off',
+    history: keep(st?.history),
+  };
+}
