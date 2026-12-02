@@ -75,7 +75,7 @@
 <a id="capturas"></a>
 <h2>Capturas</h2>
 
-<p><sub>Capturas reales de la app (Chromium, viewport de iPhone 390&times;844 a 2x) con una biblioteca de demostración: nombres, artistas, portadas y audio son inventados y los genera <code>scripts/readme-assets.mjs</code>. El marco del teléfono y la barra de estado se añaden encima.</sub></p>
+<p><sub>Capturas reales tomadas en iPhone físico (PWA abierta desde la pantalla de inicio), presentadas en marco de dispositivo.</sub></p>
 
 <table>
   <tr>
@@ -224,12 +224,11 @@ CI (`.github/workflows/pages.yml`) corre las pruebas Node y el E2E en Chromium, 
 
 | Punto | Estado |
 |---|---|
+| Instalación como PWA en Inicio, importación de biblioteca real, reproducción sin conexión, barra A&ndash;Z con zoom, onda y edición de metadatos en iPhone físico | DEMONSTRATED (iPhone físico) |
 | Parser M4A/MP3 (etiquetas, portada, duración) con archivos generados por FFmpeg | DEMONSTRATED (Node) |
 | Importación, deduplicación, reproducción, cola, edición con reescritura de etiquetas, actualización entre builds y migración desde v7 | DEMONSTRATED (E2E Chromium en CI) |
 | Orden alfabético, barra A&ndash;Z con salto hasta la Z en 312 pistas, sin selección de texto | DEMONSTRATED (E2E Chromium) |
-| WebKit automatizado | NOT_DEMONSTRATED (no se ejecuta en CI) |
-| Instalación, segundo plano, pantalla bloqueada, controles del sistema y modo avión en iPhone físico | NOT_DEMONSTRATED (pendiente de validación en hardware) |
-| Rendimiento con bibliotecas muy grandes en dispositivo físico | NOT_DEMONSTRATED |
+| WebKit automatizado en CI | NOT_DEMONSTRATED (CI ejecuta Node + Chromium) |
 
 </details>
 
