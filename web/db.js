@@ -158,7 +158,7 @@ export async function removeAudio(id, storage) {
     await db.del('blobs', id);
   }
 }
-/** Limpia exclusivamente la biblioteca de ISyMusic (incluyendo huérfanos OPFS/blobs), preservando credenciales/ajustes en kv. */
+/** Limpia exclusivamente la biblioteca de ISyMusic (incluyendo huérfanos OPFS/blobs y datos derivados de ella), preservando credenciales/ajustes (discovery, eq) en kv. */
 export async function wipeLibraryData() {
   const tx = (await open()).transaction(['tracks', 'blobs', 'covers', 'playlists', 'kv'], 'readwrite');
   const done = transactionDone(tx);
@@ -170,6 +170,12 @@ export async function wipeLibraryData() {
   kv.delete('state');
   kv.delete('audioGC');
   kv.delete('rehash');
+  // Restos que nombran canciones de la biblioteca borrada: progreso de enriquecimiento,
+  // historial de errores (títulos, archivos) y caché de MusicBrainz (claves mb1|título|artista).
+  kv.delete('enrich');
+  kv.delete('errlog');
+  kv.delete('mbcache-index');
+  kv.delete(IDBKeyRange.bound('mb1|', 'mb1|\uffff'));
   await done;
   if (navigator.storage?.getDirectory) {
     try {

@@ -150,6 +150,11 @@ test('C08: wipeLibraryData limpia biblioteca y huérfanos OPFS pero preserva cre
   await db.put('playlists', { id: 'pl_1', name: 'P', trackIds: ['t1'] });
   await db.put('kv', { key: 'kept-secret' }, 'discovery');
   await db.put('kv', { queue: ['t1'], qi: 0 }, 'state');
+  await db.put('kv', { queue: ['t1'], total: 1, ok: 1 }, 'enrich');
+  await db.put('kv', [{ code: 'X', title: 'Song', fileName: 'song.mp3' }], 'errlog');
+  await db.put('kv', { 'mb1|song|artist|40': 1 }, 'mbcache-index');
+  await db.put('kv', { at: 1, value: { status: 'none' } }, 'mb1|song|artist|40');
+  await db.put('kv', { on: true, gains: [] }, 'eq');
 
   await wipeLibraryData();
 
@@ -159,4 +164,18 @@ test('C08: wipeLibraryData limpia biblioteca y huérfanos OPFS pero preserva cre
   assert.equal(await db.get('kv', 'state'), undefined);
   assert.equal(opfsFiles.size, 0, 'huérfanos OPFS eliminados');
   assert.deepEqual(await db.get('kv', 'discovery'), { key: 'kept-secret' }, 'credenciales preservadas');
+  for (const k of ['enrich', 'errlog', 'mbcache-index', 'mb1|song|artist|40']) {
+    assert.equal(await db.get('kv', k), undefined, `kv/${k} (datos de la biblioteca borrada) debe eliminarse`);
+  }
+  assert.deepEqual(await db.get('kv', 'eq'), { on: true, gains: [] }, 'ajustes del ecualizador preservados');
+});
+
+test('C08b: el botón de borrar biblioteca reinicia también progreso, errores, caché MB y pantalla de bloqueo', async () => {
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(new URL('../web/app.js', import.meta.url), 'utf8');
+  const wipe = src.slice(src.indexOf('wipe: async () =>'), src.indexOf('})[act]?.()'));
+  assert.match(wipe, /Object\.assign\(E, \{ total: 0, ok: 0, none: 0/);
+  assert.match(wipe, /await mbCache\.clear\(\)/);
+  assert.match(wipe, /ERRLOG = \[\]/);
+  assert.match(wipe, /mediaSession\.metadata = null/);
 });

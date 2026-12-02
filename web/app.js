@@ -852,10 +852,14 @@ document.addEventListener('click', async (e) => {
       if (importLock.busy) return toast('Espera a que termine la importación');
       if (!confirm('¿Borrar TODA la biblioteca de esta app? Tus archivos originales no se tocan.')) return;
       E.queue = []; E.review = []; E.ctrl?.abort();
+      Object.assign(E, { total: 0, ok: 0, none: 0, paused: false, error: '' }); E.force.clear();
       loader.reset();
       for (const id of [...coverURL.keys()]) dropCover(id);
+      await mbCache.clear().catch(() => {}); // índice en memoria; wipeLibraryData borra también las entradas
       await wipeLibraryData();
-      S.tracks.clear(); S.playlists = []; S.queue = []; S.origQueue = []; S.qi = -1; S.history = [];
+      S.tracks.clear(); S.playlists = []; S.queue = []; S.origQueue = []; S.qi = -1; S.history = []; S.sub = null;
+      ERRLOG = []; clearPlayError(); sess = null;
+      if ('mediaSession' in navigator) { navigator.mediaSession.metadata = null; navigator.mediaSession.playbackState = 'none'; }
       await persistState(); render(); updateUI();
     },
   })[act]?.() ?? ACTIONS_EXTRA[act]?.();
