@@ -84,6 +84,21 @@ h3 button{font-size:13px;color:var(--ac);font-weight:500}
 .row .more{width:36px;height:36px;color:var(--tx2)}
 .row .eq{margin-right:2px}
 .row .fav-dot{color:var(--ac);font-size:11px}
+.sr{position:absolute!important;width:1px!important;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.row.cur{background:linear-gradient(90deg,rgba(47,211,107,.07),transparent 70%)}
+.row.cur .live{color:var(--ac);font-weight:600;min-width:34px;text-align:right}
+/* Onda de la canción que suena: cinta suave (máscara SVG) con base tenue y progreso en degradado */
+.wave{position:relative;flex:1;min-width:0;height:36px;--p:0%;cursor:pointer;touch-action:manipulation}
+.wave i{position:absolute;inset:0;-webkit-mask:var(--wm) center/100% 100% no-repeat;mask:var(--wm) center/100% 100% no-repeat}
+.wave .w-base{background:var(--tx3);opacity:.35}
+.wave .w-fill{background:linear-gradient(90deg,var(--ac),#7af0b0 60%,#b9ffd9);clip-path:inset(0 calc(100% - var(--p)) 0 0);-webkit-clip-path:inset(0 calc(100% - var(--p)) 0 0);transition:clip-path .3s linear,-webkit-clip-path .3s linear}
+.wave .w-head{-webkit-mask:none;mask:none;left:var(--p);right:auto;top:3px;bottom:3px;width:2px;margin-left:-1px;border-radius:2px;background:#eafff2;box-shadow:0 0 8px 1px rgba(47,211,107,.75);transition:left .3s linear}
+.wave:not(.real) i{opacity:.55}.wave:not(.real) .w-base{opacity:.2}
+.row.cur:not(.paused) .w-head{animation:wavehead 1.6s ease-in-out infinite}
+.row.cur.paused .w-fill{filter:saturate(.45) brightness(.85)}
+.row.cur.paused .w-head{box-shadow:none;opacity:.7}
+@keyframes wavehead{50%{box-shadow:0 0 14px 3px rgba(47,211,107,.9)}}
+@media (prefers-reduced-motion:reduce){.wave .w-fill,.wave .w-head{transition:none}.row.cur .w-head{animation:none}}
 
 /* segmentos / chips */
 .chips{display:flex;gap:8px;overflow-x:auto;margin:0 -18px 14px;padding:0 18px;scrollbar-width:none}
