@@ -176,6 +176,7 @@ export async function wipeLibraryData() {
   kv.delete('errlog');
   kv.delete('mbcache-index');
   kv.delete(IDBKeyRange.bound('mb1|', 'mb1|\uffff'));
+  kv.delete(IDBKeyRange.bound('wave|', 'wave|\uffff')); // formas de onda por canción
   await done;
   if (navigator.storage?.getDirectory) {
     try {

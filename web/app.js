@@ -15,6 +15,7 @@ import { createUpdater, describeUpdate, busyReason, BUSY_TEXT } from './update.j
 import { createMbCache, cachedIdentify } from './mb-cache.js';
 import { createExclusive, commitTrack } from './importer.js';
 import { installViewportFix } from './viewport.js';
+import { placeholderPeaks, waveMask, computePeaks } from './wave.js';
 import { writeTags, applyLibraryEdit, remapIds, rehashTrack, resumeRehash } from './tag-write.js';
 import { validateCatalogBackup } from './backup.js';
 
@@ -143,12 +144,41 @@ function groupBy(key) {
 const view = $('#view');
 function row(t, ctx) {
   const c = cur(), isCur = c && c.id === t.id;
-  return `<div class="row ${isCur ? 'cur' : ''}" data-play="${esc(t.id)}" data-ctx="${esc(ctx)}" role="button">
+  if (isCur) return nowRow(t, ctx);
+  return `<div class="row" data-play="${esc(t.id)}" data-ctx="${esc(ctx)}" role="button">
     ${coverHTML(t)}
     <div class="tx"><b>${esc(t.title)}</b><span>${t.fav ? '<span class="fav-dot" style="display:inline">&#9829;</span> ' : ''}${esc(t.artist || 'Artista desconocido')}</span></div>
-    ${isCur ? EQ(!audio.paused) : `<span class="dur">${t.duration ? fmt(t.duration) : ''}</span>`}
+    <span class="dur">${t.duration ? fmt(t.duration) : ''}</span>
     <button class="ic more" data-menu="${esc(t.id)}" aria-label="Más">${I.more}</button>
   </div>`;
+}
+// La fila que suena: portada, la onda de la canción (se llena al avanzar; tocarla salta ahí) y el tiempo.
+const WAVES = new Map(); // id -> picos reales | 'none'
+function progressNow() { const d = audio.duration || cur()?.duration || 0; return d ? Math.min(100, (audio.currentTime / d) * 100) : 0; }
+function nowRow(t, ctx) {
+  const w = WAVES.get(t.id), real = Array.isArray(w);
+  return `<div class="row cur ${audio.paused ? 'paused' : ''}" data-play="${esc(t.id)}" data-ctx="${esc(ctx)}" role="button">
+    ${coverHTML(t)}<span class="sr">Sonando: ${esc(t.title)} — ${esc(t.artist || 'Artista desconocido')}</span>
+    <div class="wave ${real ? 'real' : ''}" data-wave="${esc(t.id)}" style="--p:${progressNow().toFixed(2)}%;--wm:${waveMask(real ? w : placeholderPeaks(t.id))}"><i class="w-base"></i><i class="w-fill"></i><i class="w-head"></i></div>
+    <span class="dur live">${fmt(audio.currentTime || 0)}</span>
+    <button class="ic more" data-menu="${esc(t.id)}" aria-label="Más">${I.more}</button>
+  </div>`;
+}
+let waveJob = null;
+async function ensureWave(t) {
+  if (!t || WAVES.has(t.id) || waveJob === t.id) return;
+  waveJob = t.id;
+  try {
+    let peaks = await db.get('kv', 'wave|' + t.id).catch(() => null);
+    if (!Array.isArray(peaks)) {
+      await new Promise((r) => setTimeout(r, 1500)); // que el arranque de la canción vaya primero
+      if (cur()?.id !== t.id) return;
+      peaks = await computePeaks(await loadAudio(t)).catch(() => null);
+      if (peaks) db.put('kv', peaks, 'wave|' + t.id).catch(() => {});
+    }
+    WAVES.set(t.id, peaks || 'none');
+    if (peaks) document.querySelectorAll(`.wave[data-wave="${CSS.escape(t.id)}"]`).forEach((el) => { el.style.setProperty('--wm', waveMask(peaks)); el.classList.add('real'); });
+  } finally { if (waveJob === t.id) waveJob = null; }
 }
 let ctxLists = {};
 // Renderizado incremental: listas largas pintan por bloques al acercarse al final (sin dependencias).
@@ -371,7 +401,7 @@ function refreshRows() {
     if (is !== el.classList.contains('cur')) {
       const t = S.tracks.get(el.dataset.play); if (!t) return; // fila de un id ya migrado: la repinta render()
       el.outerHTML = row(t, el.dataset.ctx);
-    } else if (is) el.querySelector('.eq')?.classList.toggle('anim', !audio.paused);
+    } else if (is) el.classList.toggle('paused', audio.paused);
   });
   hydrate(view);
   view.querySelector('.brand .eq')?.classList.toggle('anim', !audio.paused && S.tab === 'home');
@@ -618,6 +648,7 @@ async function updateUI() {
   if (playErr && playErr.trackId !== t.id) clearPlayError();
   if (mini.dataset.id !== t.id) {
     mini.dataset.id = t.id;
+    ensureWave(t);
     if (FEATURES.dsp) orb.setCover(''); // invalida la portada anterior antes de esperar
     paintCover($('.mini-cover', mini), t);
     const u = await paintCover($('.p-cover', player), t);
@@ -628,18 +659,22 @@ async function updateUI() {
   const sheet = $('.p-sheet'); if (!sheet.hidden && sheet.dataset.kind === 'queue') showQueue();
   refreshRows();
 }
+const pCur = $('#player .times .cur'), pRem = $('#player .times .rem');
 function tick() {
   const d = audio.duration || cur()?.duration || 0, c = audio.currentTime || 0;
   const p = d ? (c / d) * 100 : 0;
   $('.mini-progress span').style.width = p + '%';
   if (player.classList.contains('open') && !seeking) {
     const r = $('.seek input'); r.value = d ? (c / d) * 1000 : 0; r.style.setProperty('--p', p + '%');
-    $('.cur').textContent = fmt(c); $('.rem').textContent = '-' + fmt(d - c);
+    pCur.textContent = fmt(c); pRem.textContent = '-' + fmt(d - c);
   }
+  // Fila que suena (biblioteca, cola): onda y tiempo. El tiempo del reproductor se busca dentro de #player: .cur también es la clase de la fila.
+  for (const w of document.querySelectorAll('.row.cur .wave')) w.style.setProperty('--p', p.toFixed(2) + '%');
+  for (const s of document.querySelectorAll('.row.cur .live')) s.textContent = fmt(c);
 }
 let seeking = false;
 const seekEl = $('.seek input');
-seekEl.addEventListener('input', () => { seeking = true; const d = audio.duration || 0; seekEl.style.setProperty('--p', seekEl.value / 10 + '%'); $('.cur').textContent = fmt((seekEl.value / 1000) * d); $('.rem').textContent = '-' + fmt(d - (seekEl.value / 1000) * d); });
+seekEl.addEventListener('input', () => { seeking = true; const d = audio.duration || 0; seekEl.style.setProperty('--p', seekEl.value / 10 + '%'); pCur.textContent = fmt((seekEl.value / 1000) * d); pRem.textContent = '-' + fmt(d - (seekEl.value / 1000) * d); });
 seekEl.addEventListener('change', () => { const d = audio.duration || 0; if (d) audio.currentTime = (seekEl.value / 1000) * d; seeking = false; positionState(); });
 
 function openPlayer() { if (!cur()) return; player.classList.add('open'); player.setAttribute('aria-hidden', 'false'); tick(); orb.sync(); }
@@ -818,6 +853,12 @@ document.addEventListener('click', async (e) => {
   if (tabB) { if (S.tab === tabB.dataset.tab && S.sub) S.sub = null; else if (S.tab === tabB.dataset.tab) return view.scrollTo({ top: 0, behavior: 'smooth' }); S.tab = tabB.dataset.tab; return render(); }
   const mb = e.target.closest('[data-menu]'); if (mb) { e.stopPropagation(); return menu(S.tracks.get(mb.dataset.menu)); }
   const qi = e.target.closest('[data-qi]'); if (qi) { S.qi = +qi.dataset.qi; loadTrack(cur()); saveSoon(); return; }
+  const wv = e.target.closest('.row.cur .wave');
+  if (wv && cur()?.id === wv.dataset.wave) { // tocar la onda: saltar a ese punto
+    const d = audio.duration || 0, r = wv.getBoundingClientRect();
+    if (d && r.width) { audio.currentTime = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * d; tick(); positionState(); }
+    return;
+  }
   const pl = e.target.closest('[data-play]');
   if (pl) {
     const ctx = pl.dataset.ctx, id = pl.dataset.play;
@@ -916,6 +957,7 @@ async function collectDiagnostic() {
     engine: engineText(), orb: orb.attached ? (orb.enabled ? 'visible' : 'oculto') : 'sin DSP', tracks: S.tracks.size,
     current: c ? `${c.title} — ${c.artist || ''} (${c.format}, ${c.mime || 'sin mime'}, ${c.storage})` : 'ninguna',
     media: `readyState=${audio.readyState} networkState=${audio.networkState} paused=${audio.paused}`,
+    viewport: (() => { const v = window.__isyViewport; return v ? `pintado=${v.paintH} inner=${v.innerHeight} pantalla=${v.screenHeight} hueco=${v.gap}` : '?'; })(),
     errors: ERRLOG.length, ua: navigator.userAgent, at: new Date().toISOString(),
   };
   return Object.entries(lines).map(([k, v]) => `${k.padEnd(13)} ${v}`).join('\n') + (ERRLOG[0] ? '\n\nÚltimo error:\n' + formatDiagnostic(ERRLOG[0]) : '');
