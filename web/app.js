@@ -916,6 +916,7 @@ async function collectDiagnostic() {
     engine: engineText(), orb: orb.attached ? (orb.enabled ? 'visible' : 'oculto') : 'sin DSP', tracks: S.tracks.size,
     current: c ? `${c.title} — ${c.artist || ''} (${c.format}, ${c.mime || 'sin mime'}, ${c.storage})` : 'ninguna',
     media: `readyState=${audio.readyState} networkState=${audio.networkState} paused=${audio.paused}`,
+    viewport: (() => { const v = window.__isyViewport; return v ? `pintado=${v.paintH} inner=${v.innerHeight} pantalla=${v.screenHeight} hueco=${v.gap}` : '?'; })(),
     errors: ERRLOG.length, ua: navigator.userAgent, at: new Date().toISOString(),
   };
   return Object.entries(lines).map(([k, v]) => `${k.padEnd(13)} ${v}`).join('\n') + (ERRLOG[0] ? '\n\nÚltimo error:\n' + formatDiagnostic(ERRLOG[0]) : '');

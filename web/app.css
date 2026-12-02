@@ -289,11 +289,11 @@ details pre{white-space:pre-wrap;font-family:var(--mono)}
 .p-main>.p-foot{flex-shrink:0}
 #player.has-err .p-art,#player.has-err .p-art .p-cover{max-width:min(30vh,60%)}
 .p-main>.p-art{margin-top:auto}
-/* En la PWA de iPhone con alto corto, lo anclado abajo baja hasta el borde real de la pantalla
-   (--app-dy = alto real - innerHeight; 0 en cualquier otro caso). */
-#view{bottom:calc(-1 * var(--app-dy,0px))}
-#tabs{bottom:calc(-1 * var(--app-dy,0px))}
-#mini{bottom:calc(var(--nav) + var(--tb) + 6px - var(--app-dy,0px))}
+/* iOS 26 a veces no pinta el borde inferior de la PWA (ver viewport.js). Entonces el indicador de
+   inicio cae fuera de lo pintado: sin relleno de safe area abajo, y la barra opaca del mismo tono
+   que el fondo para que la franja que iOS deja sin pintar se lea como parte de la barra. */
+html.ios-gap{--sb:0px}
+html.ios-gap #tabs{background:var(--bg)}
 /* Editar título y artista */
 .edit-f{padding:0 8px}
 .edit-f label{display:block;color:var(--tx2);font-size:13px;margin:12px 4px 0}
