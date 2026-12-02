@@ -20,6 +20,7 @@ Stack: HTML + CSS + JS vanilla (módulos ES), cero dependencias de runtime. Úni
 | `web/update.js` | Ciclo de actualización push-based: build activo / en espera / publicado, aplicación segura |
 | `web/playback.js` | Cargador con generaciones (la última intención gana), errores tipados, detección de contenedor, diagnóstico |
 | `web/orb.js` | Visualizador "Bola" V2: consume el `AnalyserNode` del DSP, ≤30 Hz, sin asignaciones por frame |
+| `web/enrich.js` · `itunes.js` · `sources.js` | Metadatos y portadas: MusicBrainz + Cover Art Archive primero; si no hay coincidencia clara o falta portada, iTunes Search API (Apple, desactivable en Ajustes → Metadatos). Solo envía título, artista y duración |
 | `web/importer.js` · `mb-cache.js` | Importación exclusiva con reversión; caché persistente de MusicBrainz (TTL + límite) |
 
 ## Desarrollo local / probar con tu propio HTTPS
