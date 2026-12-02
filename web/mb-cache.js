@@ -45,10 +45,10 @@ export function createMbCache({ store, max = 1500, now = () => Date.now(), index
 }
 
 /** identify() con caché delante. Solo consulta la red cuando falta o caducó. */
-export function cachedIdentify(identify, cache) {
+export function cachedIdentify(identify, cache, accept = () => true) {
   return async (t, signal) => {
     const hit = await cache.get(t);
-    if (hit) return { ...hit, cached: true };
+    if (hit && accept(hit)) return { ...hit, cached: true };
     const r = await identify(t, signal);
     await cache.set(t, r);
     return r;

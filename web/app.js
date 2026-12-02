@@ -1,6 +1,7 @@
 import { db, saveAudio, loadAudio, deleteAudio, removeAudio, audioBackend, wipeLibraryData, setDbBlockedHandler } from './db.js';
 import { readMeta } from './meta.js';
-import { identify, fetchCover, mergeMatch } from './enrich.js';
+import { mergeMatch, isFetchedCover } from './enrich.js';
+import { createIdentifier, createCoverFetcher, acceptCached } from './sources.js';
 import { runDiscovery, testConnection, normalizeRelay, validMbid, POLICY } from './discovery.js';
 import { createOrbVisualizer } from './orb.js';
 import { createDspRoute } from './dsp-route.js';
@@ -313,7 +314,8 @@ async function renderSettings() {
     <button class="it" data-act="enrichMissing"><b>Completar canciones incompletas</b><span>Sin álbum o portada</span></button>
     <button class="it" data-act="enrichAll"><b>Enriquecer toda la biblioteca</b><span>${all.length}</span></button>
     ${E.review.length ? `<button class="it" data-act="review"><b>Revisar pendientes</b><span>${E.review.length}</span></button>` : ''}
-    <div class="it" style="display:block;color:var(--tx2);font-size:13px">Consulta MusicBrainz y Cover Art Archive enviando solo título, artista y duración (nunca el audio). Solo se aplica cuando la coincidencia es clara; tus datos originales se conservan y puedes restaurarlos.</div>
+    <button class="it" data-act="enrichItunes"><b>Buscar también en iTunes (Apple)</b><span>${useItunes() ? 'Activado' : 'Desactivado'}</span></button>
+    <div class="it" style="display:block;color:var(--tx2);font-size:13px">Consulta MusicBrainz y Cover Art Archive${useItunes() ? ' y, si no encuentra la canción o la portada, iTunes' : ''}, enviando solo título, artista y duración (nunca el audio). Solo se aplica cuando la coincidencia es clara; tus datos originales se conservan y puedes restaurarlos.</div>
   </div>
   <div class="gtitle">Motores e iLoader</div>
   <div class="group">
@@ -590,6 +592,13 @@ async function paintCover(el, t) {
   el.classList.add('gen'); el.style.setProperty('--h', hue(t.album || t.artist || t.title)); el.innerHTML = `<span>${esc(initials(t))}</span>`;
   return '';
 }
+// Artista y álbum en el reproductor: enlaces a su vista en la biblioteca (solo si existen).
+function paintPlayerMeta(t) {
+  const p = $('.a', player); p.textContent = '';
+  const link = (text, act, label) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'lk'; b.dataset.act = act; b.textContent = text; b.setAttribute('aria-label', label); return b; };
+  if (t.artist) p.append(link(t.artist, 'goArtist', `Ir al artista ${t.artist}`)); else p.append('Artista desconocido');
+  if (t.album) { p.append(' — '); p.append(link(t.album, 'goAlbum', `Ir al álbum ${t.album}`)); }
+}
 async function updateUI() {
   const t = cur();
   document.body.classList.toggle('has-mini', !!t);
@@ -600,7 +609,7 @@ async function updateUI() {
   mini.querySelector('[data-act=toggle]').innerHTML = playing ? I.pause : I.play;
   mini.querySelector('[data-act=next]').innerHTML = I.next;
   $('.t', player).textContent = t.title;
-  $('.a', player).textContent = [t.artist || 'Artista desconocido', t.album].filter(Boolean).join(' — ');
+  paintPlayerMeta(t);
   player.querySelector('.play').innerHTML = playing ? I.pause : I.play;
   player.classList.toggle('playing', playing);
   const fav = player.querySelector('.fav'); fav.innerHTML = I.heart; fav.classList.toggle('on', !!t.fav);
@@ -656,7 +665,7 @@ function showInfo() {
   ${t.sourceId ? `<dt>Origen</dt><dd>${esc(t.sourceId)}</dd>` : ''}<dt>SHA-256</dt><dd style="font-family:var(--mono);font-size:11px">${t.id}</dd>
   ${t.userEdited ? `<dt>Etiquetas</dt><dd>${t.tagsNote ? `Editadas solo en la biblioteca<br><span class="sub">${esc(t.tagsNote)}</span>` : t.tagsWrittenAt ? 'Editadas en la biblioteca y en el archivo' : 'Editadas en la biblioteca'}</dd>` : ''}
   ${t.prevIds?.length ? `<dt>SHA anterior</dt><dd style="font-family:var(--mono);font-size:11px">${esc(t.prevIds[t.prevIds.length - 1])}</dd>` : ''}</dl>
-  <div class="btnrow" style="margin-top:12px"><button class="btn ghost" data-act="editCur">${I.edit} Editar título y artista</button></div>`;
+  <div class="btnrow" style="margin-top:12px"><button class="btn ghost" data-act="editCur">${I.edit} Editar información</button></div>`;
 }
 
 // ---------------- menús ----------------
@@ -675,7 +684,7 @@ function menu(t, opts = {}) {
     ${t.artist ? `<button class="mi" data-m="artist">${I.user} Ir al artista</button>` : ''}
     ${t.album ? `<button class="mi" data-m="album">${I.disc} Ir al álbum</button>` : ''}
     ${S.sub?.kind === 'playlist' ? `<button class="mi" data-m="unpl">${I.trash} Quitar de esta playlist</button>` : ''}
-    <button class="mi" data-m="edit">${I.edit} Editar título y artista</button>
+    <button class="mi" data-m="edit">${I.edit} Editar información</button>
     <button class="mi" data-m="cover">${I.disc} Cambiar portada (desde Fotos)</button>
     <button class="mi" data-m="mb">${I.info} Buscar metadatos y portada</button>
     ${t.orig ? `<button class="mi" data-m="orig">${I.info} Restaurar información original</button>` : ''}
@@ -697,7 +706,7 @@ function menu(t, opts = {}) {
     else if (k === 'cover') pickCover(t);
     else if (k === 'edit') editTrack(t);
     else if (k === 'mb') { E.queue = [t.id, ...E.queue.filter((x) => x !== t.id)]; E.force.add(t.id); runEnrich(); }
-    else if (k === 'orig') { Object.assign(t, t.orig); delete t.orig; delete t.mb; delete t.userEdited; t._n = norm(`${t.title} ${t.artist} ${t.album}`); if (cur()?.id === t.id) setMediaSession(t); if (t.coverSource === 'user' || t.coverSource?.startsWith('coverart')) { await db.del('covers', t.id); t.hasCover = false; dropCover(t.id); delete t.coverSource; } await db.replaceTrack(strip(t)); mini.dataset.id = ''; render(true); updateUI(); }
+    else if (k === 'orig') { Object.assign(t, t.orig); delete t.orig; delete t.mb; delete t.userEdited; t._n = norm(`${t.title} ${t.artist} ${t.album}`); if (cur()?.id === t.id) setMediaSession(t); if (t.coverSource === 'user' || isFetchedCover(t.coverSource)) { await db.del('covers', t.id); t.hasCover = false; dropCover(t.id); delete t.coverSource; } await db.replaceTrack(strip(t)); mini.dataset.id = ''; render(true); updateUI(); }
     else if (k === 'unpl') { const p = S.playlists.find((x) => x.id === S.sub.key); p.trackIds = p.trackIds.filter((x) => x !== t.id); await db.put('playlists', p); render(true); }
     else if (k === 'del') {
       if (!confirm(`¿Quitar «${t.title}» de la app? El archivo original no se toca.`)) return;
@@ -843,6 +852,9 @@ document.addEventListener('click', async (e) => {
     enrichPause: () => { E.paused = !E.paused; if (!E.paused) runEnrich(); saveEnrich(); render(true); },
     enrichCancel: () => { E.queue = []; E.ctrl?.abort(); saveEnrich(); render(true); },
     review: showReview,
+    enrichItunes: async () => { ENR.itunes = !useItunes(); await saveENR().catch(() => {}); render(true); toast(ENR.itunes ? 'iTunes activado como fuente' : 'iTunes desactivado'); },
+    goArtist: () => { const t = cur(); if (t?.artist) go('library', { kind: 'artist', key: t.artist }); },
+    goAlbum: () => { const t = cur(); if (t?.album) go('library', { kind: 'album', key: t.album }); },
     eqToggle: async () => {
       EQS.on = !EQS.on; await saveEQ();
       if (EQS.on) enableDSP(); else disableDSP();
@@ -1171,7 +1183,8 @@ function editTrack(t) {
   m.innerHTML = `<div><form class="edit-f" autocomplete="off">
     <div class="mh">${coverHTML(t)}<div><b>Editar información</b><span>${esc(t.fileName || '')}</span></div></div>
     <label>Título<input name="title" required maxlength="300" value="${esc(t.title)}" enterkeyhint="next"></label>
-    <label>Artista<input name="artist" maxlength="300" value="${esc(t.artist || '')}" enterkeyhint="done"></label>
+    <label>Artista<input name="artist" maxlength="300" value="${esc(t.artist || '')}" enterkeyhint="next"></label>
+    <label>Álbum<input name="album" maxlength="300" value="${esc(t.album || '')}" enterkeyhint="done"></label>
     <label class="chk"><input type="checkbox" name="file" ${fileOK ? 'checked' : 'disabled'}><span><b>Guardar también en el archivo</b>
       ${fileOK ? 'Escribe las etiquetas en la copia de la app y recalcula su SHA-256. El audio no se toca.' : `El formato ${esc((t.format || '').toUpperCase())} solo se edita en la biblioteca.`}</span></label>
     <div class="btnrow"><button type="button" class="btn ghost" data-x>Cancelar</button><button class="btn">Guardar</button></div>
@@ -1181,13 +1194,13 @@ function editTrack(t) {
   m.addEventListener('click', (e) => { if (e.target === m || e.target.closest('[data-x]')) m.remove(); });
   f.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const title = f.title.value.trim(), artist = f.artist.value.trim();
+    const title = f.title.value.trim(), artist = f.artist.value.trim(), album = f.album.value.trim();
     if (!title) return f.title.focus();
     m.remove();
-    const same = title === t.title && artist === (t.artist || '');
+    const same = title === t.title && artist === (t.artist || '') && album === (t.album || '');
     // Sin cambios de texto solo se hace algo si se pide escribir el archivo y aún no refleja la edición.
     if (same && (!f.file.checked || (t.tagsWrittenAt && t.tagsWrittenAt >= (t.editedAt || 0)))) return toast('Sin cambios');
-    await saveEdit(t, { title, artist }, f.file.checked);
+    await saveEdit(t, { title, artist, album }, f.file.checked);
   });
   setTimeout(() => f.title.focus(), 50);
 }
@@ -1217,12 +1230,13 @@ async function writeFileTags(t) {
     if (!f) return note('No se encontró el audio en la app');
     const container = t.container && t.container !== 'unknown' ? t.container : sniffContainer(new Uint8Array(await f.slice(0, 16).arrayBuffer()));
     const tags = { title: t.title, artist: t.artist || '' };
+    if (t.album || t.orig?.album) tags.album = t.album || ''; // sin álbum antes ni ahora: no se crea la etiqueta
     if (t.albumArtist && t.orig && t.albumArtist !== t.orig.albumArtist) tags.albumArtist = t.albumArtist;
     const w = await writeTags(f, tags, container);
     if (!w.blob) return note(w.skip);
     // Verificación: el archivo nuevo debe releerse con lo que el usuario escribió.
     const back = await readMeta(new File([w.blob], t.fileName || 'x', { type: f.type }));
-    if (back.title !== t.title || (t.artist && back.artist !== t.artist)) return note('La verificación del archivo reescrito no coincidió; se conserva el original');
+    if (back.title !== t.title || (t.artist && back.artist !== t.artist) || (t.album && back.album !== t.album)) return note('La verificación del archivo reescrito no coincidió; se conserva el original');
     const est = await navigator.storage.estimate?.().catch(() => null);
     if (est && est.quota && est.usage + w.blob.size * 1.1 > est.quota) return note('Almacenamiento insuficiente para reescribir el archivo');
     const newId = await sha256(w.blob);
@@ -1311,13 +1325,19 @@ function startEnrich(ids) {
 }
 // Caché persistente de MusicBrainz en kv (claves mb1|…), con TTL y límite de entradas.
 const mbCache = createMbCache({ store: { get: (k) => db.get('kv', k), set: (k, v) => db.put('kv', v, k), del: (k) => db.del('kv', k) } });
-const identifyCached = cachedIdentify(identify, mbCache);
+// Fuentes: MusicBrainz + Cover Art Archive siempre; iTunes (Apple) si el usuario no lo desactiva.
+const ENR = { itunes: true };
+const saveENR = () => db.put('kv', { itunes: ENR.itunes }, 'enrichOpts');
+const useItunes = () => ENR.itunes !== false;
+const identifyAll = createIdentifier({ useItunes });
+const fetchAnyCover = createCoverFetcher({ useItunes });
+const identifyCached = cachedIdentify(identifyAll, mbCache, acceptCached(useItunes));
 async function applyMatch(t, data, signal) {
   // Fetch outside the transaction; merge into the latest record inside it.
   const preview = { ...t };
   const { needsCover } = mergeMatch(preview, data, { force: E.force.has(t.id) });
   let cover = null;
-  if (needsCover) cover = await fetchCover(data, signal).catch((e) => { if (e.name === 'AbortError') throw e; return null; });
+  if (needsCover) cover = await fetchAnyCover(data, signal).catch((e) => { if (e.name === 'AbortError') throw e; return null; });
   if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
   let usedCover = false;
   const updated = await db.changeTrack(t.id, (latest) => {
@@ -1378,7 +1398,7 @@ async function runEnrichPick(id, c) {
   // Re-identificar usando el título/artista elegidos (la búsqueda devolverá esa grabación como coincidencia exacta).
   const t = S.tracks.get(id); E.queue = E.queue.filter((x) => x !== id);
   if (!t || !c) return;
-  const r = await identify({ ...t, title: c.title, artist: c.artist, duration: c.length ? c.length / 1000 : t.duration }).catch((e) => ({ status: 'err', e }));
+  const r = await identifyAll({ ...t, title: c.title, artist: c.artist, duration: c.length ? c.length / 1000 : t.duration }).catch((e) => ({ status: 'err', e }));
   if (S.tracks.get(id) !== t) return; // pista eliminada o rehasheada mientras se consultaba
   if (r.status === 'match') { E.force.add(id); await applyMatch(t, r.data); E.force.delete(id); mbCache.set(t, r); toast('Información aplicada'); }
   else toast('No se pudo aplicar; queda como estaba');
@@ -1514,6 +1534,7 @@ Object.assign(ACTIONS_EXTRA, {
   } catch (e) { console.error(e); toast('No se pudo abrir la biblioteca'); }
   try { ERRLOG = (await db.get('kv', 'errlog')) || []; } catch {}
   try { Object.assign(E, (await db.get('kv', 'enrich')) || {}); E.force = new Set(); } catch {}
+  try { Object.assign(ENR, (await db.get('kv', 'enrichOpts')) || {}); } catch {}
   // Una edición con SHA nuevo interrumpida (app cerrada a mitad) se completa o se descarta aquí.
   try { const pend = await db.get('kv', 'rehash'); if (pend) console.info('rehash pendiente:', await resumeRehash(pend, rehashDeps())); } catch (e) { console.warn('rehash', e); }
   gcAudio();

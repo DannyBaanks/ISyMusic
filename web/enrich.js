@@ -70,15 +70,22 @@ export async function mbFetch(path, signal, fetchImpl = fetch) {
   throw new Error('MusicBrainz: límite de peticiones, reintenta más tarde');
 }
 
+/**
+ * ¿Es la misma canción? Criterio común a todas las fuentes (MusicBrainz, iTunes…): mismo título,
+ * artista compatible, duración a ±6 s y sin choque de versión (live/remix… solo si ambos lo dicen).
+ * cand = { title, artist, durationSec }.
+ */
+export function sameTrack(t, cand) {
+  const sameTitle = norm(cand.title) === norm(t.title);
+  const na = norm(cand.artist), nt = norm(t.artist);
+  const sameArtist = !!nt && !!na && (na === nt || na.includes(nt) || nt.includes(na));
+  const durOK = !t.duration || !cand.durationSec || Math.abs(cand.durationSec - t.duration) <= 6;
+  const versionClash = VERSION_WORDS.test(norm(cand.title)) !== VERSION_WORDS.test(norm(t.title));
+  return { ok: sameTitle && sameArtist && durOK && !versionClash, sameTitle, sameArtist, durOK };
+}
 function score(t, rec) {
   const artist = (rec['artist-credit'] || []).map((a) => a.name + (a.joinphrase || '')).join('');
-  const sameTitle = norm(rec.title) === norm(t.title);
-  const na = norm(artist), nt = norm(t.artist);
-  const sameArtist = !!nt && !!na && (na === nt || na.includes(nt) || nt.includes(na));
-  const durOK = !t.duration || !rec.length || Math.abs(rec.length / 1000 - t.duration) <= 6;
-  // Una versión (live/remix…) solo cuadra si ambos títulos la mencionan.
-  const versionClash = VERSION_WORDS.test(norm(rec.title)) !== VERSION_WORDS.test(norm(t.title));
-  return { ok: sameTitle && sameArtist && durOK && !versionClash, sameTitle, sameArtist, durOK, artist };
+  return { ...sameTrack(t, { title: rec.title, artist, durationSec: rec.length ? rec.length / 1000 : 0 }), artist };
 }
 
 const PREF = (r) => !r ? 99 : (r.status === 'Official' ? 0 : 2) + (r['release-group']?.['primary-type'] === 'Album' ? 0 : 1) + ((r['release-group']?.['secondary-types'] || []).length ? 3 : 0);
@@ -128,12 +135,17 @@ export async function fetchCover(mb, signal) {
  * Una portada elegida por el usuario (coverSource 'user') nunca se reemplaza.
  * Devuelve {needsCover} para que el llamador decida si descargar portada.
  */
+/** Portada descargada de una fuente pública (no la del archivo ni la elegida por el usuario). */
+export const isFetchedCover = (src) => typeof src === 'string' && (src.startsWith('coverart') || src.startsWith('itunes'));
+
 export function mergeMatch(t, data, { force = false } = {}) {
   if (!t.orig) t.orig = { title: t.title, artist: t.artist, album: t.album, year: t.year };
   t.mb = data;
-  if (force || !t.album) t.album = data.album;
-  if (force || !t.year) t.year = data.year;
+  // Lo que el usuario editó a mano (título, artista, álbum) no lo pisa ninguna fuente, ni forzando.
+  if ((force && !t.userEdited) || !t.album) t.album = data.album || t.album;
+  if (force || !t.year) t.year = data.year || t.year;
+  if (!t.genre && data.genre) t.genre = data.genre;
   if (force && !t.userEdited) { t.title = data.title; t.artist = data.artist; }
-  const needsCover = t.coverSource !== 'user' && (!t.hasCover || (force && !!t.coverSource?.startsWith('coverart')));
+  const needsCover = t.coverSource !== 'user' && (!t.hasCover || (force && isFetchedCover(t.coverSource)));
   return { needsCover };
 }

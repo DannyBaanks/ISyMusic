@@ -3,8 +3,11 @@
   --tx:#f2f2f4; --tx2:#a3a3ad; --tx3:#6c6c76;
   --ac:#2fd36b; --ac2:#ff8a2a;
   --eq1:#ff4f6d; --eq2:#ff8a2a; --eq3:#ffd23f; --eq4:#2fd36b; --eq5:#38b6ff;
-  --r:10px; --nav:58px; --mini:62px;
+  --r:10px; --nav:52px; --mini:62px;
   --st:env(safe-area-inset-top); --sb:env(safe-area-inset-bottom);
+  /* Hueco bajo la barra de pestañas: el indicador de inicio de iOS solo necesita ~18px; usar los 34px
+     enteros dejaba la barra flotando muy arriba. Sin indicador (sb=0) queda un margen mínimo. */
+  --tb:max(6px,calc(var(--sb) - 16px));
   --mono:ui-monospace,"SF Mono",Menlo,monospace;
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -33,8 +36,8 @@ svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke
 @keyframes eq{0%,100%{transform:scaleY(.25)}50%{transform:scaleY(1)}}
 
 /* vista */
-#view{position:fixed;inset:0;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:calc(var(--st) + 14px) 18px calc(var(--nav) + var(--sb) + 24px)}
-body.has-mini #view{padding-bottom:calc(var(--nav) + var(--mini) + var(--sb) + 30px)}
+#view{position:fixed;inset:0;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:calc(var(--st) + 14px) 18px calc(var(--nav) + var(--tb) + 24px)}
+body.has-mini #view{padding-bottom:calc(var(--nav) + var(--mini) + var(--tb) + 30px)}
 .top{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px}
 .top .brand{display:flex;gap:8px;align-items:center;color:var(--tx2);font-size:13px;letter-spacing:.06em;text-transform:uppercase}
 h1{font-size:30px;font-weight:700;letter-spacing:-.02em;margin:4px 0 16px}
@@ -120,13 +123,13 @@ details pre{white-space:pre-wrap;font-family:var(--mono)}
 .spin{font-family:var(--mono);color:var(--ac);width:1.2em}
 
 /* nav */
-#tabs{position:fixed;left:0;right:0;bottom:0;z-index:20;display:flex;background:rgba(18,18,20,.92);-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px);border-top:1px solid var(--line);padding-bottom:var(--sb)}
-#tabs button{flex:1;height:var(--nav);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;color:var(--tx3);font-size:10.5px;font-weight:550}
+#tabs{position:fixed;left:0;right:0;bottom:0;z-index:20;display:flex;background:rgba(18,18,20,.92);-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px);border-top:1px solid var(--line);padding-bottom:var(--tb)}
+#tabs button{flex:1;height:var(--nav);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;line-height:1.25;color:var(--tx3);font-size:10.5px;font-weight:550}
 #tabs button.on{color:var(--ac)}
 #tabs svg{width:22px;height:22px}
 
 /* minirreproductor */
-#mini{position:fixed;z-index:21;left:8px;right:8px;bottom:calc(var(--nav) + var(--sb) + 6px);height:var(--mini);background:#2a2a30;border-radius:10px;display:flex;align-items:center;gap:10px;padding:0 6px 0 8px;overflow:hidden;box-shadow:0 6px 24px rgba(0,0,0,.45)}
+#mini{position:fixed;z-index:21;left:8px;right:8px;bottom:calc(var(--nav) + var(--tb) + 6px);height:var(--mini);background:#2a2a30;border-radius:10px;display:flex;align-items:center;gap:10px;padding:0 6px 0 8px;overflow:hidden;box-shadow:0 6px 24px rgba(0,0,0,.45)}
 #mini .mini-cover{width:44px;border-radius:6px}
 #mini .mini-text{flex:1;min-width:0}
 #mini b,#mini span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -209,7 +212,7 @@ details pre{white-space:pre-wrap;font-family:var(--mono)}
 .dupe-note{color:var(--tx2);font-size:13px;line-height:1.5;padding:10px 12px 4px;margin:0}
 @media (prefers-reduced-motion:reduce){.row,.tile,.tile .cover,#mini,#player .p-cover{transition:none}}
 
-#toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(var(--nav) + var(--mini) + var(--sb) + 20px);z-index:70;background:#f2f2f4;color:#111;padding:10px 16px;border-radius:99px;font-size:14px;font-weight:550;max-width:88vw}
+#toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(var(--nav) + var(--mini) + var(--tb) + 20px);z-index:70;background:#f2f2f4;color:#111;padding:10px 16px;border-radius:99px;font-size:14px;font-weight:550;max-width:88vw}
 
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation:none!important;transition:none!important}
@@ -222,7 +225,7 @@ details pre{white-space:pre-wrap;font-family:var(--mono)}
 [data-eqpre]{accent-color:var(--ac)}
 .field{width:100%;background:var(--bg3);border:1px solid var(--line);border-radius:8px;color:var(--tx);font:inherit;font-size:16px;padding:11px 12px;outline:0}
 .field:focus{border-color:var(--ac)}
-#tabs button span{white-space:nowrap}
+#tabs button span{white-space:nowrap;padding-bottom:1px} /* sin recortar descendentes (y, j) */
 
 /* ---------- V2: visualizador ---------- */
 .p-orb{background:radial-gradient(ellipse at 50% 55%,#251c3d 0,#120f1c 62%,#0b0a10 100%)}
@@ -290,7 +293,7 @@ details pre{white-space:pre-wrap;font-family:var(--mono)}
    (--app-dy = alto real - innerHeight; 0 en cualquier otro caso). */
 #view{bottom:calc(-1 * var(--app-dy,0px))}
 #tabs{bottom:calc(-1 * var(--app-dy,0px))}
-#mini{bottom:calc(var(--nav) + var(--sb) + 6px - var(--app-dy,0px))}
+#mini{bottom:calc(var(--nav) + var(--tb) + 6px - var(--app-dy,0px))}
 /* Editar título y artista */
 .edit-f{padding:0 8px}
 .edit-f label{display:block;color:var(--tx2);font-size:13px;margin:12px 4px 0}
@@ -300,3 +303,6 @@ details pre{white-space:pre-wrap;font-family:var(--mono)}
 .edit-f label.chk input{margin-top:3px;width:20px;height:20px;accent-color:var(--ac);flex:none}
 .edit-f label.chk b{display:block;color:var(--tx);font-size:14px;font-weight:600}
 .edit-f .btnrow{display:flex;justify-content:flex-end;gap:10px;margin:18px 4px 4px}
+/* Artista y álbum del reproductor: enlaces a su vista en la biblioteca */
+.p-meta p .lk{color:inherit;font:inherit;padding:0;text-decoration:underline;text-decoration-color:rgba(255,255,255,.25);text-underline-offset:3px}
+.p-meta p .lk:active{color:var(--tx)}
