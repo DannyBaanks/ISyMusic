@@ -321,3 +321,20 @@ html.ios-gap #tabs{background:var(--bg)}
 /* Artista y álbum del reproductor: enlaces a su vista en la biblioteca */
 .p-meta p .lk{color:inherit;font:inherit;padding:0;text-decoration:underline;text-decoration-color:rgba(255,255,255,.25);text-underline-offset:3px}
 .p-meta p .lk:active{color:var(--tx)}
+
+/* Sin selección de texto en toda la app: un toque largo sobre una canción seleccionaba su título
+   (y el siguiente toque solo quitaba la selección). Se permite donde se escribe y en los bloques
+   técnicos que tiene sentido copiar. */
+html,body{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+input,textarea,select,[contenteditable],[contenteditable] *,details pre,.selectable{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
+
+/* Índice A–Z a la derecha (Canciones por título/artista, Artistas, Álbumes) */
+#azrail{position:fixed;z-index:15;right:max(2px,env(safe-area-inset-right));top:calc(var(--st) + 70px);bottom:calc(var(--nav) + var(--tb) + 12px);width:20px;display:flex;flex-direction:column;justify-content:center;align-items:center;touch-action:none;transition:width .18s,background-color .18s;border-radius:12px}
+body.has-mini #azrail{bottom:calc(var(--nav) + var(--mini) + var(--tb) + 16px)}
+#azrail span{display:block;width:100%;text-align:center;font-size:10px;line-height:13px;font-weight:650;color:var(--ac);transition:font-size .18s,line-height .18s,transform .12s}
+#azrail span.off{color:var(--tx3)}
+#azrail span.hit{transform:scale(1.35)}
+#azrail.big{width:34px;justify-content:space-between;padding:6px 0;background:rgba(42,42,48,.88);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}
+#azrail.big span{font-size:15px;line-height:1}
+#azbubble{position:fixed;z-index:16;right:62px;width:64px;height:64px;margin-top:-32px;border-radius:50%;display:grid;place-items:center;background:rgba(42,42,48,.94);color:var(--tx);font-size:32px;font-weight:700;box-shadow:0 8px 24px rgba(0,0,0,.45);pointer-events:none}
+body.has-az #view{padding-right:26px}

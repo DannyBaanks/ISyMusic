@@ -85,8 +85,19 @@ try {
   await page.setInputFiles('#picker', [join(aud, 'tono-medio.mp3')]); await settle(1200);
   check('reimportar no duplica (SHA-256)', (await dbg(() => ISyMusicDebug.tracks())) === 4);
 
-  // ---------- 3. reproducción convencional ----------
+  // ---------- 2b. orden alfabético por defecto + barra A–Z ----------
   await tab('library');
+  const AZ0 = await dbg(() => ({ sort: document.querySelector('[data-sort]')?.value, titles: [...document.querySelectorAll('.row[data-play] .tx b')].map((b) => b.textContent),
+    rail: !document.querySelector('#azrail').hidden, on: [...document.querySelectorAll('#azrail span:not(.off)')].map((s) => s.dataset.l).join('') }));
+  check('Canciones en orden alfabético por defecto, con barra A–Z (solo letras presentes activas)', AZ0.sort === 'title' && AZ0.rail && AZ0.on === 'T' && AZ0.titles.join('|') === [...AZ0.titles].sort(new Intl.Collator('es', { numeric: true, sensitivity: 'base' }).compare).join('|'), JSON.stringify(AZ0));
+  const sel0 = await dbg(() => { const r = document.querySelector('.row[data-play] .tx b'); const ev = new Event('selectstart', { bubbles: true, cancelable: true }); r.dispatchEvent(ev);
+    return { css: getComputedStyle(r).userSelect || getComputedStyle(r).webkitUserSelect, blocked: ev.defaultPrevented }; });
+  check('sin selección de texto en filas (CSS + selectstart bloqueado)', sel0.css === 'none' && sel0.blocked, JSON.stringify(sel0));
+  // El resto del recorrido asume el orden «Recientes» (anterior por defecto); se elige a mano y se recuerda.
+  await page.selectOption('[data-sort]', 'added'); await settle(300);
+  check('orden «Recientes» oculta la barra A–Z', await dbg(() => document.querySelector('#azrail').hidden && localStorage.getItem('isy.sort') === 'added'));
+
+  // ---------- 3. reproducción convencional ----------
   await page.click('.row[data-play] >> text=Tono Grave'); await page.waitForFunction(() => { const a = document.querySelector('#audio'); return a.currentTime > 0.3 && !a.paused; }, null, { timeout: 10000 });
   check('reproduce M4A sintético (modo directo)', true, await dbg(() => ISyMusicDebug.engine()));
   await page.click('#mini'); await settle(700); await shot(page, '02-reproductor');
@@ -318,6 +329,35 @@ try {
     const mig = await mp.evaluate(async () => ({ v2: !!window.ISyMusicDebug, sha: window.ISyMusicDebug?.build.sha, tracks: window.ISyMusicDebug?.tracks(), caches: await caches.keys() }));
     check('migración v7 -> V2 sin borrar datos: build V2 activo y biblioteca intacta', !legacy.v2 && legacy.caches.includes('isymusic-shell-v7') && mig.v2 && mig.sha === SHA_A && mig.tracks === 2 && !mig.caches.includes('isymusic-shell-v7'), JSON.stringify({ legacy, mig, merr }));
     await mctx.close(); current = B;
+  }
+
+  // ---------- 11b. barra A–Z con biblioteca grande: mantener agranda, arrastrar hasta la Z ----------
+  {
+    const zctx = await browser.newContext({ viewport: iphone.viewport, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'es-ES' });
+    const zp = await zctx.newPage(); zp.on('pageerror', (e) => R.consoleErrors.push('az pageerror: ' + e.message));
+    await zp.goto(APP); await zp.waitForFunction(() => document.querySelector('#splash.out'), null, { timeout: 20000 });
+    await zp.evaluate(() => new Promise((res, rej) => { // 312 pistas solo-catálogo (sin audio): 12 por letra
+      const r = indexedDB.open('isymusic'); r.onerror = () => rej(r.error);
+      r.onsuccess = () => { const tx = r.result.transaction('tracks', 'readwrite'); const st = tx.objectStore('tracks'); let n = 0;
+        for (const L of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') for (let i = 0; i < 12; i++) st.put({ id: `az-${L}-${i}-`.padEnd(64, 'x'), title: `${L}${L.toLowerCase()} canción ${i}`, artist: 'Prueba', album: '', duration: 60, addedAt: ++n, folder: 'AZ' });
+        tx.oncomplete = () => { r.result.close(); res(); }; tx.onerror = () => rej(tx.error); };
+    }));
+    await zp.reload(); await zp.waitForFunction(() => document.querySelector('#splash.out'), null, { timeout: 20000 });
+    await zp.click('#tabs [data-tab=library]'); await zp.waitForTimeout(400);
+    const rail = await zp.locator('#azrail').boundingBox();
+    const y0 = rail.y + rail.height / 2;
+    await zp.mouse.move(rail.x + rail.width / 2, y0); await zp.mouse.down(); await zp.waitForTimeout(450);
+    const big = await zp.evaluate(() => ({ big: document.querySelector('#azrail').classList.contains('big'), bubble: !document.querySelector('#azbubble').hidden }));
+    const railBig = await zp.locator('#azrail').boundingBox();
+    await zp.mouse.move(railBig.x + railBig.width / 2, railBig.y + railBig.height - 4, { steps: 8 }); await zp.waitForTimeout(250);
+    await shot(zp, '09-indice-az-z');
+    const Z = await zp.evaluate(() => { const v = document.querySelector('#view'), vt = v.getBoundingClientRect().top + parseFloat(getComputedStyle(v).paddingTop);
+      const first = [...document.querySelectorAll('.row[data-play]')].find((r) => r.getBoundingClientRect().bottom > vt + 2);
+      return { bubble: document.querySelector('#azbubble').textContent, first: first?.querySelector('.tx b').textContent, rows: document.querySelectorAll('.row[data-play]').length }; });
+    await zp.mouse.up(); await zp.waitForTimeout(250);
+    const after = await zp.evaluate(() => ({ big: document.querySelector('#azrail').classList.contains('big'), bubble: !document.querySelector('#azbubble').hidden, sel: String(getSelection()) }));
+    check('A–Z: mantener pulsado agranda la barra y arrastrar hasta la Z salta a la Z (pinta filas pendientes)', big.big && big.bubble && railBig.height >= rail.height && Z.bubble === 'Z' && /^Zz canción 0$/.test(Z.first) && Z.rows === 312 && !after.big && !after.bubble && after.sel === '', JSON.stringify({ rail: Math.round(rail.height), railBig: Math.round(railBig.height), big, Z, after }));
+    await zctx.close();
   }
 
   // ---------- 12. safe areas ----------
