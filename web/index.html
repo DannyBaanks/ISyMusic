@@ -45,10 +45,14 @@
   </div>
   <header>
     <button class="ic" data-act="close" aria-label="Cerrar"><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button>
-    <div class="p-head-center">
-      <small>INSTRUMENTO SONORO</small>
-      <span class="p-signal-tag" data-signal-tag>ATMÓSFERA CROMÁTICA</span>
-    </div>
+    <button type="button" class="p-mode" data-act="envDock" aria-haspopup="true" aria-expanded="false" aria-controls="p-env-dock" aria-label="Cambiar ambiente visual">
+      <span class="p-mode-glyph" aria-hidden="true"></span>
+      <span class="p-head-center">
+        <small>INSTRUMENTO SONORO</small>
+        <span class="p-signal-tag" data-signal-tag>ATMÓSFERA CROMÁTICA</span>
+      </span>
+      <svg class="p-mode-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg>
+    </button>
     <button class="ic" data-act="info" aria-label="Información"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg></button>
   </header>
   <div class="p-main">
@@ -57,16 +61,6 @@
       <div class="p-cover cover"></div>
       <div class="p-orb" hidden aria-hidden="true"><div class="orb-halo"></div><div class="orb-ball"><div class="orb-current"><div class="orb-impulse"><div class="orb-cloud orb-cloud-a"><span class="orb-density"></span></div><div class="orb-cloud orb-cloud-b"></div><div class="orb-cloud orb-cloud-c"></div></div></div><div class="orb-ripple"></div><div class="orb-ripple"></div><div class="orb-ripple"></div><canvas class="orb-fluid-canvas" aria-hidden="true"></canvas><div class="orb-glass"></div></div></div>
       <button class="orb-toggle" type="button" aria-pressed="false">Visualizador</button>
-    </div>
-    <div class="p-env-rail" role="radiogroup" aria-label="Ambiente visual del reproductor">
-      <button type="button" class="p-env-chip on" data-vis-env="liquid_crystal">Cristal líquido</button>
-      <button type="button" class="p-env-chip" data-vis-env="obsidian">Obsidiana</button>
-      <button type="button" class="p-env-chip" data-vis-env="plasma">Plasma</button>
-      <button type="button" class="p-env-chip" data-vis-env="procedural_smoke">Humo procedural</button>
-      <button type="button" class="p-env-chip" data-vis-env="deep_space">Espacio profundo</button>
-      <button type="button" class="p-env-chip" data-vis-env="chrome">Cromo</button>
-      <button type="button" class="p-env-chip" data-vis-env="sound_spectrum">Espectro sonoro</button>
-      <button type="button" class="p-env-chip" data-vis-env="editorial_minimal">Minimalismo editorial</button>
     </div>
     <div class="p-meta">
       <div><h2 class="t"></h2><p class="a"></p></div>
@@ -86,6 +80,8 @@
       <button class="link" data-act="queue"><svg viewBox="0 0 24 24"><path d="M4 6h12M4 12h12M4 18h7M17 15v6l4-3z"/></svg>Cola de reproducción</button>
     </div>
   </div>
+  <div class="p-env-dock" id="p-env-dock" role="radiogroup" aria-label="Ambiente visual del reproductor" hidden></div>
+  <div class="p-mode-flash" aria-live="polite"></div>
   <div class="p-sheet" hidden></div>
 </section>
 

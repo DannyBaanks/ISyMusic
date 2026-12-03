@@ -122,11 +122,24 @@ try {
   await page.click('.orb-toggle'); await settle(300); // vuelve a portada para el resto del recorrido
   check('la bola vuelve a portada', !(await dbg(() => ISyMusicDebug.visual().orbShowing)));
   // Humo: los golpes del bombo lo empujan y un toque suelta tinta donde cae el dedo.
-  await page.click('[data-vis-env=procedural_smoke]'); await settle(1500);
+  // Selector de ambientes: cerrado por defecto (no ocupa sitio), se abre desde la cabecera y se cierra al elegir.
+  check('selector de ambientes recogido por defecto', await dbg(() => document.querySelector('.p-env-dock').hidden && !document.querySelector('.p-env-rail')));
+  await page.click('#player .p-mode'); await settle(350);
+  check('el botón de la cabecera abre el panel de 8 ambientes', await dbg(() => !document.querySelector('.p-env-dock').hidden && document.querySelectorAll('.p-env-dock [data-vis-env]').length === 8 && document.querySelector('.p-mode').getAttribute('aria-expanded') === 'true'));
+  await page.click('#player .p-env-dock [data-vis-env=procedural_smoke]'); await settle(1500);
+  check('elegir un ambiente cierra el panel', await dbg(() => document.querySelector('.p-env-dock').hidden));
   await page.mouse.click(box.x + box.width * 0.78, box.y + box.height * 0.3); await settle(350);
   await shot(page, '02d-humo-toque');
   check('ambiente Humo: anima con el pulso y recibe el toque', await dbg(() => { const v = ISyMusicDebug.visual(); return v.environment === 'procedural_smoke' && v.stageRunning && v.stage.taps >= 2; }));
-  await page.click('[data-vis-env=liquid_crystal]'); await settle(200);
+  // Deslizar el fondo cambia de ambiente (1 gesto) y la portada es el origen del escenario.
+  const swY = await dbg(() => { const r = document.querySelector('.p-meta').getBoundingClientRect(); return r.top + r.height / 2; });
+  await page.mouse.move(box.x + box.width * 0.97, swY); await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.25, swY, { steps: 6 }); await page.mouse.up(); await settle(400);
+  const SW = await dbg(() => { const v = ISyMusicDebug.visual(); return { env: v.environment, origin: v.origin, cs: v.coverStats }; });
+  check('deslizar el fondo pasa al ambiente siguiente', SW.env === 'deep_space', JSON.stringify(SW.env));
+  check('el escenario nace de la portada (origen y estadísticas de portada)', SW.origin && SW.origin[1] > 0.15 && SW.origin[1] < 0.6 && SW.cs && typeof SW.cs.lum === 'number', JSON.stringify(SW));
+  await page.click('#player .p-mode'); await settle(300);
+  await page.click('#player .p-env-dock [data-vis-env=liquid_crystal]'); await settle(200);
   await page.click('#player [data-act=close]'); await settle(500);
   // Fila que suena: con el reproductor abierto, el tiempo se pintaba DENTRO de la fila (bug «0:02»).
   await page.waitForFunction(() => document.querySelector('.row.cur .wave.real'), null, { timeout: 12000 }).catch(() => {});
@@ -197,6 +210,20 @@ try {
   await tab('library'); await page.click('[data-seg=artists]').catch(() => {}); await settle(300);
   check('editar: agrupado por artista actualizado', await page.isVisible('text=Tino El Pingüino'));
   await page.click('[data-seg=songs]').catch(() => {}); await settle(300);
+
+  // ---------- 5b. Constelación sonora 3D (Discovery) ----------
+  await tab('discovery'); await settle(900);
+  await page.locator('.c3d-canvas').scrollIntoViewIfNeeded(); await settle(500);
+  const C3 = await dbg(() => ISyMusicDebug.visual().constellation);
+  check('Discovery monta la constelación 3D (lienzo vivo, núcleo + capas reales)', C3 && C3.nodes >= 3 && C3.edges >= 2 && C3.frames > 3, JSON.stringify(C3));
+  const cbox = await page.locator('.c3d-canvas').boundingBox();
+  await page.mouse.move(cbox.x + cbox.width * 0.3, cbox.y + cbox.height * 0.5); await page.mouse.down();
+  await page.mouse.move(cbox.x + cbox.width * 0.7, cbox.y + cbox.height * 0.45, { steps: 6 }); await page.mouse.up(); await settle(500);
+  const pk = await dbg(() => ISyMusicDebug.c3dPick('library_artist') || ISyMusicDebug.c3dPick('genre'));
+  if (pk) { await page.mouse.click(cbox.x + pk.x, cbox.y + pk.y); await settle(700); }
+  const C3b = await dbg(() => ({ sel: ISyMusicDebug.visual().constellation?.selected, card: !document.querySelector('.c3d-card').hidden, txt: document.querySelector('.c3d-card b')?.textContent }));
+  check('tocar un nodo lo selecciona y abre su tarjeta', !!pk && C3b.sel === pk.id && C3b.card && !!C3b.txt, JSON.stringify({ pk, ...C3b }));
+  await shot(page, '05b-constelacion-3d');
 
   // ---------- 6. DSP retirado de la PWA (vuelve con isymusic.ipa) ----------
   // Usuario que tenía el ecualizador activado: su ajuste se conserva, pero no se crea ningún AudioContext.

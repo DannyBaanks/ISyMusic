@@ -27,7 +27,10 @@ import {
   VISUAL_DIRECTIONS, PLAYER_ENVIRONMENTS, QUALITY_TIERS, LIBRARY_VIEW_MODES,
   loadVisualPrefs, saveVisualPref, extractTrackAtmosphere,
   computeRealWaveformSignal, buildDiscoveryConstellation, createStageVisualizer,
+  ENV_BY_ID, cycleEnvironment, envGlyphSVG,
 } from './visual-identity.js';
+import { analyzeCover } from './cover-field.js';
+import { createConstellation3D, layoutConstellation3D } from './constellation3d.js';
 
 installViewportFix(); // alto real de la PWA en iPhone (ver viewport.js)
 setDbBlockedHandler((msg) => toast(msg));
@@ -504,9 +507,9 @@ async function renderSettings() {
     <div class="it" style="display:block">
       <div class="vis-sec-head"><b>Ambiente del reproductor</b><span>${esc(curEnv.name)}</span></div>
       <div class="chips" style="margin:8px 0 6px;padding:0">
-        ${PLAYER_ENVIRONMENTS.map((e) => `<button type="button" class="chip ${S.vis.environment === e.id ? 'on' : ''}" data-vis-env="${e.id}">${esc(e.name)}</button>`).join('')}
+        ${PLAYER_ENVIRONMENTS.map((e) => `<button type="button" class="chip env-chip ${S.vis.environment === e.id ? 'on' : ''}" data-vis-env="${e.id}">${envGlyphSVG(e.id)}${esc(e.name)}</button>`).join('')}
       </div>
-      <div class="sub">${esc(curEnv.description)}</div>
+      <div class="sub">${esc(curEnv.description)}<br><span style="color:var(--tx3)">Toque: ${esc(curEnv.touch)} · Audio: ${esc(curEnv.audio)}</span></div>
     </div>
     <div class="it" style="display:block">
       <div class="vis-sec-head"><b>Calidad visual y consumo</b><span>${esc(curQual.name)}${S.vis.qualityAuto ? ' · Auto' : ''}</span></div>
@@ -595,6 +598,7 @@ async function render(keepScroll) {
   view.innerHTML = html;
   if (S.tab === 'search') { renderResults(); }
   hydrate(view);
+  mountConstellation();
   azRail.update();
   document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === S.tab));
   view.scrollTop = keepScroll ? y : 0;
@@ -858,9 +862,51 @@ function applyVisualIdentity() {
   });
   stageVis.setEnvironment(S.vis.environment);
   stageVis.setQuality(S.vis.quality);
-  const envObj = PLAYER_ENVIRONMENTS.find((x) => x.id === S.vis.environment);
+  const envObj = ENV_BY_ID[S.vis.environment];
   const hSmall = $('#player header small');
   if (hSmall && envObj) hSmall.textContent = envObj.name.toUpperCase();
+  const modeBtn = $('.p-mode', player);
+  if (modeBtn && envObj) {
+    $('.p-mode-glyph', modeBtn).innerHTML = envGlyphSVG(envObj.id);
+    modeBtn.setAttribute('aria-label', `Ambiente: ${envObj.name}. Cambiar ambiente visual`);
+  }
+}
+// ---------- Selector de ambientes: botón en la cabecera + panel flotante + deslizar el fondo ----------
+const envDock = $('.p-env-dock', player);
+envDock.innerHTML = PLAYER_ENVIRONMENTS.map((e) => `<button type="button" class="p-env-chip" role="radio" data-vis-env="${e.id}" aria-checked="false">
+  <span class="p-env-swatch">${envGlyphSVG(e.id)}</span><b>${esc(e.short)}</b><small>${esc(e.family)}</small></button>`).join('')
+  + '<p class="p-env-hint"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 7 3 12l5 5M16 7l5 5-5 5"/></svg>Desliza el fondo para cambiar · toca fuera de la portada para jugar</p>';
+let envDockTimer = 0;
+function setEnvDock(openIt) {
+  const btn = $('.p-mode', player);
+  envDock.hidden = !openIt;
+  btn.setAttribute('aria-expanded', String(openIt));
+  player.classList.toggle('dock-open', openIt);
+  clearTimeout(envDockTimer);
+  // Auto-ocultación: si no se elige nada, el panel se retira solo.
+  if (openIt) envDockTimer = setTimeout(() => setEnvDock(false), 7000);
+}
+const toggleEnvDock = () => setEnvDock(envDock.hidden);
+const modeFlash = $('.p-mode-flash', player);
+let modeFlashTimer = 0;
+function flashMode(id) {
+  const e = ENV_BY_ID[id];
+  if (!e || !player.classList.contains('open')) return;
+  modeFlash.innerHTML = `${envGlyphSVG(e.id)}<b>${esc(e.name)}</b><span>${esc(e.touch)}</span>`;
+  modeFlash.classList.remove('show'); void modeFlash.offsetWidth; modeFlash.classList.add('show');
+  clearTimeout(modeFlashTimer);
+  modeFlashTimer = setTimeout(() => modeFlash.classList.remove("show"), 2200);
+}
+function selectEnvironment(id, { flash = true } = {}) {
+  if (!ENV_BY_ID[id]) return;
+  const changed = id !== S.vis.environment;
+  S.vis.environment = id;
+  saveVisualPref('environment', id);
+  applyVisualIdentity();
+  setEnvDock(false);
+  if (changed && flash) flashMode(id);
+  try { localStorage.setItem('isy.vis.dockSeen', '1'); } catch {}
+  player.classList.remove('mode-hint');
 }
 async function applyTrackAtmosphere(t, coverUrl = '') {
   let rawPal = null;
@@ -875,6 +921,14 @@ async function applyTrackAtmosphere(t, coverUrl = '') {
   root.style.setProperty('--vis-c3', atm.c3);
   root.style.setProperty('--vis-accent', atm.accent);
   stageVis.setAtmosphere(atm);
+  // La portada es la materia del entorno: textura, rejilla y composición.
+  const field = await analyzeCover(coverUrl, atm.palette);
+  if (t && cur()?.id !== t.id) return;
+  stageVis.setCoverField(field);
+  if (field?.stats) {
+    player.style.setProperty('--cover-lum', field.stats.lum.toFixed(3));
+    player.style.setProperty('--cover-contrast', field.stats.contrast.toFixed(3));
+  }
 }
 applyVisualIdentity();
 applyTrackAtmosphere(null);
@@ -903,14 +957,41 @@ function tapRing(x, y) {
   el.getAnimations?.().forEach((a) => a.cancel());
   el.animate([{ transform: 'scale(.08)', opacity: 0.95 }, { transform: 'scale(1)', opacity: 0.5, offset: 0.35 }, { transform: 'scale(1.7)', opacity: 0 }], { duration: 900, easing: 'cubic-bezier(.15,.6,.3,1)' });
 }
+// El lienzo es cuadrado con object-fit:cover: convierte un punto de pantalla a coordenadas de su contenido.
+function toStage(clientX, clientY) {
+  const r = stageEl.getBoundingClientRect();
+  if (!r.width || !r.height) return null;
+  const cw = stageCanvas.width || 1, ch = stageCanvas.height || 1, k = Math.max(r.width / cw, r.height / ch);
+  return [(clientX - r.left - (r.width - cw * k) / 2) / (cw * k), (clientY - r.top - (r.height - ch * k) / 2) / (ch * k)];
+}
+// La portada es el origen del entorno: ondas, cargas, órbitas y facetas nacen de su centro.
+function syncStageOrigin() {
+  const c = $('.p-cover', player).getBoundingClientRect();
+  if (!c.width) return;
+  const o = toStage(c.left + c.width / 2, c.top + c.height / 2);
+  if (o) stageVis.setOrigin(o[0], o[1]);
+}
+addEventListener('resize', () => { if (player.classList.contains('open')) requestAnimationFrame(syncStageOrigin); });
+// Deslizar horizontalmente el fondo (fuera de portada y controles) cambia de ambiente: 1 gesto.
+let swipe = null;
+player.addEventListener('pointerup', (e) => {
+  const s0 = swipe; swipe = null;
+  if (!s0 || e.pointerId !== s0.id) return;
+  const dx = e.clientX - s0.x, dy = e.clientY - s0.y;
+  if (Math.abs(dx) > 64 && Math.abs(dy) < Math.abs(dx) * 0.55 && performance.now() - s0.t < 800) selectEnvironment(cycleEnvironment(S.vis.environment, dx < 0 ? 1 : -1));
+}, { passive: true });
+player.addEventListener('pointercancel', () => { swipe = null; }, { passive: true });
+document.addEventListener('pointerdown', (e) => {
+  if (!envDock.hidden && !e.target.closest?.('.p-env-dock, .p-mode')) setEnvDock(false);
+}, { passive: true, capture: true });
 player.addEventListener('pointerdown', (e) => {
   if (!player.classList.contains('open') || e.button > 0 || !e.isPrimary) return;
-  if (e.target.closest?.('.seek, .p-sheet, input, textarea, select')) return;
+  if (e.target.closest?.('.seek, .p-sheet, .p-env-dock, .p-mode, input, textarea, select')) return;
+  if (!e.target.closest?.('.p-art, .controls, .seek, header, button, a')) swipe = { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now() };
+  const pt = toStage(e.clientX, e.clientY);
+  if (!pt) return;
   const r = stageEl.getBoundingClientRect();
-  if (!r.width || !r.height) return;
-  // El lienzo es cuadrado con object-fit:cover: se convierte el punto a coordenadas de su contenido.
-  const cw = stageCanvas.width || 1, ch = stageCanvas.height || 1, k = Math.max(r.width / cw, r.height / ch);
-  const x = (e.clientX - r.left - (r.width - cw * k) / 2) / (cw * k), y = (e.clientY - r.top - (r.height - ch * k) / 2) / (ch * k);
+  const [x, y] = pt;
   stageVis.impulse(x, y, e.pointerType === 'mouse' ? 0.85 : 1);
   // Sobre la bola el golpe es suyo; en el resto de la pantalla, anillo en el fondo.
   if (!orb.impulse(e.clientX, e.clientY) || !e.target.closest?.('.p-art')) tapRing(e.clientX - r.left, e.clientY - r.top);
@@ -994,6 +1075,7 @@ function tick() {
   currentSignal = computeRealWaveformSignal(Array.isArray(rawWave) ? rawWave : null, d ? c / d : 0, !audio.paused);
   // Con el fondo animando, las variables CSS las pinta él a cada frame (paintVisVars); aquí solo
   // el respaldo para calidad Minimalista / movimiento reducido (sin bucle de animación).
+  player.classList.toggle('stage-live', stageVis.running);
   if (!stageVis.running) {
     player.style.setProperty('--vis-energy', currentSignal.energy);
     player.style.setProperty('--vis-bass', currentSignal.bass);
@@ -1024,8 +1106,14 @@ const seekEl = $('.seek input');
 seekEl.addEventListener('input', () => { seeking = true; const d = audio.duration || 0; seekEl.style.setProperty('--p', seekEl.value / 10 + '%'); pCur.textContent = fmt((seekEl.value / 1000) * d); pRem.textContent = '-' + fmt(d - (seekEl.value / 1000) * d); });
 seekEl.addEventListener('change', () => { const d = audio.duration || 0; if (d) audio.currentTime = (seekEl.value / 1000) * d; seeking = false; positionState(); });
 
-function openPlayer() { if (!cur()) return; player.scrollTop = 0; $('.p-main', player).scrollTop = 0; player.classList.add('open'); player.setAttribute('aria-hidden', 'false'); tick(); stageVis.setOpen(true); orb.sync(); }
-function closePlayer() { player.classList.remove('open'); player.setAttribute('aria-hidden', 'true'); $('.p-sheet').hidden = true; stageVis.setOpen(false); orb.sync(); }
+function openPlayer() {
+  if (!cur()) return; player.scrollTop = 0; $('.p-main', player).scrollTop = 0; player.classList.add('open'); player.setAttribute('aria-hidden', 'false'); tick(); stageVis.setOpen(true); orb.sync();
+  requestAnimationFrame(syncStageOrigin); setTimeout(syncStageOrigin, 480); // tras la transición de entrada
+  player.classList.toggle('stage-live', stageVis.running);
+  let seen = false; try { seen = !!localStorage.getItem('isy.vis.dockSeen'); } catch {}
+  player.classList.toggle('mode-hint', !seen);
+}
+function closePlayer() { player.classList.remove('open'); player.setAttribute('aria-hidden', 'true'); $('.p-sheet').hidden = true; setEnvDock(false); stageVis.setOpen(false); orb.sync(); }
 
 function showQueue() {
   const sheet = $('.p-sheet'); sheet.hidden = false; sheet.dataset.kind = 'queue';
@@ -1253,10 +1341,8 @@ document.addEventListener('click', async (e) => {
     return render(true);
   }
   const ve = e.target.closest('[data-vis-env]');
-  if (ve && PLAYER_ENVIRONMENTS.some((x) => x.id === ve.dataset.visEnv)) {
-    S.vis.environment = ve.dataset.visEnv;
-    saveVisualPref('environment', S.vis.environment);
-    applyVisualIdentity();
+  if (ve && ENV_BY_ID[ve.dataset.visEnv]) {
+    selectEnvironment(ve.dataset.visEnv, { flash: !!ve.closest('#player') });
     if (S.tab === 'settings' || S.tab === 'home') render(true);
     return;
   }
@@ -1294,6 +1380,10 @@ document.addEventListener('click', async (e) => {
     toggle, next: () => next(false), prev, close: closePlayer, fav: () => cur() && toggleFav(cur().id),
     shuffle: toggleShuffle, repeat: cycleRepeat, queue: showQueue, info: showInfo, editCur: () => cur() && editTrack(cur()),
     sheetClose: () => { $('.p-sheet').hidden = true; },
+    envDock: () => toggleEnvDock(),
+    c3dReset: () => const3d?.reset(),
+    c3dFull: () => { const sec = a.closest('.c3d'); if (!sec) return; const on = sec.classList.toggle('c3d-fullscreen'); document.body.classList.toggle('c3d-lock', on); a.setAttribute('aria-label', on ? 'Salir de pantalla completa' : 'Pantalla completa'); requestAnimationFrame(() => const3d?.resize()); },
+    openPlayerFromGraph: () => openPlayer(),
     back: () => { S.sub = null; render(); },
     shuffleAll: () => { const ids = list().map((t) => t.id); playList(ids, Math.floor(Math.random() * ids.length), true); },
     favs: () => { S.libSeg = 'favs'; go('library', null); },
@@ -1935,46 +2025,57 @@ function renderConstellationHTML() {
       <p class="const-note">El mapa espacial conecta tus artistas, géneros reales de tus archivos y descubrimientos verificados de NVIDIA Discovery. Importa canciones o ejecuta Discovery para poblar la constelación.</p>
     </section>`;
   }
-  const nodeById = new Map(graph.nodes.map((n) => [n.id, n]));
-  return `<section class="constellation-card" aria-label="Mapa interactivo de constelación musical">
+  const t = cur();
+  const core = t ? { label: t.title, sub: t.artist || 'Sonando ahora', coverUrl: coverURL.get(t.id) || '' } : { label: 'Tu biblioteca', sub: `${S.tracks.size} canciones` };
+  constScene = { graph, layout: layoutConstellation3D(graph, { core }) };
+  return `<section class="constellation-card c3d" aria-label="Constelación sonora 3D">
     <div class="const-head">
-      <div><span class="atelier-kicker">CARTOGRAFÍA SONORA · RELACIONES REALES</span><h3>Constelación de tu biblioteca y Discovery</h3></div>
+      <div><span class="atelier-kicker">CONSTELACIÓN SONORA · 3D · RELACIONES REALES</span><h3>${t ? 'Tu música, orbitando lo que suena' : 'Tu biblioteca en órbita'}</h3></div>
       <span class="const-badge">${graph.stats.libraryArtists} artistas · ${graph.stats.libraryGenres} géneros · ${graph.stats.recommendations} hallazgos</span>
     </div>
-    <div class="const-stage">
-      <svg viewBox="0 0 ${graph.width} ${graph.height}" class="const-svg" role="img" aria-label="Constelación de artistas, géneros y recomendaciones">
-        <defs>
-          <radialGradient id="constCore" cx="50%" cy="50%" r="50%">
-            <stop offset="0%" stop-color="var(--vis-c1, var(--ac))" stop-opacity="0.24"/>
-            <stop offset="100%" stop-color="var(--vis-c2, var(--ac2))" stop-opacity="0"/>
-          </radialGradient>
-        </defs>
-        <circle cx="${graph.width / 2}" cy="${graph.height / 2}" r="165" fill="url(#constCore)"/>
-        <circle cx="${graph.width / 2}" cy="${graph.height / 2}" r="74" class="const-orbit"/>
-        <circle cx="${graph.width / 2}" cy="${graph.height / 2}" r="132" class="const-orbit"/>
-        <circle cx="${graph.width / 2}" cy="${graph.height / 2}" r="172" class="const-orbit dashed"/>
-        ${graph.edges.map((e) => {
-          const a = nodeById.get(e.from), b = nodeById.get(e.to);
-          if (!a || !b) return '';
-          return `<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" class="const-edge ${esc(e.relation)}"><title>${esc(e.label)}</title></line>`;
-        }).join('')}
-        ${graph.nodes.map((n) => `<g class="const-node ${esc(n.kind)}" transform="translate(${n.x},${n.y})" role="button" tabindex="0"
-          data-const-kind="${esc(n.kind)}"
-          ${n.artistKey ? `data-artist="${esc(n.artistKey)}"` : (n.artistName ? `data-artist="${esc(n.artistName)}"` : '')}
-          ${n.kind === 'genre' ? `data-genre="${esc(n.label)}"` : ''}
-          data-label="${esc(n.label)}" data-sub="${esc(n.sub || '')}">
-          <circle r="${n.radius + 5}" class="const-halo"/>
-          <circle r="${n.radius}" class="const-dot"/>
-          <text y="${n.radius + 14}" text-anchor="middle" class="const-label">${esc(n.label.length > 18 ? n.label.slice(0, 17) + '…' : n.label)}</text>
-        </g>`).join('')}
-      </svg>
+    <div class="const-stage c3d-stage">
+      <canvas class="c3d-canvas" tabindex="0" role="img" aria-label="Constelación 3D: arrastra para orbitar, pellizca para acercar, toca un nodo para ver sus conexiones. Flechas y +/- con teclado."></canvas>
+      <button type="button" class="c3d-btn c3d-full-btn" data-act="c3dFull" aria-label="Pantalla completa"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+      <button type="button" class="c3d-btn c3d-reset-btn" data-act="c3dReset" aria-label="Recentrar la vista"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button>
+      <div class="c3d-hint" aria-hidden="true">Arrastra para orbitar · pellizca · toca un nodo</div>
+      <div class="c3d-card" hidden aria-live="polite"></div>
     </div>
     <div class="const-legend">
-      <span><i class="lg-dot genre"></i> Género en biblioteca</span>
+      <span><i class="lg-dot core"></i> Sonando / biblioteca</span>
+      <span><i class="lg-dot genre"></i> Género</span>
       <span><i class="lg-dot artist"></i> Artista local</span>
       <span><i class="lg-dot rec"></i> Hallazgo Discovery</span>
     </div>
+    <ul class="sr">${graph.nodes.map((n) => `<li><button type="button" data-const-kind="${esc(n.kind)}" ${n.artistKey ? `data-artist="${esc(n.artistKey)}"` : (n.artistName ? `data-artist="${esc(n.artistName)}"` : '')} ${n.kind === 'genre' ? `data-genre="${esc(n.label)}"` : ''} data-label="${esc(n.label)}" data-sub="${esc(n.sub || '')}">${esc(n.label)} · ${esc(n.sub || '')}</button></li>`).join('')}</ul>
   </section>`;
+}
+// ---------- Constelación 3D: se monta tras cada render de Discovery y conserva la cámara ----------
+let constScene = null, const3d = null;
+const constCam = {};
+const KIND_NAME = { core: 'Núcleo', genre: 'Género en tu biblioteca', library_artist: 'Artista de tu biblioteca', recommendation: 'Hallazgo Discovery' };
+function constCardHTML(n) {
+  const data = `data-const-kind="${esc(n.kind)}" ${n.artistKey ? `data-artist="${esc(n.artistKey)}"` : (n.artistName ? `data-artist="${esc(n.artistName)}"` : '')} ${n.kind === 'genre' ? `data-genre="${esc(n.label)}"` : ''} data-label="${esc(n.label)}" data-sub="${esc(n.sub || '')}"`;
+  const links = constScene?.layout.edges.filter((e) => e.from === n.id || e.to === n.id).length || 0;
+  const action = n.kind === 'library_artist' ? 'Abrir artista' : n.kind === 'genre' ? 'Buscar género' : n.kind === 'recommendation' ? 'Ver hallazgo' : (cur() ? 'Abrir reproductor' : '');
+  const btn = !action ? '' : n.kind === 'core' ? `<button type="button" class="c3d-go" data-act="openPlayerFromGraph">${action}</button>` : `<button type="button" class="c3d-go" ${data}>${action}</button>`;
+  return `<i class="lg-dot ${n.kind === 'library_artist' ? 'artist' : n.kind === 'recommendation' ? 'rec' : esc(n.kind)}"></i>
+    <div class="c3d-card-tx"><small>${esc(KIND_NAME[n.kind] || '')} · ${links} ${links === 1 ? 'conexión' : 'conexiones'}</small><b>${esc(n.label)}</b>${n.sub ? `<span>${esc(n.sub)}</span>` : ''}${n.reason ? `<em>${esc(n.reason)}</em>` : ''}</div>${btn}`;
+}
+function mountConstellation() {
+  const canvas = view.querySelector('.c3d-canvas');
+  if (const3d && (!canvas || !canvas.isConnected || const3d.canvas !== canvas)) { const3d.destroy(); const3d = null; }
+  if (!canvas || !constScene || const3d) return;
+  const css = getComputedStyle(document.documentElement);
+  const v = (n, fb) => (css.getPropertyValue(n) || '').trim() || fb;
+  const card = canvas.parentElement.querySelector('.c3d-card');
+  const inst = createConstellation3D(canvas, {
+    layout: constScene.layout, camera: constCam,
+    colors: { c1: v('--vis-c1', '#ff7a45'), c2: v('--vis-c2', '#7b3fe4'), genre: v('--ac2', '#f5b841'), artist: v('--ac', '#ff5e3a'), rec: '#5fd8ff' },
+    reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches,
+    lowPower: S.vis.quality !== 'immersive',
+    onSelect: (n) => { if (!card) return; card.hidden = !n; if (n) card.innerHTML = constCardHTML(n); canvas.parentElement.classList.toggle('has-sel', !!n); },
+  });
+  if (inst) { inst.canvas = canvas; const3d = inst; }
 }
 
 function renderDiscovery() {
@@ -2112,5 +2213,6 @@ Object.defineProperty(window, 'ISyMusicDebug', { value: Object.freeze({
   build: BUILD, orbStats: () => orb.stats(), orbReset: () => orb.resetStats(), orbRunning: () => orb.running,
   loaded: () => ({ id: loader.loadedId, gen: loader.gen, cur: cur()?.id || null, title: cur()?.title || null }),
   update: () => ({ ...updater.st }), errors: () => ERRLOG.slice(), tracks: () => S.tracks.size, engine: () => engineText(), dspRoute: () => dsp.state(), features: () => ({ ...FEATURES }), eqSaved: () => ({ ...EQS }), queue: () => ({ ids: S.queue.slice(), qi: S.qi }), ytState: () => ({ mode: YT.state.mode, playing: YT.state.playing, playerState: YT.state.playerState, selected: YT.state.selected?.videoId || null, channel: YT.state.channel?.id || null }), lifecycleDiag: () => LIFE.exportSanitized(),
-  visual: () => ({ ...S.vis, stageRunning: stageVis.running, atmosphere: stageVis.atmosphere, signal: currentSignal, stage: stageVis.stats(), orbSource: orb.source, orbShowing: orb.showing, pulse: pulseReader.pulse ? { bpm: pulseReader.pulse.bpm, frames: pulseReader.pulse.n, onsets: pulseReader.pulse.onsetT.length } : null }),
+  c3dPick: (kind = 'library_artist') => const3d?.frontmost(kind) || null,
+  visual: () => ({ ...S.vis, stageRunning: stageVis.running, origin: stageVis.origin, coverStats: stageVis.coverStats, dockOpen: !envDock.hidden, constellation: const3d ? { ...const3d.stats(), selected: const3d.selected } : null, atmosphere: stageVis.atmosphere, signal: currentSignal, stage: stageVis.stats(), orbSource: orb.source, orbShowing: orb.showing, pulse: pulseReader.pulse ? { bpm: pulseReader.pulse.bpm, frames: pulseReader.pulse.n, onsets: pulseReader.pulse.onsetT.length } : null }),
 }) });
