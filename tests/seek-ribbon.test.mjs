@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { resamplePeaks, findSections, snapToSection, nextSectionStart, scrubRate, stringStep, pluck } from '../web/seek-ribbon.js';
+import { resamplePeaks, findSections, snapToSection, nextSectionStart, scrubRate, stringStep, pluck, clockWatchStep } from '../web/seek-ribbon.js';
 
 test('cinta: remuestreo suave conserva extremos y rango', () => {
   const r = resamplePeaks([0.2, 0.8, 0.4, 1], 31);
@@ -62,4 +62,23 @@ test('la cuerda está en el precache y sustituye la barra en el reproductor', ()
   assert.ok(sw.includes("'seek-ribbon.js'"));
   const app = readFileSync(new URL('../web/app.js', import.meta.url), 'utf8');
   assert.match(app, /createSeekRibbon\(\{/);
+});
+
+test('reloj: suelta el modo arrastre si nadie arrastra y avisa una vez si suena sin avanzar', () => {
+  const s = { lastT: 0, still: 0 };
+  const base = { now: 10000, playing: true, open: true, uiSeeking: true, dragging: false, lastScrubAt: 9000, t: 1, readyState: 4 };
+  assert.equal(clockWatchStep(s, base).releaseSeeking, false, 'dentro de la gracia');
+  assert.equal(clockWatchStep(s, { ...base, now: 12000 }).releaseSeeking, true, 'fuera de la gracia');
+  assert.equal(clockWatchStep(s, { ...base, now: 12000, dragging: true }).releaseSeeking, false, 'con el dedo encima, nunca');
+  // Posición clavada en 316 s mientras suena: el 1.er tic fija la referencia y a los 3 s quietos avisa, una sola vez.
+  const z = { lastT: 0, still: 0 }, st = { ...base, uiSeeking: false, t: 316 };
+  const v = [1, 2, 3, 4, 5].map(() => clockWatchStep(z, st).stalled);
+  assert.deepEqual(v, [false, false, false, true, false]);
+  // Avanzando, en pausa o cargando (readyState < 3) no es atasco.
+  const a = { lastT: 0, still: 0 };
+  assert.ok(![1, 2, 3, 4].some((t) => clockWatchStep(a, { ...st, t }).stalled));
+  const p = { lastT: 0, still: 0 };
+  assert.ok(![1, 2, 3, 4].some(() => clockWatchStep(p, { ...st, playing: false }).stalled));
+  const l = { lastT: 0, still: 0 };
+  assert.ok(![1, 2, 3, 4].some(() => clockWatchStep(l, { ...st, readyState: 2 }).stalled));
 });

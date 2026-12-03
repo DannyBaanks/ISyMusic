@@ -38,6 +38,8 @@ const MODES = {
 export const FX_MODES = Object.freeze({ ...MODES });
 const MARGIN = 0.22; // el lienzo sobresale este tanto (fracción de la portada) por cada lado
 
+export const SPECTRUM_MAX_LIFT = 0.06;
+
 export function fxModeFor(env, quality) {
   return quality === 'minimal' ? null : (MODES[env] || null);
 }
@@ -700,6 +702,8 @@ export function createCoverFx({ art, cover, getSignal = () => null, getQuality =
   }
 
   // ---------------- campo espectral: la foto como ecualizador ----------------
+  // Tope de subida (fracción del lado): con golpes seguidos las columnas se acumulaban y salían
+  // del marco hasta tocar el selector de ambiente (iPhone, 2026-12-03).
   const K = 28, amp = new Float32Array(K), avel = new Float32Array(K);
   function frameSpectrum(dt, sig, beat, still) {
     const { x: bx, y: by, s } = box, T = ensureTile(), sc = T.width / s, cw = s / K, t = performance.now() / 1000;
@@ -713,11 +717,12 @@ export function createCoverFx({ art, cover, getSignal = () => null, getQuality =
         if (beat > 0) avel[k] += beat * (0.5 + Math.random() * 0.4) * Math.max(0.2, 1 - f);
         avel[k] += ((lev * 0.24) - amp[k]) * 140 * dt - avel[k] * 11 * dt;
         amp[k] += avel[k] * dt;
+        if (amp[k] > SPECTRUM_MAX_LIFT) { amp[k] = SPECTRUM_MAX_LIFT; if (avel[k] > 0) avel[k] *= -0.3; }
       }
     }
     halo(sig, 0.14);
     for (let k = 0; k < K; k++) {
-      const a = Math.max(-0.02, amp[k]), lift = a * s, gap = Math.min(2, Math.max(0, a * 40)), x = bx + k * cw;
+      const a = Math.max(-0.02, Math.min(SPECTRUM_MAX_LIFT, amp[k])), lift = a * s, gap = Math.min(2, Math.max(0, a * 40)), x = bx + k * cw;
       const w = cw - gap;
       ctx.drawImage(T, k * cw * sc, 0, w * sc, T.height, x, by - lift, w, s);
       if (lift > 1) {

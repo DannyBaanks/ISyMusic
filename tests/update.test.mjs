@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import vm from 'node:vm';
 import { createHash, webcrypto } from 'node:crypto';
-import { busyReason, describeUpdate, createUpdater } from '../web/update.js';
+import { busyReason, describeUpdate, createUpdater, CHECK_TIMEOUT_MSG } from '../web/update.js';
 import { BUILD } from '../web/build-info.js';
 
 const sw = readFileSync('web/sw.js', 'utf8');
@@ -167,4 +167,17 @@ test('SW install: rechaza assets antiguos, alterados, ausentes y fallos de red; 
   }
   const s = loadSW({ build: B2, served: B2, keys: ['isymusic-shell-old'] });
   await s.run('install'); assert.equal(s.caches.get(B2.cache).size, SHELL.length);
+});
+
+test('updater: una red sin internet no deja «Buscando» para siempre (tope de la búsqueda)', async () => {
+  const { sw, reg } = fakeSW(); reg.update = () => new Promise(() => {}); // nunca responde
+  const realFetch = globalThis.fetch; globalThis.fetch = () => new Promise(() => {});
+  try {
+    const u = createUpdater({ build: { sha: 'old' }, sw, checkTimeoutMs: 60 });
+    await u.register();
+    const st = await u.check();
+    assert.equal(st.checking, false);
+    assert.equal(st.error, CHECK_TIMEOUT_MSG);
+    assert.equal(describeUpdate(st, { sha: 'old' }).status, 'error');
+  } finally { globalThis.fetch = realFetch; }
 });
