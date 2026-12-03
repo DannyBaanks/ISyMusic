@@ -7,14 +7,20 @@
 //   1) Paleta cromática real extraída de la portada (paletteFromImage / paletteFromPixels) o firma armónica determinista de los metadatos.
 //   2) Pulso real del archivo local (pulse.js: bandas, golpes y tempo precalculados con OfflineAudioContext),
 //      leído en cada frame con audio.currentTime. Sin pulso aún, la onda gruesa de WAVES (72 puntos).
-//   3) Toques en pantalla (impulse): ondas y golpes en el punto tocado; no se presentan como audio.
+//   3) Toques en pantalla (impulse): cada ambiente les da su propia física; no se presentan como audio.
+//   4) La portada: su textura y su composición (cover-field.js) son la materia del fondo.
 //   4) Si el audio está en pausa o es un proveedor sin stream local accesible, reporta signalSource = 'idle' | 'chromatic' (nunca simula FFT falso).
 // - Se detiene por completo (0 rAF pendientes) cuando el documento está oculto, el reproductor está cerrado (salvo aura mínima),
 //   el modo de calidad es 'minimal' o el usuario activa prefers-reduced-motion.
 
 import { DEFAULT_PALETTE } from './orb-fluid.js';
-import { createSmokeSimulation } from './smoke-sim.js';
 import { createBeatFollower } from './pulse.js';
+import { PLAYER_ENVIRONMENTS, ENV_BY_ID } from './stage-modes.js';
+import { VERTEX_SHADER_SRC, FRAGMENT_SHADER_SRC } from './stage-shader.js';
+import { createStage2D } from './stage-2d.js';
+import { neutralStats } from './cover-field.js';
+
+export { PLAYER_ENVIRONMENTS, ENV_BY_ID, cycleEnvironment, envGlyphSVG } from './stage-modes.js';
 
 export const VISUAL_DIRECTIONS = Object.freeze({
   kinetica: Object.freeze({
@@ -61,57 +67,6 @@ export const VISUAL_DIRECTIONS = Object.freeze({
   }),
 });
 
-export const PLAYER_ENVIRONMENTS = Object.freeze([
-  Object.freeze({
-    id: 'liquid_crystal',
-    name: 'Cristal líquido',
-    short: 'Cristal',
-    description: 'Cáusticas nemáticas y refracción cromática moduladas por la energía real de la onda.',
-  }),
-  Object.freeze({
-    id: 'obsidian',
-    name: 'Obsidiana',
-    short: 'Obsidiana',
-    description: 'Monolito de vidrio volcánico con facetas especulares y fisuras incandescentes en graves.',
-  }),
-  Object.freeze({
-    id: 'plasma',
-    name: 'Plasma',
-    short: 'Plasma',
-    description: 'Campo ionizado de metaballs y franjas de interferencia armónica.',
-  }),
-  Object.freeze({
-    id: 'procedural_smoke',
-    name: 'Humo procedural',
-    short: 'Humo',
-    description: 'Fluido euleriano 2D con advección turbulenta impulsada por transitorios reales.',
-  }),
-  Object.freeze({
-    id: 'deep_space',
-    name: 'Espacio profundo',
-    short: 'Espacio',
-    description: 'Campo estelar con paralaje 3D, lente gravitacional y polvo orbital reactivo.',
-  }),
-  Object.freeze({
-    id: 'chrome',
-    name: 'Cromo',
-    short: 'Cromo',
-    description: 'Superficie de mercurio líquido con reflejos anisotrópicos y ondas acústicas.',
-  }),
-  Object.freeze({
-    id: 'sound_spectrum',
-    name: 'Espectro sonoro',
-    short: 'Espectro',
-    description: 'Arquitectura armónica polar y contorno de fase construido con la onda real de la pista.',
-  }),
-  Object.freeze({
-    id: 'editorial_minimal',
-    name: 'Minimalismo editorial',
-    short: 'Editorial',
-    description: 'Lámina de exhibición tipográfica con litografía de onda de alta precisión.',
-  }),
-]);
-
 export const QUALITY_TIERS = Object.freeze({
   minimal: Object.freeze({
     id: 'minimal',
@@ -124,9 +79,9 @@ export const QUALITY_TIERS = Object.freeze({
   dynamic: Object.freeze({
     id: 'dynamic',
     name: 'Dinámico',
-    description: 'Animaciones fluidas a 30 FPS y físicas moderadas adaptadas a batería.',
+    description: 'Shaders a 30 FPS y físicas moderadas adaptadas a batería.',
     maxFps: 30,
-    useWebGL: false,
+    useWebGL: true,
     particles: 28,
   }),
   immersive: Object.freeze({
@@ -497,125 +452,7 @@ export function buildDiscoveryConstellation({ tracks = [], recommendations = [],
   });
 }
 
-// ---------------- WebGL Shader & Canvas 2D Stage Visualizer ----------------
-
-const VERTEX_SHADER_SRC = `
-attribute vec2 a_pos;
-varying vec2 v_uv;
-void main() {
-  v_uv = a_pos * 0.5 + 0.5;
-  gl_Position = vec4(a_pos, 0.0, 1.0);
-}
-`;
-
-const FRAGMENT_SHADER_SRC = `
-precision mediump float;
-varying vec2 v_uv;
-uniform float u_time;
-uniform vec2 u_res;
-uniform vec3 u_c1;
-uniform vec3 u_c2;
-uniform vec3 u_c3;
-uniform vec4 u_audio; // x=bass, y=mid, z=high, w=transient
-uniform int u_mode;   // 0=liquid_crystal, 1=obsidian, 2=plasma, 4=deep_space, 5=chrome
-uniform vec4 u_tap;   // xy=toque (0..1, y hacia abajo), z=edad en s, w=fuerza
-
-float hash(vec2 p) {
-  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
-}
-
-float noise(vec2 p) {
-  vec2 i = floor(p);
-  vec2 f = fract(p);
-  vec2 u = f * f * (3.0 - 2.0 * f);
-  return mix(
-    mix(hash(i + vec2(0.0, 0.0)), hash(i + vec2(1.0, 0.0)), u.x),
-    mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x),
-    u.y
-  );
-}
-
-void main() {
-  vec2 uv = v_uv;
-  vec2 p = (uv - 0.5) * 2.0;
-  p.x *= u_res.x / max(1.0, u_res.y);
-  float r = length(p);
-  float a = atan(p.y, p.x);
-  float bass = u_audio.x;
-  float mid = u_audio.y;
-  float high = u_audio.z;
-  float pulse = u_audio.w;
-  float t = u_time;
-
-  // Toque: la onda de choque deforma el patrón (se nota más que un simple brillo).
-  float tapRing = 0.0, tapCore = 0.0;
-  if (u_tap.w > 0.001) {
-    vec2 tp = (vec2(u_tap.x, 1.0 - u_tap.y) - 0.5) * 2.0;
-    tp.x *= u_res.x / max(1.0, u_res.y);
-    vec2 dv = p - tp;
-    float d = length(dv), front = u_tap.z * 1.35, fade = exp(-u_tap.z * 2.4) * u_tap.w;
-    tapRing = smoothstep(0.12, 0.0, abs(d - front)) * fade;
-    tapCore = exp(-d * d * 9.0) * exp(-u_tap.z * 5.0) * u_tap.w;
-    p += (dv / max(d, 0.001)) * tapRing * 0.12;
-    r = length(p);
-    a = atan(p.y, p.x);
-  }
-
-  vec3 col = mix(u_c3 * 0.25, u_c2 * 0.45, uv.y);
-
-  if (u_mode == 0) {
-    // Cristal líquido: cáusticas nemáticas birrefringentes
-    vec2 q = p * (2.1 - bass * 0.45);
-    q += vec2(sin(t * 0.7 + q.y * 2.4), cos(t * 0.6 + q.x * 2.4)) * (0.35 + mid * 0.4);
-    float f = sin(q.x * 3.5 + t) * cos(q.y * 3.5 - t * 0.8) + noise(q * 2.5 + t * 0.3);
-    float band = smoothstep(-0.4, 0.6, sin(f * 3.14159 + bass * 2.2));
-    col = mix(u_c3 * 0.28, u_c2, band);
-    col = mix(col, u_c1, pow(max(0.0, sin(f * 4.5 + high * 3.0)), 2.2) * (0.65 + pulse * 0.35));
-    col += u_c1 * smoothstep(0.55, 0.0, abs(r - 0.52 - bass * 0.12)) * 0.28;
-  } else if (u_mode == 1) {
-    // Obsidiana: vidrio volcánico facetado con fisuras incandescentes
-    vec2 cell = floor(p * 4.5);
-    vec2 f = fract(p * 4.5) - 0.5;
-    float facet = abs(f.x) + abs(f.y) + noise(p * 3.0 + t * 0.15) * 0.35;
-    float crack = smoothstep(0.14 + bass * 0.08, 0.0, abs(sin(facet * 6.0 - t * 0.6)));
-    vec3 baseGlass = vec3(0.04, 0.04, 0.06) + u_c3 * 0.14 * (1.0 - r * 0.5);
-    float spec = pow(max(0.0, cos(a * 3.0 + t * 0.4 + noise(cell) * 3.14)), 6.0) * 0.35;
-    col = baseGlass + spec * u_c2 + crack * mix(u_c1, vec3(1.0, 0.45, 0.18), 0.5) * (0.55 + bass * 0.65);
-  } else if (u_mode == 2) {
-    // Plasma: campo de metaballs e interferencia armónica
-    vec2 cA = vec2(sin(t * 0.9) * 0.45, cos(t * 0.7) * 0.45);
-    vec2 cB = vec2(cos(t * 0.65) * 0.5, sin(t * 1.1) * 0.4);
-    vec2 cC = vec2(sin(t * 0.5 + 2.0) * 0.35, cos(t * 0.85 + 1.0) * 0.5);
-    float m = (0.18 + bass * 0.08) / (length(p - cA) + 0.08)
-            + (0.16 + mid * 0.07) / (length(p - cB) + 0.08)
-            + (0.15 + high * 0.07) / (length(p - cC) + 0.08);
-    col = mix(u_c3 * 0.2, u_c2, smoothstep(0.7, 1.4, m));
-    col = mix(col, u_c1, smoothstep(1.35, 2.2, m));
-    col += vec3(0.98, 0.94, 0.9) * smoothstep(2.1, 2.9, m) * (0.4 + pulse * 0.4);
-  } else if (u_mode == 4) {
-    // Espacio profundo: horizonte gravitacional y nebulosa espectral
-    float neb = noise(p * 2.2 + vec2(t * 0.08, -t * 0.06)) * noise(p * 4.5 - t * 0.05);
-    float ringR = 0.48 + bass * 0.1;
-    float lens = 0.035 / (abs(r - ringR) + 0.018);
-    float stars = pow(hash(floor((p + vec2(t * 0.015, 0.0)) * 90.0)), 26.0) * (0.6 + high * 0.8);
-    col = u_c3 * 0.16 + neb * u_c2 * 0.75 + lens * u_c1 * (0.35 + mid * 0.45) + vec3(stars);
-  } else {
-    // Cromo: mercurio líquido anisotrópico
-    float wave = sin(r * 10.0 - t * 2.2 + bass * 4.0) * 0.5 + 0.5;
-    float aniso = sin(a * 4.0 + r * 6.0 - t * 0.9 + mid * 3.0) * 0.5 + 0.5;
-    float metal = mix(wave, aniso, 0.55);
-    vec3 chromeBase = mix(vec3(0.12, 0.13, 0.16), vec3(0.88, 0.9, 0.95), pow(metal, 1.8));
-    col = mix(chromeBase, u_c1, 0.28) + u_c2 * pow(aniso, 4.0) * (0.35 + high * 0.4);
-  }
-
-  // Brillo de la onda del toque (el anillo nítido lo pinta la capa CSS sobre la viñeta).
-  col += mix(u_c1, vec3(1.0), 0.35) * (tapRing * 0.45 + tapCore * 0.6);
-
-  // Viñeta suave para proteger legibilidad de controles y metadatos
-  col *= smoothstep(1.65, 0.35, r);
-  gl_FragColor = vec4(col, 1.0);
-}
-`;
+// ---------------- Escenario: WebGL (stage-shader.js) + motores 2D (stage-2d.js) ----------------
 
 function initShaderProgram(gl) {
   const compile = (type, src) => {
@@ -623,6 +460,7 @@ function initShaderProgram(gl) {
     gl.shaderSource(sh, src);
     gl.compileShader(sh);
     if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+      if (typeof console !== 'undefined') console.warn('[stage] shader:', gl.getShaderInfoLog(sh));
       gl.deleteShader(sh);
       return null;
     }
@@ -639,10 +477,16 @@ function initShaderProgram(gl) {
   return prog;
 }
 
+const MAX_TAP_AGE = 3.6;
+
 /**
- * Crea el motor visual multicapa para los 8 ambientes del reproductor.
- * - Soporta WebGL (shaders GLSL) y Canvas 2D (humo euleriano, espectro armónico, litografía editorial y fallback universal).
- * - Se pausa automáticamente cuando no es visible o cuando el modo es Minimalista.
+ * Motor visual multicapa para los 8 ambientes del reproductor.
+ * - Ambientes 'gl': un shader por material que refracta/refleja/fragmenta la portada (textura).
+ * - Ambientes '2d': humo euleriano, campo vectorial y malla litográfica con física propia.
+ * - La portada es el origen: su centro (setOrigin) emite las ondas/cargas/órbitas y su textura
+ *   (setCoverField) es la materia del fondo.
+ * - Se pausa (0 rAF) si no es visible, el reproductor está cerrado o la calidad es Minimalista.
+ *   Con movimiento reducido pinta un único fotograma estático (sin bucle).
  */
 export function createStageVisualizer({
   canvas,
@@ -655,6 +499,9 @@ export function createStageVisualizer({
   let envId = 'liquid_crystal';
   let qualityId = 'dynamic';
   let atmosphere = extractTrackAtmosphere(null);
+  let field = null;          // campo de portada (cover-field.js)
+  let fieldDirty = true;     // textura pendiente de subir a la GPU
+  let origin = [0.5, 0.36];  // centro de la portada en el lienzo (0..1, y hacia abajo)
   let open = false;
   let visible = typeof document !== 'undefined' ? !document.hidden : true;
   let reducedMotion = typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
@@ -663,43 +510,21 @@ export function createStageVisualizer({
   let phase = 0;
   let sBass = 0, sMid = 0, sHigh = 0, sTrans = 0;
   const followBeat = createBeatFollower();
-  // Toques: el último marca la onda del shader; los 2D dibujan hasta 4 anillos a la vez.
-  const taps = [];
+  const taps = [];      // toques del usuario
+  const beatTaps = [];  // toques virtuales que lanza el bombo desde la portada
   let tapEnergy = 0;
   let pendingBeat = 0;
-  const stats = { frames: 0, beats: 0, taps: 0, workMs: 0, maxWorkMs: 0 };
+  const stats = { frames: 0, beats: 0, taps: 0, workMs: 0, maxWorkMs: 0, renderer: 'none' };
+  const engine2d = createStage2D({ quality: () => qualityId });
+  const tapBuf = new Float32Array(16);
 
-  // Simulación de humo euleriano para 'procedural_smoke'
-  const smokeSim = createSmokeSimulation({ size: 68 });
-  // El humo se pinta en un lienzo N×N y se escala con suavizado: 1 putImageData por frame
-  // en vez de ~1.100 fillRect con un color en texto cada uno (lo que ahogaba al iPhone).
-  let smokeCanvas = null, smokeCtx = null, smokeImage = null;
-  // Desvanecido radial: sin él, el borde circular de la simulación (68 celdas) se ve escalonado al escalar.
-  const smokeFade = (() => {
-    const N = smokeSim.size, c = (N - 1) / 2, R = N * 0.475, f = new Float32Array(N * N);
-    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-      const d = Math.hypot(x - c, y - c) / R, t = Math.max(0, Math.min(1, (1 - d) / 0.28));
-      f[x + y * N] = t * t * (3 - 2 * t);
-    }
-    return f;
-  })();
-  function ensureSmokeSurface() {
-    if (smokeCanvas !== null) return smokeCtx;
-    try {
-      const N = smokeSim.size;
-      smokeCanvas = typeof OffscreenCanvas === 'function' ? new OffscreenCanvas(N, N)
-        : (typeof document !== 'undefined' ? Object.assign(document.createElement('canvas'), { width: N, height: N }) : false);
-      smokeCtx = smokeCanvas ? smokeCanvas.getContext('2d') : null;
-      smokeImage = smokeCtx ? smokeCtx.createImageData(N, N) : null;
-      if (!smokeImage) smokeCtx = null;
-    } catch { smokeCanvas = false; smokeCtx = null; }
-    return smokeCtx;
-  }
   let glState = null;
   const motionQuery = typeof window !== 'undefined' ? window.matchMedia?.('(prefers-reduced-motion: reduce)') : null;
   const onMotion = () => { reducedMotion = !!motionQuery?.matches; sync(); };
   if (motionQuery?.addEventListener) motionQuery.addEventListener('change', onMotion);
   else motionQuery?.addListener?.(onMotion);
+
+  const mode = () => ENV_BY_ID[envId] || PLAYER_ENVIRONMENTS[0];
 
   function ensureWebGL(targetCanvas) {
     if (glState !== null || !targetCanvas?.getContext) return glState;
@@ -714,18 +539,19 @@ export function createStageVisualizer({
       const aPos = gl.getAttribLocation(prog, 'a_pos');
       gl.enableVertexAttribArray(aPos);
       gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+      const tex = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([60, 40, 80, 255]));
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      const U = (n) => gl.getUniformLocation(prog, n);
       glState = {
-        gl,
-        prog,
-        uTime: gl.getUniformLocation(prog, 'u_time'),
-        uRes: gl.getUniformLocation(prog, 'u_res'),
-        uC1: gl.getUniformLocation(prog, 'u_c1'),
-        uC2: gl.getUniformLocation(prog, 'u_c2'),
-        uC3: gl.getUniformLocation(prog, 'u_c3'),
-        uAudio: gl.getUniformLocation(prog, 'u_audio'),
-        uMode: gl.getUniformLocation(prog, 'u_mode'),
-        uTap: gl.getUniformLocation(prog, 'u_tap'),
+        gl, prog, tex,
+        uTime: U('u_time'), uRes: U('u_res'), uC1: U('u_c1'), uC2: U('u_c2'), uC3: U('u_c3'),
+        uAudio: U('u_audio'), uMode: U('u_mode'), uTaps: U('u_taps[0]') || U('u_taps'), uOrigin: U('u_origin'),
+        uCstats: U('u_cstats'), uLight: U('u_light'), uDecay: U('u_decay'), uCover: U('u_cover'),
       };
+      fieldDirty = true;
       return glState;
     } catch {
       glState = false;
@@ -733,179 +559,32 @@ export function createStageVisualizer({
     }
   }
 
-  function render2D(ctx, w, h, dt) {
-    const [r1, g1, b1] = atmosphere.rgb1;
-    const [r2, g2, b2] = atmosphere.rgb2;
-    const [r3, g3, b3] = atmosphere.rgb3;
-    ctx.clearRect(0, 0, w, h);
-
-    // Fondo atmosférico base
-    const bgGrad = ctx.createRadialGradient(w * 0.5, h * (0.42 - sBass * 0.08), w * 0.05, w * 0.5, h * 0.5, Math.max(w, h) * 0.78);
-    bgGrad.addColorStop(0, `rgba(${r1}, ${g1}, ${b1}, ${0.32 + sBass * 0.25})`);
-    bgGrad.addColorStop(0.52, `rgba(${r2}, ${g2}, ${b2}, ${0.22 + sMid * 0.18})`);
-    bgGrad.addColorStop(1, `rgba(${Math.round(r3 * 0.25)}, ${Math.round(g3 * 0.25)}, ${Math.round(b3 * 0.3)}, 0.96)`);
-    ctx.fillStyle = bgGrad;
-    ctx.fillRect(0, 0, w, h);
-
-    if (envId === 'procedural_smoke') {
-      const N = smokeSim.size;
-      smokeSim.setAmount(0.45 + sBass * 0.55);
-      if (pendingBeat) smokeSim.kick(0.5 + pendingBeat * 0.6);
-      smokeSim.step(Math.min(0.05, dt));
-      const [da, db, dc] = smokeSim.dyes;
-      const off = ensureSmokeSurface();
-      if (off) {
-        const px = smokeImage.data;
-        for (let i = 0, k = 0; i < da.length; i++, k += 4) {
-          const total = da[i] + db[i] + dc[i];
-          if (total < 0.02) { px[k + 3] = 0; continue; }
-          // Las zonas densas tiran a blanco (luz dentro del humo); si no, con portadas oscuras no se ve.
-          const inv = 1 / total, lift = Math.min(0.42, total * 0.3) * 255, keep = 1 - lift / 255;
-          px[k] = (r1 * da[i] + r2 * db[i] + r3 * dc[i]) * inv * keep + lift;
-          px[k + 1] = (g1 * da[i] + g2 * db[i] + g3 * dc[i]) * inv * keep + lift;
-          px[k + 2] = (b1 * da[i] + b2 * db[i] + b3 * dc[i]) * inv * keep + lift;
-          px[k + 3] = Math.min(0.86, total * 0.6) * 255 * smokeFade[i];
-        }
-        off.putImageData(smokeImage, 0, 0);
-        ctx.imageSmoothingEnabled = true;
-        ctx.drawImage(smokeCanvas, 0, 0, w, h);
-      } else {
-        const cellW = w / N, cellH = h / N;
-        for (let y = 0; y < N; y += 2) for (let x = 0; x < N; x += 2) {
-          const idx = x + y * N, total = da[idx] + db[idx] + dc[idx];
-          if (total < 0.04) continue;
-          ctx.fillStyle = `rgba(${Math.round((r1 * da[idx] + r2 * db[idx] + r3 * dc[idx]) / total)},${Math.round((g1 * da[idx] + g2 * db[idx] + g3 * dc[idx]) / total)},${Math.round((b1 * da[idx] + b2 * db[idx] + b3 * dc[idx]) / total)},${Math.min(0.68, total * 0.42).toFixed(3)})`;
-          ctx.fillRect(x * cellW, y * cellH, cellW * 2.2, cellH * 2.2);
-        }
-      }
-      drawTaps(ctx, w, h);
-      return;
-    }
-
-    if (envId === 'sound_spectrum') {
-      const peaks = getPeaks() || [];
-      const prog = getProgress() || 0;
-      const cx = w / 2, cy = h / 2;
-      const baseR = Math.min(w, h) * (0.24 + sBass * 0.05);
-      const count = peaks.length ? Math.min(72, peaks.length) : 48;
-      ctx.save();
-      ctx.translate(cx, cy);
-      for (let i = 0; i < count; i++) {
-        const ratio = i / count;
-        const ang = ratio * Math.PI * 2 - Math.PI / 2;
-        const peakVal = peaks.length ? (peaks[Math.min(peaks.length - 1, Math.floor(ratio * peaks.length))] || 0.15) : 0.2;
-        const activeBoost = Math.abs(ratio - prog) < 0.06 ? (1 + sBass * 0.65) : 1;
-        const len = Math.min(w, h) * 0.18 * peakVal * activeBoost;
-        const x1 = Math.cos(ang) * baseR;
-        const y1 = Math.sin(ang) * baseR;
-        const x2 = Math.cos(ang) * (baseR + len);
-        const y2 = Math.sin(ang) * (baseR + len);
-        ctx.strokeStyle = ratio <= prog ? `rgba(${r1},${g1},${b1},0.88)` : `rgba(${r2},${g2},${b2},0.34)`;
-        ctx.lineWidth = ratio <= prog ? 2.6 : 1.5;
-        ctx.beginPath();
-        ctx.moveTo(x1, y1);
-        ctx.lineTo(x2, y2);
-        ctx.stroke();
-      }
-      ctx.restore();
-      drawTaps(ctx, w, h);
-      return;
-    }
-
-    if (envId === 'editorial_minimal') {
-      const peaks = getPeaks() || [];
-      const prog = getProgress() || 0;
-      const lines = 7;
-      ctx.save();
-      for (let l = 0; l < lines; l++) {
-        const yBase = h * (0.22 + (l / (lines - 1)) * 0.56);
-        ctx.beginPath();
-        const steps = 48;
-        for (let s = 0; s <= steps; s++) {
-          const u = s / steps;
-          const pIdx = peaks.length ? Math.min(peaks.length - 1, Math.floor(u * peaks.length)) : 0;
-          const amp = (peaks[pIdx] || 0.2) * (12 + sBass * 22) * (1 - Math.abs(l - 3) * 0.18);
-          const waveY = yBase - Math.sin(u * Math.PI) * amp * Math.cos((u - prog) * 10 + phase * 0.6);
-          if (s === 0) ctx.moveTo(w * 0.08 + u * w * 0.84, waveY);
-          else ctx.lineTo(w * 0.08 + u * w * 0.84, waveY);
-        }
-        ctx.strokeStyle = l === 3 ? `rgba(${r1},${g1},${b1},0.72)` : `rgba(${r2},${g2},${b2},0.22)`;
-        ctx.lineWidth = l === 3 ? 1.8 : 1;
-        ctx.stroke();
-      }
-      ctx.restore();
-      drawTaps(ctx, w, h);
-      return;
-    }
-
-    if (envId === 'deep_space') {
-      const cx = w / 2, cy = h / 2;
-      const stars = qualityId === 'immersive' ? 56 : 28;
-      for (let i = 0; i < stars; i++) {
-        const seed = (i * 97.31) % 1;
-        const z = ((seed + phase * 0.04) % 1) || 0.01;
-        const ang = i * 2.39996 + phase * 0.05;
-        const dist = (1 - z) * Math.min(w, h) * 0.55;
-        const sx = cx + Math.cos(ang) * dist;
-        const sy = cy + Math.sin(ang) * dist;
-        const rad = (1 - z) * (2.4 + sHigh * 2.2);
-        ctx.fillStyle = i % 3 === 0 ? `rgba(${r1},${g1},${b1},${(1 - z) * 0.85})` : `rgba(245,242,238,${(1 - z) * 0.7})`;
-        ctx.beginPath();
-        ctx.arc(sx, sy, rad, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ctx.strokeStyle = `rgba(${r1},${g1},${b1},${0.28 + sBass * 0.35})`;
-      ctx.lineWidth = 1.6 + sBass * 2.5;
-      ctx.beginPath();
-      ctx.arc(cx, cy, Math.min(w, h) * (0.28 + sBass * 0.05), 0, Math.PI * 2);
-      ctx.stroke();
-      drawTaps(ctx, w, h);
-      return;
-    }
-
-    // Fallback Canvas 2D para liquid_crystal, obsidian, plasma y chrome
-    const rings = envId === 'obsidian' ? 4 : 6;
-    const cx = w / 2, cy = h / 2;
-    for (let i = 0; i < rings; i++) {
-      const rad = Math.min(w, h) * (0.14 + i * 0.065 + sBass * 0.04);
-      ctx.beginPath();
-      const segs = envId === 'obsidian' ? 8 : 36;
-      for (let s = 0; s <= segs; s++) {
-        const a = (s / segs) * Math.PI * 2;
-        const wob = Math.sin(a * (envId === 'plasma' ? 3 : 5) + phase * (1.2 + i * 0.2)) * (6 + sMid * 16);
-        const px = cx + Math.cos(a) * (rad + wob);
-        const py = cy + Math.sin(a) * (rad + wob);
-        if (s === 0) ctx.moveTo(px, py);
-        else ctx.lineTo(px, py);
-      }
-      ctx.closePath();
-      ctx.strokeStyle = i % 2 === 0
-        ? `rgba(${r1},${g1},${b1},${0.34 - i * 0.04 + sHigh * 0.18})`
-        : `rgba(${r2},${g2},${b2},${0.26 - i * 0.03 + sBass * 0.15})`;
-      ctx.lineWidth = envId === 'chrome' ? 2.4 : 1.5;
-      ctx.stroke();
-    }
-    drawTaps(ctx, w, h);
+  function uploadCover(st) {
+    if (!fieldDirty || !field?.surface) return;
+    const { gl, tex } = st;
+    try {
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, field.surface);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+      gl.generateMipmap(gl.TEXTURE_2D);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.MIRRORED_REPEAT);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.MIRRORED_REPEAT);
+    } catch {}
+    fieldDirty = false;
   }
 
-  /** Anillos de los toques recientes (modos 2D). La edad avanza en drawFrame. */
-  function drawTaps(ctx, w, h) {
-    if (!taps.length) return;
-    const [r1, g1, b1] = atmosphere.rgb1;
-    const m = Math.min(w, h);
-    for (const t of taps) {
-      const life = 1 - t.age / 1.2;
-      if (life <= 0) continue;
-      ctx.beginPath();
-      ctx.arc(t.x * w, t.y * h, m * (0.03 + t.age * 0.62), 0, Math.PI * 2);
-      ctx.strokeStyle = `rgba(${r1},${g1},${b1},${(life * life * 0.75 * t.s).toFixed(3)})`;
-      ctx.lineWidth = 1.5 + life * 5;
-      ctx.stroke();
-    }
+  function frameState(dt) {
+    return {
+      env: envId, atm: atmosphere, field, origin, quality: qualityId,
+      bass: sBass, mid: sMid, high: sHigh, trans: sTrans, beat: pendingBeat, phase,
+      peaks: getPeaks() || [], progress: getProgress() || 0, taps, dt,
+    };
   }
 
   function drawFrame(nowMs, force = false) {
-    if (!canvas) return;
+    if (!canvas && !canvas2d) return;
     const tier = QUALITY_TIERS[qualityId] || QUALITY_TIERS.dynamic;
     const minInterval = tier.maxFps > 0 ? (1000 / tier.maxFps) : Infinity;
     if (!force && nowMs - lastFrameMs < minInterval - 1) return;
@@ -914,49 +593,71 @@ export function createStageVisualizer({
 
     const t0 = typeof performance !== 'undefined' ? performance.now() : 0;
     const sig = getSignal() || { active: false, bass: 0, mid: 0, high: 0, transient: 0 };
-    // Suavizado independiente de los FPS (calibrado a 30 fps): igual a 20, 30 o 60 Hz.
+    // Suavizado independiente de los FPS (calibrado a 30 fps).
     const k = (a) => 1 - Math.pow(1 - a, dt * 30);
     const ease = (cur, next, up, down) => cur + (next - cur) * k(next > cur ? up : down);
     sBass = ease(sBass, sig.bass || 0, 0.5, 0.1);
     sMid = ease(sMid, sig.mid || 0, 0.4, 0.1);
     sHigh = ease(sHigh, sig.high || 0, 0.6, 0.15);
     const beat = followBeat(sig);
-    if (beat) stats.beats++;
+    if (beat) {
+      stats.beats++;
+      const bt = mode().beatTap || 0;
+      if (bt > 0) {
+        beatTaps.push({ x: origin[0], y: origin[1], age: 0, s: bt * Math.min(1, 0.5 + beat) });
+        if (beatTaps.length > 3) beatTaps.shift();
+      }
+    }
     pendingBeat = beat;
-    // Golpe: sube al instante; luego decae con el transitorio real o el del toque.
     tapEnergy *= Math.exp(-dt / 0.45);
     for (const t of taps) t.age += dt;
-    while (taps.length && taps[0].age > 1.2) taps.shift();
+    for (const t of beatTaps) t.age += dt;
+    while (taps.length && taps[0].age > MAX_TAP_AGE) taps.shift();
+    while (beatTaps.length && beatTaps[0].age > MAX_TAP_AGE) beatTaps.shift();
     const target = Math.max(sig.transient || 0, beat, tapEnergy);
     sTrans = target > sTrans ? target : sTrans + (target - sTrans) * k(0.18);
-    // El tiempo del shader acelera con la energía y da un empujón en cada golpe.
     phase += dt * (sig.active ? (0.7 + sBass * 1.3 + sMid * 0.6) : 0.18) + beat * 0.06 + tapEnergy * dt * 0.8;
     if (typeof onFrame === 'function') onFrame(sBass, sMid, sHigh, sTrans);
 
-    const c2dTarget = canvas2d || canvas;
-    const w = (canvas?.width || c2dTarget?.width || 320);
-    const h = (canvas?.height || c2dTarget?.height || 320);
-    const shaderModes = { liquid_crystal: 0, obsidian: 1, plasma: 2, deep_space: 4, chrome: 5 };
-    const wantShader = tier.useWebGL && (envId in shaderModes) && (canvas2d ? !!canvas : canvas?.dataset?.ctxMode !== '2d');
+    const m = mode();
+    const w = canvas?.width || canvas2d?.width || 320;
+    const h = canvas?.height || canvas2d?.height || 320;
+    const wantShader = tier.useWebGL && m.render === 'gl' && !!canvas && (canvas2d ? true : canvas.dataset?.ctxMode !== '2d');
 
-    if (wantShader && canvas) {
+    if (wantShader) {
       const st = ensureWebGL(canvas);
       if (st) {
         if (canvas.style) canvas.style.opacity = '1';
         if (canvas2d?.style) canvas2d.style.opacity = '0';
-        const { gl, prog, uTime, uRes, uC1, uC2, uC3, uAudio, uMode } = st;
+        uploadCover(st);
+        const { gl, prog } = st;
         gl.viewport(0, 0, w, h);
         gl.useProgram(prog);
-        gl.uniform1f(uTime, phase);
-        gl.uniform2f(uRes, w, h);
-        gl.uniform3f(uC1, atmosphere.rgb1[0] / 255, atmosphere.rgb1[1] / 255, atmosphere.rgb1[2] / 255);
-        gl.uniform3f(uC2, atmosphere.rgb2[0] / 255, atmosphere.rgb2[1] / 255, atmosphere.rgb2[2] / 255);
-        gl.uniform3f(uC3, atmosphere.rgb3[0] / 255, atmosphere.rgb3[1] / 255, atmosphere.rgb3[2] / 255);
-        gl.uniform4f(uAudio, sBass, sMid, sHigh, sTrans);
-        gl.uniform1i(uMode, shaderModes[envId]);
-        const last = taps[taps.length - 1];
-        if (st.uTap) gl.uniform4f(st.uTap, last ? last.x : 0.5, last ? last.y : 0.5, last ? last.age : 9, last ? last.s : 0);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, st.tex);
+        gl.uniform1i(st.uCover, 0);
+        gl.uniform1f(st.uTime, phase);
+        gl.uniform2f(st.uRes, w, h);
+        gl.uniform3f(st.uC1, atmosphere.rgb1[0] / 255, atmosphere.rgb1[1] / 255, atmosphere.rgb1[2] / 255);
+        gl.uniform3f(st.uC2, atmosphere.rgb2[0] / 255, atmosphere.rgb2[1] / 255, atmosphere.rgb2[2] / 255);
+        gl.uniform3f(st.uC3, atmosphere.rgb3[0] / 255, atmosphere.rgb3[1] / 255, atmosphere.rgb3[2] / 255);
+        gl.uniform4f(st.uAudio, sBass, sMid, sHigh, sTrans);
+        gl.uniform1i(st.uMode, m.shader);
+        gl.uniform2f(st.uOrigin, origin[0], origin[1]);
+        const cs = field?.stats || neutralStats();
+        gl.uniform4f(st.uCstats, cs.lum, cs.contrast, cs.saturation, cs.edge);
+        // Luz desde donde la portada concentra su peso visual.
+        const lx = (cs.centroid[0] - 0.5) * 2 - 0.35, ly = -((cs.centroid[1] - 0.5) * 2) + 0.55;
+        const ln = Math.hypot(lx, ly) || 1;
+        gl.uniform2f(st.uLight, lx / ln, ly / ln);
+        gl.uniform1f(st.uDecay, m.decay || 2);
+        // Toques del usuario primero (más recientes), el resto de huecos para los golpes.
+        tapBuf.fill(0);
+        const pick = [...taps.slice(-4).reverse(), ...beatTaps.slice().reverse()].slice(0, 4);
+        pick.forEach((t, i) => { tapBuf[i * 4] = t.x; tapBuf[i * 4 + 1] = t.y; tapBuf[i * 4 + 2] = t.age; tapBuf[i * 4 + 3] = t.s; });
+        gl.uniform4fv(st.uTaps, tapBuf);
         gl.drawArrays(gl.TRIANGLES, 0, 6);
+        stats.renderer = 'gl';
         pendingBeat = 0;
         account(t0);
         return;
@@ -967,10 +668,12 @@ export function createStageVisualizer({
       canvas.style.opacity = '0';
       if (canvas2d.style) canvas2d.style.opacity = '1';
     }
-    const ctx2d = c2dTarget?.getContext?.('2d');
+    const target2d = canvas2d || canvas;
+    const ctx2d = target2d?.getContext?.('2d');
     if (ctx2d) {
-      if (!canvas2d && c2dTarget?.dataset) c2dTarget.dataset.ctxMode = '2d';
-      render2D(ctx2d, c2dTarget.width || w, c2dTarget.height || h, dt);
+      if (!canvas2d && target2d?.dataset) target2d.dataset.ctxMode = '2d';
+      engine2d.render(ctx2d, target2d.width || w, target2d.height || h, dt, frameState(dt));
+      stats.renderer = '2d';
     }
     pendingBeat = 0;
     account(t0);
@@ -984,72 +687,73 @@ export function createStageVisualizer({
 
   function canRun() {
     const tier = QUALITY_TIERS[qualityId] || QUALITY_TIERS.dynamic;
-    if (reducedMotion || !visible || !open || tier.maxFps <= 0) return false;
-    return true;
+    return !(reducedMotion || !visible || !open || tier.maxFps <= 0);
+  }
+  // Movimiento reducido: un fotograma fijo (el ambiente se ve, pero no se mueve).
+  function still() {
+    const tier = QUALITY_TIERS[qualityId] || QUALITY_TIERS.dynamic;
+    if (reducedMotion && open && visible && tier.maxFps > 0) drawFrame(typeof performance !== 'undefined' ? performance.now() : Date.now(), true);
   }
 
   function loop(nowMs) {
     rafId = 0;
     if (!canRun()) return;
     drawFrame(nowMs);
-    if (typeof requestAnimationFrame === 'function') {
-      rafId = requestAnimationFrame(loop);
-    }
+    if (typeof requestAnimationFrame === 'function') rafId = requestAnimationFrame(loop);
   }
 
   function sync() {
     if (!canRun()) {
       if (rafId && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(rafId);
       rafId = 0;
+      still();
       return;
     }
-    if (!rafId && typeof requestAnimationFrame === 'function') {
-      rafId = requestAnimationFrame(loop);
-    }
+    if (!rafId && typeof requestAnimationFrame === 'function') rafId = requestAnimationFrame(loop);
   }
+  const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 
   return {
     get running() { return rafId !== 0; },
     get environment() { return envId; },
     get quality() { return qualityId; },
     get atmosphere() { return atmosphere; },
+    get origin() { return [...origin]; },
+    get coverStats() { return field?.stats || null; },
     setEnvironment(id) {
-      if (PLAYER_ENVIRONMENTS.some((x) => x.id === id)) {
-        envId = id;
-        lastFrameMs = -1e9;
-        if (canRun()) drawFrame(typeof performance !== 'undefined' ? performance.now() : Date.now());
-      }
+      if (!ENV_BY_ID[id]) return;
+      if (id !== envId) { engine2d.reset(); taps.length = 0; beatTaps.length = 0; }
+      envId = id;
+      lastFrameMs = -1e9;
+      if (canRun()) drawFrame(now()); else still();
     },
     setQuality(id) {
-      if (QUALITY_TIERS[id]) {
-        qualityId = id;
-        sync();
-      }
+      if (QUALITY_TIERS[id]) { qualityId = id; sync(); }
     },
     setAtmosphere(nextAtm) {
       if (nextAtm && nextAtm.c1) {
         atmosphere = nextAtm;
-        if (canRun()) drawFrame(typeof performance !== 'undefined' ? performance.now() : Date.now());
+        if (canRun()) drawFrame(now()); else still();
       }
     },
-    setOpen(isOpen) {
-      open = !!isOpen;
-      sync();
+    /** Campo de portada (cover-field.js): textura para los shaders y rejilla para los motores 2D. */
+    setCoverField(next) {
+      field = next || null;
+      fieldDirty = true;
+      if (canRun()) drawFrame(now(), true); else still();
     },
-    setVisible(isVisible) {
-      visible = !!isVisible;
-      sync();
+    /** Centro de la portada sobre el lienzo, normalizado 0..1 (y hacia abajo). */
+    setOrigin(x, y) {
+      if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+      origin = [Math.max(0, Math.min(1, x)), Math.max(0, Math.min(1, y))];
     },
-    setReducedMotion(isReduced) {
-      reducedMotion = !!isReduced;
-      sync();
-    },
-    renderOnce() {
-      drawFrame(typeof performance !== 'undefined' ? performance.now() : Date.now(), true);
-    },
+    setOpen(isOpen) { open = !!isOpen; sync(); },
+    setVisible(isVisible) { visible = !!isVisible; sync(); },
+    setReducedMotion(isReduced) { reducedMotion = !!isReduced; sync(); },
+    renderOnce() { drawFrame(now(), true); },
     /**
      * Toque en pantalla. x,y normalizados 0..1 sobre el escenario; strength 0..1.
-     * Anillo + destello en todos los ambientes; en humo además empuja e inyecta tinta ahí.
+     * Cada material le da su física (ondas, fractura, carga, órbita, abolladura, tinta, pulso, malla).
      */
     impulse(x, y, strength = 1) {
       if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
@@ -1060,19 +764,13 @@ export function createStageVisualizer({
       if (taps.length > 4) taps.shift();
       tapEnergy = Math.max(tapEnergy, 0.75 * s);
       stats.taps++;
-      if (envId === 'procedural_smoke') {
-        const N = smokeSim.size;
-        smokeSim.splat(cx * (N - 1), cy * (N - 1), 1.3 * s, N * 0.09);
-        smokeSim.kick(0.8 * s, { x: cx * (N - 1), y: cy * (N - 1) });
-      }
+      engine2d.impulse(envId, cx, cy, s, frameState(0));
       sync();
+      if (!canRun()) still();
       return true;
     },
-    stats() { const n = stats.frames || 1; return { frames: stats.frames, beats: stats.beats, taps: stats.taps, avgWorkMs: +(stats.workMs / n).toFixed(3), maxWorkMs: +stats.maxWorkMs.toFixed(3) }; },
+    stats() { const n = stats.frames || 1; return { frames: stats.frames, beats: stats.beats, taps: stats.taps, renderer: stats.renderer, avgWorkMs: +(stats.workMs / n).toFixed(3), maxWorkMs: +stats.maxWorkMs.toFixed(3) }; },
     resetStats() { stats.frames = stats.beats = stats.taps = 0; stats.workMs = stats.maxWorkMs = 0; },
-    stop() {
-      open = false;
-      sync();
-    },
+    stop() { open = false; sync(); },
   };
 }
