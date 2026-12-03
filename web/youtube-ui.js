@@ -12,6 +12,7 @@ const OAUTH_CLIENT_STORAGE = 'isy.yt.oauthClientId';
 // Clave pública de YouTube Data API v3 restringida por HTTP referrer (https://dannybaanks.github.io/*).
 // Permite buscar sin cuenta ni configuración; cualquier usuario puede sobreescribirla en Ajustes.
 export const DEFAULT_YT_PUBLIC_KEY = 'AIzaSyBgowC6vTmi3XzQBGfaouFvz1xaHOhVqSM';
+export const DEFAULT_YT_KEY_ORIGIN = 'https://dannybaanks.github.io';
 export const YT_ACCOUNT_URL = 'https://accounts.google.com/ServiceLogin?service=youtube&continue=https://m.youtube.com/';
 const SEARCH_CACHE_MAX = 50;
 const GIS_SRC = 'https://accounts.google.com/gsi/client';
@@ -60,10 +61,15 @@ export function loadIframeApi() {
   return apiPromise;
 }
 
+export function isDefaultKeyOrigin() {
+  try {
+    return typeof location !== 'undefined' && location.origin === DEFAULT_YT_KEY_ORIGIN;
+  } catch { return false; }
+}
 export function getPersonalYtKey() {
   try { return (localStorage.getItem(KEY_STORAGE) || '').trim() || null; } catch { return null; }
 }
-export function getYtKey(fallbackKey = DEFAULT_YT_PUBLIC_KEY) {
+export function getYtKey(fallbackKey = isDefaultKeyOrigin() ? DEFAULT_YT_PUBLIC_KEY : '') {
   return getPersonalYtKey() || (String(fallbackKey || '').trim() || null);
 }
 export function setYtKey(k) {
@@ -71,12 +77,15 @@ export function setYtKey(k) {
   try { v ? localStorage.setItem(KEY_STORAGE, v) : localStorage.removeItem(KEY_STORAGE); } catch {}
 }
 
-export function createYoutubeUI({ onBeforePlay = () => {}, onRender = () => {}, onToast = () => {}, fetchFn, defaultKey = DEFAULT_YT_PUBLIC_KEY } = {}) {
+export function createYoutubeUI({ onBeforePlay = () => {}, onRender = () => {}, onToast = () => {}, fetchFn, defaultKey } = {}) {
+  const effectiveDefaultKey = defaultKey !== undefined
+    ? String(defaultKey || '').trim()
+    : (isDefaultKeyOrigin() ? DEFAULT_YT_PUBLIC_KEY : '');
   let oauthToken = null;
   let oauthExpMs = 0;
   const searchCache = new Map();
   const getOAuthToken = () => (oauthToken && Date.now() < oauthExpMs ? oauthToken : null);
-  const api = createDataApi({ getKey: () => getYtKey(defaultKey), getToken: getOAuthToken, fetchFn });
+  const api = createDataApi({ getKey: () => getYtKey(effectiveDefaultKey), getToken: getOAuthToken, fetchFn });
 
   async function connectOAuth() {
     const clientId = getYtOAuthClientId();
@@ -391,7 +400,7 @@ export function createYoutubeUI({ onBeforePlay = () => {}, onRender = () => {}, 
 
   function renderSettingsGroup() {
     const hasPersonalKey = !!getPersonalYtKey();
-    const hasDefaultKey = !!String(defaultKey || '').trim();
+    const hasDefaultKey = !!effectiveDefaultKey;
     const hasClientId = !!getYtOAuthClientId();
     const hasOAuth = !!getOAuthToken();
     const keyStatus = hasPersonalKey
