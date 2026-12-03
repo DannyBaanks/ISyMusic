@@ -4,6 +4,7 @@
 // - Timeout estricto (3 s) y fail-closed.
 
 export const COMPANION_SCHEMA = 'isy-companion.v1';
+export const PROVIDER_V1_SCHEMA = 'music-provider.v1';
 export const COMPANION_BASE = 'http://127.0.0.1:47831';
 export const COMPANION_SCHEME_HELLO = 'apploader://companion/hello';
 
@@ -31,7 +32,7 @@ export function createCompanionM0b({ baseUrl = COMPANION_BASE, fetchFn = (...a) 
     capabilities: null,
   };
 
-  function sendNativeHost(op, extra = {}) {
+  function sendNativeHost(op, extra = {}, schema = PROVIDER_V1_SCHEMA) {
     if (!hasNativeHostBridge(win)) {
       return Promise.reject(Object.assign(new Error('No estás dentro del host nativo AppLoader (WKWebView)'), { code: 'NO_NATIVE_HOST' }));
     }
@@ -57,7 +58,7 @@ export function createCompanionM0b({ baseUrl = COMPANION_BASE, fetchFn = (...a) 
       }
       win.addEventListener('isy-companion-reply', onReply);
       try {
-        win.webkit.messageHandlers.isyCompanion.postMessage({ id, schema: COMPANION_SCHEMA, op, ...extra });
+        win.webkit.messageHandlers.isyCompanion.postMessage({ id, schema, op, ...extra });
       } catch (e) {
         clearTimeout(timer);
         win.removeEventListener('isy-companion-reply', onReply);
@@ -119,7 +120,7 @@ export function createCompanionM0b({ baseUrl = COMPANION_BASE, fetchFn = (...a) 
       state.busy = true; state.lastError = null;
       try {
         const nextSeq = ++seq;
-        const { data, latencyMs } = await sendNativeHost('ping', { seq: nextSeq });
+        const { data, latencyMs } = await sendNativeHost('ping', { seq: nextSeq }, PROVIDER_V1_SCHEMA);
         state = {
           ...state,
           paired: true,
@@ -135,6 +136,23 @@ export function createCompanionM0b({ baseUrl = COMPANION_BASE, fetchFn = (...a) 
         state = { ...state, busy: false, lastError: e.message };
         throw e;
       }
+    },
+
+    async negotiateCapabilities() {
+      const { data } = await sendNativeHost('capabilities.get', {}, PROVIDER_V1_SCHEMA);
+      state = { ...state, paired: true, nativeHost: true, capabilities: data.capabilities || null, lastError: null };
+      return data.capabilities || {};
+    },
+
+    async setCapabilityPref(capability, userEnabled) {
+      const { data } = await sendNativeHost('capabilities.setUserPref', { capability, user_enabled: !!userEnabled }, PROVIDER_V1_SCHEMA);
+      state = { ...state, capabilities: data.capabilities || state.capabilities, lastError: null };
+      return data.capability;
+    },
+
+    async handoffOfficial(kind, targetId) {
+      const { data } = await sendNativeHost('handoff.official', { kind, target_id: targetId }, PROVIDER_V1_SCHEMA);
+      return data.opened_url;
     },
 
     async pair(code) {
