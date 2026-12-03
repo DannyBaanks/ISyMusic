@@ -5,13 +5,28 @@
 //   touch   · qué física dispara un toque fuera de la portada
 //   audio   · a qué parte de la señal real (pulso precalculado) responde
 //   cover   · cómo nace de la portada actual (la portada es el origen del entorno)
-//   render  · 'gl' (shader GLSL, índice `shader`) o '2d' (motor Canvas 2D propio)
+//   render  · 'gl' (shader GLSL, índice `shader`), '2d' (motor Canvas 2D propio) o 'none' (sin
+//             escenario: la portada misma es el fondo, a pantalla completa)
 //   decay   · segundos que vive la huella de un toque en ese material
 //   beatTap · fuerza del «toque virtual» que cada golpe del bombo lanza desde la portada (0 = ninguno)
 //
 // Los ids son estables (se guardan en localStorage y los usan las pruebas e2e).
 
+export const DEFAULT_ENVIRONMENT = 'cover_wall';
+
 export const PLAYER_ENVIRONMENTS = Object.freeze([
+  Object.freeze({
+    id: 'cover_wall',
+    name: 'Portada',
+    short: 'Portada',
+    family: 'Fondo · pantalla completa',
+    description: 'Sin efectos: la portada ocupa toda la pantalla como fondo, con un vaivén lento que late con el bombo.',
+    touch: 'Nada que jugar: solo la portada, grande',
+    audio: 'El bombo acerca la imagen un poco',
+    cover: 'La portada es el fondo de pantalla',
+    render: 'none', decay: 1.2, beatTap: 0,
+    glyph: 'M4 4h16v16H4zM4 15l5-5 4 4 3-3 4 4',
+  }),
   Object.freeze({
     id: 'liquid_crystal',
     name: 'Cristal líquido',
@@ -20,7 +35,7 @@ export const PLAYER_ENVIRONMENTS = Object.freeze([
     description: 'Una lámina de agua sobre la portada: cada toque abre ondas reales que refractan la imagen, y el bombo late desde el centro.',
     touch: 'Ondas concéntricas que refractan la portada',
     audio: 'El bombo lanza ondas desde la portada; los graves elevan la marea',
-    cover: 'La portada ampliada es el fondo del agua',
+    cover: 'La portada vive bajo una lámina de agua: las ondas la refractan',
     render: 'gl', shader: 0, decay: 2.4, beatTap: 0.32,
     glyph: 'M3 14c2.5-3 4.5-3 7 0s4.5 3 7 0 3-2.2 4-1M3 9c2.5-3 4.5-3 7 0s4.5 3 7 0 3-2.2 4-1',
   }),
@@ -32,7 +47,7 @@ export const PLAYER_ENVIRONMENTS = Object.freeze([
     description: 'Vitral facetado: cada celda es un fragmento de la portada. Un toque la fractura con grietas incandescentes.',
     touch: 'Fractura radial: las facetas se desplazan y brillan las grietas',
     audio: 'Los golpes encienden facetas; los graves calientan las juntas',
-    cover: 'Cada faceta toma el color de su trozo de portada',
+    cover: 'La portada es el vitral: se fractura en facetas que vuelven a soldarse',
     render: 'gl', shader: 1, decay: 1.8, beatTap: 0,
     glyph: 'M12 2 21 8.5 17.5 21h-11L3 8.5zM12 2l-2.5 8.5L3 8.5M12 2l2.5 8.5L21 8.5M9.5 10.5h5l3 10.5M9.5 10.5 6.5 21',
   }),
@@ -44,7 +59,7 @@ export const PLAYER_ENVIRONMENTS = Object.freeze([
     description: 'Campo de cargas: la portada es la carga principal y sus líneas de fuerza se curvan hacia donde tocas.',
     touch: 'Cada toque es una carga opuesta: las líneas de campo saltan a tu dedo',
     audio: 'Los graves cargan el campo; los agudos multiplican las líneas',
-    cover: 'La carga central irradia los colores de la portada',
+    cover: 'La portada está cargada: separa sus colores y lanza rayos desde sus bordes',
     render: 'gl', shader: 2, decay: 3.2, beatTap: 0,
     glyph: 'M13 2 4 14h7l-1 8 9-12h-7z',
   }),
@@ -56,7 +71,7 @@ export const PLAYER_ENVIRONMENTS = Object.freeze([
     description: 'Fluido euleriano real teñido con la portada; los toques sueltan tinta y chispas del color que hay bajo tu dedo.',
     touch: 'Tinta + chispas con el color de la portada en ese punto',
     audio: 'El bombo empuja el fluido; la energía aviva la emisión',
-    cover: 'La tinta y las chispas se muestrean de la portada',
+    cover: 'La portada se evapora en humo de sus propios colores',
     render: '2d', decay: 1.6, beatTap: 0,
     glyph: 'M7 20c-2-2-2-4 0-6s2-4 0-6M12 21c-2-2.5-2-5 0-7.5s2-5 0-7.5M17 20c-2-2-2-4 0-6s2-4 0-6',
   }),
@@ -80,7 +95,7 @@ export const PLAYER_ENVIRONMENTS = Object.freeze([
     description: 'Mercurio pesado que refleja la portada; un toque deja una abolladura viscosa que tarda en cerrarse.',
     touch: 'Abolladuras viscosas que se rellenan despacio',
     audio: 'Ondas estacionarias con los graves; brillo con los agudos',
-    cover: 'El metal refleja la portada como mapa de entorno',
+    cover: 'La portada reflejada en mercurio: se abolla y se rellena despacio',
     render: 'gl', shader: 5, decay: 3.0, beatTap: 0.18,
     glyph: 'M12 3c4 4.5 6.5 8 6.5 11a6.5 6.5 0 0 1-13 0C5.5 11 8 7.5 12 3zM9 14.5a3 3 0 0 0 3 3',
   }),
@@ -92,7 +107,7 @@ export const PLAYER_ENVIRONMENTS = Object.freeze([
     description: 'Miles de trazos siguen un campo vectorial que nace de la portada; un toque es un pulso de campo que lo reorienta.',
     touch: 'Pulso de campo: los vectores huyen del dedo y se ve la rejilla',
     audio: 'La onda real de la pista dibuja el anillo espectral; la energía acelera el flujo',
-    cover: 'Cada trazo lleva el color de la portada donde pasa',
+    cover: 'La portada cortada en columnas que son un ecualizador',
     render: '2d', decay: 1.4, beatTap: 0,
     glyph: 'M4 18 9 6M9 18l5-12M14 18l5-12M3 12h18',
   }),

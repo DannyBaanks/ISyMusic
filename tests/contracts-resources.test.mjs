@@ -24,13 +24,13 @@ test('I01: ipa-link.js etiqueta título y grupo con data-ipa-entry para evitar t
   assert.match(src, /group\.dataset\.ipaEntry\s*=\s*"1"/);
 });
 
-test('H01/H02/H03: app.js cierra ImageBitmap, valida blob nulo, revoca exportCatalog y la bola no depende del DSP', () => {
+test('H01/H02/H03: app.js cierra ImageBitmap, valida blob nulo, revoca exportCatalog y lo visual no depende del DSP', () => {
   const src = readFileSync(new URL('../web/app.js', import.meta.url), 'utf8');
   assert.match(src, /finally\s*\{\s*bmp\.close\?\.\(\);/);
   assert.match(src, /if \(!blob\) return toast/);
   assert.match(src, /setTimeout\(\(\) => URL\.revokeObjectURL\(url\), 10000\)/);
-  // Antes la bola solo existía con DSP (necesitaba el AnalyserNode). Ahora lee el pulso precalculado.
-  assert.match(src, /const orb = createOrbVisualizer\(\{[^}]*getPulse: livePulse/);
+  // La bola de humo se retiró: su fluido vive en la portada de Humo y nada visual depende del DSP.
+  assert.doesNotMatch(src, /createOrbVisualizer|createAnalyser/);
   assert.match(src, /const MAX_COVER_URLS = 250/);
 });
 

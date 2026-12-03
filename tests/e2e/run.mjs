@@ -112,20 +112,29 @@ try {
   await page.mouse.click(box.x + box.width * 0.82, box.y + box.height * 0.2); await settle(260);
   await shot(page, '02b-toque-fondo');
   check('tocar el reproductor lanza onda en el fondo', (await dbg(() => ISyMusicDebug.visual().stage.taps)) >= 1);
-  check('botón Visualizador disponible sin DSP (bola con pulso)', (await page.locator('.orb-toggle').count()) === 1 && !(await page.locator('.orb-toggle').evaluate((b) => b.classList.contains('needs-dsp'))));
-  await page.click('.orb-toggle'); await settle(1200);
-  const ORB = await dbg(() => ({ v: ISyMusicDebug.visual(), bass: getComputedStyle(document.querySelector('.orb-ball')).getPropertyValue('--orb-bass'), live: document.querySelector('.p-orb').classList.contains('live'), fluid: document.querySelector('.orb-ball').classList.contains('fluid-ready') }));
-  check('bola bailarina visible, viva y moviéndose con el pulso', ORB.v.orbShowing && ORB.v.orbSource === 'pulse' && ORB.live && ORB.fluid && parseFloat(ORB.bass) > 0, JSON.stringify({ bass: ORB.bass, live: ORB.live, fluid: ORB.fluid }));
-  const ob = await page.locator('.orb-ball').boundingBox();
-  await page.mouse.click(ob.x + ob.width * 0.3, ob.y + ob.height * 0.35); await settle(250);
-  await shot(page, '02c-bola-toque');
-  await page.click('.orb-toggle'); await settle(300); // vuelve a portada para el resto del recorrido
-  check('la bola vuelve a portada', !(await dbg(() => ISyMusicDebug.visual().orbShowing)));
+  // Portada por defecto: la carátula es el fondo a pantalla completa, sin recuadro y sin escenario.
+  const WALL = await dbg(() => { const bg = getComputedStyle(document.querySelector('#player .p-bg')), v = ISyMusicDebug.visual(); return { env: v.environment, fx: v.coverFx.mode, renderer: v.stage.renderer, filter: bg.filter, op: bg.opacity, img: bg.backgroundImage.slice(0, 12), cover: getComputedStyle(document.querySelector('#player .p-cover')).opacity }; });
+  check('Portada por defecto: carátula nítida a pantalla completa, sin recuadro', WALL.env === 'cover_wall' && !WALL.fx && WALL.renderer === 'none' && WALL.filter === 'none' && WALL.op === '1' && WALL.img.startsWith('url(') && WALL.cover === '0', JSON.stringify(WALL));
+  await shot(page, '02c-portada-fondo');
+  // Portada-materia: en cada ambiente la carátula está hecha de su física, anima y responde al toque.
+  const FXMODES = { liquid_crystal: 'water', obsidian: 'shards', plasma: 'charge', procedural_smoke: 'smoke', deep_space: 'orbit', chrome: 'mercury', sound_spectrum: 'spectrum', editorial_minimal: 'litho' };
+  const fxBad = [];
+  for (const [env, mode] of Object.entries(FXMODES)) {
+    await page.evaluate((id) => document.querySelector(`#player .p-env-dock [data-vis-env=${id}]`).click(), env); await settle(500);
+    const a = await dbg(() => ISyMusicDebug.visual().coverFx);
+    const cb = await page.locator('#player .p-cover').boundingBox();
+    await page.mouse.click(cb.x + cb.width * 0.4, cb.y + cb.height * 0.45); await settle(450);
+    const b = await dbg(() => ISyMusicDebug.visual().coverFx);
+    await shot(page, `02d-materia-${env}`);
+    if (a.mode !== mode || b.frames <= a.frames || b.touches <= a.touches) fxBad.push({ env, a: [a.mode, a.frames, a.touches], b: [b.frames, b.touches] });
+  }
+  check('portada-materia en los 8 ambientes: su propia física, anima y responde al toque', !fxBad.length, JSON.stringify(fxBad).slice(0, 500));
+  await page.evaluate(() => document.querySelector('#player .p-env-dock [data-vis-env=cover_wall]').click()); await settle(300);
   // Humo: los golpes del bombo lo empujan y un toque suelta tinta donde cae el dedo.
   // Selector de ambientes: cerrado por defecto (no ocupa sitio), se abre desde la cabecera y se cierra al elegir.
   check('selector de ambientes recogido por defecto', await dbg(() => document.querySelector('.p-env-dock').hidden && !document.querySelector('.p-env-rail')));
   await page.click('#player .p-mode'); await settle(350);
-  check('el botón de la cabecera abre el panel de 8 ambientes', await dbg(() => !document.querySelector('.p-env-dock').hidden && document.querySelectorAll('.p-env-dock [data-vis-env]').length === 8 && document.querySelector('.p-mode').getAttribute('aria-expanded') === 'true'));
+  check('el botón de la cabecera abre el panel de 9 ambientes', await dbg(() => !document.querySelector('.p-env-dock').hidden && document.querySelectorAll('.p-env-dock [data-vis-env]').length === 9 && document.querySelector('.p-mode').getAttribute('aria-expanded') === 'true'));
   await page.click('#player .p-env-dock [data-vis-env=procedural_smoke]'); await settle(1500);
   check('elegir un ambiente cierra el panel', await dbg(() => document.querySelector('.p-env-dock').hidden));
   await page.mouse.click(box.x + box.width * 0.78, box.y + box.height * 0.3); await settle(350);
