@@ -427,15 +427,15 @@ async function renderSettings() {
   </div>
   <div class="gtitle">Motores e iLoader</div>
   <div class="group">
-    <div class="it"><b>Túnel Companion M0b (AppLoader)</b><span>${M0B.state.paired ? 'Emparejado' : 'Sin emparejar'}</span></div>
+    <div class="it"><b>Túnel Companion M0b (AppLoader)</b><span>${M0B.state.nativeHost ? 'Host nativo (Plan B)' : (M0B.state.paired ? 'Emparejado' : 'Sin emparejar')}</span></div>
     ${M0B.state.lastResult ? `<div class="it"><b>Resultado</b><span>${esc(M0B.state.lastResult)}</span></div>` : ''}
     ${M0B.state.lastError ? `<div class="it danger"><b>Error</b><span>${esc(M0B.state.lastError)}</span></div>` : ''}
     <div class="btnrow">
-      <button type="button" class="btn ghost" data-m0b="pair">${M0B.state.paired ? 'Reemparejar' : 'Emparejar con AppLoader'}</button>
-      ${M0B.state.paired ? `<button type="button" class="btn ghost" data-m0b="ping">Probar ping sintético</button><button type="button" class="btn ghost" data-m0b="revoke">Revocar</button>` : ''}
-      <a class="btn ghost" href="${COMPANION_SCHEME_HELLO}">Probar URL scheme</a>
+      ${M0B.state.nativeHost ? `<button type="button" class="btn" data-m0b="nativePing">Probar ping nativo (Plan B)</button>` : `<button type="button" class="btn ghost" data-m0b="pair">${M0B.state.paired ? 'Reemparejar' : 'Emparejar con AppLoader'}</button>`}
+      ${!M0B.state.nativeHost && M0B.state.paired ? `<button type="button" class="btn ghost" data-m0b="ping">Probar ping sintético</button><button type="button" class="btn ghost" data-m0b="revoke">Revocar</button>` : ''}
+      ${!M0B.state.nativeHost ? `<a class="btn ghost" href="${COMPANION_SCHEME_HELLO}">Probar URL scheme</a>` : ''}
     </div>
-    <div class="it" style="display:block;color:var(--tx2);font-size:.8125rem">Prueba de transporte M0b contra <code>127.0.0.1:47831</code> (datos sintéticos, token efímero solo en memoria). Para biblioteca local: iLoader Music deja la carpeta <b style="color:var(--tx)">Música</b> en tu iPhone y la importas con «Importar música».</div>
+    <div class="it" style="display:block;color:var(--tx2);font-size:.8125rem">Prueba de transporte M0b (datos sintéticos, sin credenciales ni biblioteca). En Safari PWA el loopback HTTP puede bloquearse por mixed content; dentro de AppLoader usa el bridge nativo Plan B.</div>
   </div>
   ${YT.renderSettingsGroup()}
   <div class="gtitle">Respaldo</div>
@@ -970,7 +970,9 @@ document.addEventListener('click', async (e) => {
   const m0bEl = e.target.closest('[data-m0b]');
   if (m0bEl) {
     const op = m0bEl.dataset.m0b;
-    if (op === 'pair') {
+    if (op === 'nativePing') {
+      M0B.nativePing().then((st) => toast(st.lastResult)).catch((err) => toast(err.message)).finally(() => render(true));
+    } else if (op === 'pair') {
       const code = prompt('Código de 6 caracteres generado en AppLoader → Ajustes → Túnel Companion M0b:');
       if (code) M0B.pair(code).then(() => toast('Emparejado con AppLoader')).catch((err) => toast(err.message)).finally(() => render(true));
     } else if (op === 'ping') {

@@ -49,3 +49,28 @@ test('M0b companion: errores de transporte, 401 y timeout fail-closed', async ()
   });
   await assert.rejects(slow.pair('AB12CD'), (e) => e.code === 'TIMEOUT');
 });
+
+test('M0b Plan B: transporte WKScriptMessageHandler (isyCompanion) en mismo proceso', async () => {
+  const listeners = new Set();
+  const fakeWin = {
+    addEventListener: (_t, fn) => listeners.add(fn),
+    removeEventListener: (_t, fn) => listeners.delete(fn),
+    webkit: {
+      messageHandlers: {
+        isyCompanion: {
+          postMessage: (msg) => {
+            setTimeout(() => {
+              for (const fn of listeners) {
+                fn({ detail: { id: msg.id, ok: true, schema: COMPANION_SCHEMA, seq: msg.seq, transport: 'wkwebview-host', capabilities: { synthetic_ping: true, youtube_provider: false } } });
+              }
+            }, 5);
+          },
+        },
+      },
+    },
+  };
+  const c = createCompanionM0b({ win: fakeWin });
+  assert.equal(c.state.nativeHost, true);
+  const st = await c.nativePing();
+  assert.match(st.lastResult, /Plan B \(WKWebView\) Pong #1 OK/);
+});

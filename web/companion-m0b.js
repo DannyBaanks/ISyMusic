@@ -14,17 +14,57 @@ function makeNonce() {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
 }
 
-export function createCompanionM0b({ baseUrl = COMPANION_BASE, fetchFn = (...a) => fetch(...a), timeoutMs = 3000 } = {}) {
+export function hasNativeHostBridge(win = typeof window !== 'undefined' ? window : null) {
+  return !!(win && win.webkit && win.webkit.messageHandlers && typeof win.webkit.messageHandlers.isyCompanion?.postMessage === 'function');
+}
+
+export function createCompanionM0b({ baseUrl = COMPANION_BASE, fetchFn = (...a) => fetch(...a), timeoutMs = 3000, win = typeof window !== 'undefined' ? window : null } = {}) {
   let token = null;
   let seq = 0;
   let state = {
     paired: false,
+    nativeHost: hasNativeHostBridge(win),
     busy: false,
     lastLatencyMs: null,
     lastResult: null,
     lastError: null,
     capabilities: null,
   };
+
+  function sendNativeHost(op, extra = {}) {
+    if (!hasNativeHostBridge(win)) {
+      return Promise.reject(Object.assign(new Error('No estás dentro del host nativo AppLoader (WKWebView)'), { code: 'NO_NATIVE_HOST' }));
+    }
+    const id = makeNonce();
+    const t0 = Date.now();
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        win.removeEventListener('isy-companion-reply', onReply);
+        reject(Object.assign(new Error('Timeout en bridge nativo (3 s)'), { code: 'TIMEOUT' }));
+      }, timeoutMs);
+      function onReply(ev) {
+        const d = ev?.detail;
+        if (!d || d.id !== id) return;
+        clearTimeout(timer);
+        win.removeEventListener('isy-companion-reply', onReply);
+        const latencyMs = Date.now() - t0;
+        if (!d.ok) {
+          const err = new Error(`${d.error || 'HOST_ERROR'}: ${d.message || 'Rechazado por host'}`);
+          err.code = d.error || 'HOST_ERROR';
+          return reject(err);
+        }
+        resolve({ data: d, latencyMs });
+      }
+      win.addEventListener('isy-companion-reply', onReply);
+      try {
+        win.webkit.messageHandlers.isyCompanion.postMessage({ id, schema: COMPANION_SCHEMA, op, ...extra });
+      } catch (e) {
+        clearTimeout(timer);
+        win.removeEventListener('isy-companion-reply', onReply);
+        reject(Object.assign(new Error(e?.message || 'Error enviando mensaje al host'), { code: 'BRIDGE_SEND_ERROR' }));
+      }
+    });
+  }
 
   async function postJSON(path, body, { auth = false } = {}) {
     const ctrl = new AbortController();
@@ -73,7 +113,29 @@ export function createCompanionM0b({ baseUrl = COMPANION_BASE, fetchFn = (...a) 
   }
 
   return {
-    get state() { return { ...state }; },
+    get state() { return { ...state, nativeHost: hasNativeHostBridge(win) }; },
+
+    async nativePing() {
+      state.busy = true; state.lastError = null;
+      try {
+        const nextSeq = ++seq;
+        const { data, latencyMs } = await sendNativeHost('ping', { seq: nextSeq });
+        state = {
+          ...state,
+          paired: true,
+          nativeHost: true,
+          busy: false,
+          lastLatencyMs: latencyMs,
+          lastResult: `Plan B (WKWebView) Pong #${data.seq} OK (${latencyMs} ms)`,
+          lastError: null,
+          capabilities: data.capabilities || null,
+        };
+        return { ...state };
+      } catch (e) {
+        state = { ...state, busy: false, lastError: e.message };
+        throw e;
+      }
+    },
 
     async pair(code) {
       const clean = String(code || '').trim().toUpperCase();
