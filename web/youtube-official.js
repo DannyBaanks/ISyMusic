@@ -147,33 +147,118 @@ export function mapPlayerError(code) {
 /** Enlace para abrir el cliente oficial (fallback siempre disponible). */
 export const officialUrl = (videoId) => (isVideoId(videoId) ? `https://www.youtube.com/watch?v=${videoId}` : null);
 
+let playerSeq = 0;
+
 /**
  * Controlador del player oficial. `loadApi()` resuelve el objeto `YT` (inyectable).
  * El contenedor lo posee la UI y debe estar visible (>= 200x200 CSS px).
+ * Protege contra callbacks tardíos/obsoletos mediante generación e `instanceId`.
  */
 export function createPlayer({ loadApi, container, onState = null, onError = null, onReady = null }) {
+  const instanceId = `ytp_${++playerSeq}`;
   let player = null;
   let destroyed = false;
+  let ready = false;
+  let gen = 0;
+  let lastState = 'unstarted';
+
+  const isAttached = () => {
+    if (destroyed || !container) return false;
+    if (typeof container.isConnected === 'boolean' && !container.isConnected) return false;
+    return true;
+  };
+
   return {
+    get instanceId() { return instanceId; },
+    get gen() { return gen; },
+    get ready() { return ready && !destroyed; },
+    get destroyed() { return destroyed; },
+    isAttached,
+    playerState() {
+      if (destroyed) return 'destroyed';
+      if (!player || !ready) return 'unready';
+      try {
+        if (typeof player.getPlayerState === 'function') {
+          lastState = mapPlayerState(player.getPlayerState());
+          return lastState;
+        }
+      } catch {
+        return 'unready';
+      }
+      return lastState;
+    },
     async load(videoId) {
       if (!isVideoId(videoId)) throw new YtError('BAD_ID', 'Id de video inválido');
+      const myGen = ++gen;
       const YT = await loadApi();
-      if (destroyed) return;
-      if (player) { player.loadVideoById(videoId); return; }
-      player = new YT.Player(container, {
+      if (destroyed || myGen !== gen) return { ok: false, reason: 'stale', instanceId, gen: myGen };
+      if (!isAttached()) return { ok: false, reason: 'detached', instanceId, gen: myGen };
+      if (player) {
+        try {
+          player.loadVideoById(videoId);
+          return { ok: true, reason: 'reused', instanceId, gen: myGen };
+        } catch {
+          return { ok: false, reason: 'load_failed', instanceId, gen: myGen };
+        }
+      }
+      ready = false;
+      const created = new YT.Player(container, {
         videoId,
         playerVars: { playsinline: 1, rel: 0 },
         events: {
-          onReady: () => onReady?.(),
-          onStateChange: (e) => onState?.(mapPlayerState(e.data)),
-          onError: (e) => onError?.(mapPlayerError(e.data)),
+          onReady: () => {
+            if (destroyed || player !== created) return;
+            ready = true;
+            lastState = 'cued';
+            onReady?.({ instanceId, gen });
+          },
+          onStateChange: (e) => {
+            if (destroyed || player !== created) return;
+            const st = mapPlayerState(e?.data);
+            lastState = st;
+            onState?.(st, { instanceId, gen });
+          },
+          onError: (e) => {
+            if (destroyed || player !== created) return;
+            onError?.(mapPlayerError(e?.data), { instanceId, gen });
+          },
         },
       });
+      player = created;
+      return { ok: true, reason: 'created', instanceId, gen: myGen };
     },
-    play() { player?.playVideo(); },
-    pause() { player?.pauseVideo(); },
-    seek(sec) { if (Number.isFinite(sec) && sec >= 0) player?.seekTo(sec, true); },
-    position() { return player?.getCurrentTime?.() ?? null; },
-    destroy() { destroyed = true; try { player?.destroy?.(); } catch { /* ya liberado */ } player = null; },
+    play() {
+      if (destroyed || !player) return { ok: false, reason: destroyed ? 'destroyed' : 'unready' };
+      if (!isAttached()) return { ok: false, reason: 'detached' };
+      try { player.playVideo(); return { ok: true, reason: ready ? 'sent' : 'sent_before_ready' }; }
+      catch { return { ok: false, reason: 'command_failed' }; }
+    },
+    pause() {
+      if (destroyed || !player) return { ok: false, reason: destroyed ? 'destroyed' : 'unready' };
+      try { player.pauseVideo(); return { ok: true, reason: ready ? 'sent' : 'sent_before_ready' }; }
+      catch { return { ok: false, reason: 'command_failed' }; }
+    },
+    seek(sec) {
+      if (destroyed || !player) return { ok: false, reason: destroyed ? 'destroyed' : 'unready' };
+      if (!Number.isFinite(sec) || sec < 0) return { ok: false, reason: 'bad_position' };
+      try { player.seekTo(sec, true); return { ok: true, reason: ready ? 'sent' : 'sent_before_ready' }; }
+      catch { return { ok: false, reason: 'command_failed' }; }
+    },
+    position() {
+      if (destroyed || !player) return null;
+      try {
+        const t = player.getCurrentTime?.();
+        return Number.isFinite(t) ? t : null;
+      } catch {
+        return null;
+      }
+    },
+    destroy() {
+      destroyed = true;
+      ready = false;
+      gen++;
+      try { player?.destroy?.(); } catch { /* ya liberado */ }
+      player = null;
+    },
   };
 }

@@ -77,7 +77,7 @@ export function setYtKey(k) {
   try { v ? localStorage.setItem(KEY_STORAGE, v) : localStorage.removeItem(KEY_STORAGE); } catch {}
 }
 
-export function createYoutubeUI({ onBeforePlay = () => {}, onRender = () => {}, onToast = () => {}, fetchFn, defaultKey } = {}) {
+export function createYoutubeUI({ onBeforePlay = () => {}, onRender = () => {}, onToast = () => {}, fetchFn, defaultKey, diag = null, loadApiFn = loadIframeApi } = {}) {
   const effectiveDefaultKey = defaultKey !== undefined
     ? String(defaultKey || '').trim()
     : (isDefaultKeyOrigin() ? DEFAULT_YT_PUBLIC_KEY : '');
@@ -127,23 +127,40 @@ export function createYoutubeUI({ onBeforePlay = () => {}, onRender = () => {}, 
     items: [],
     selected: null,         // pista seleccionada (ficha o en reproducción)
     playing: false,         // true solo cuando el player oficial visible está montado
-    playerState: 'idle',    // idle | loading | playing | paused | buffering | ended | cued
+    playerState: 'idle',    // idle | loading | playing | paused | buffering | ended | cued | suspended | needs_reload | error
     playerError: null,
+    lastPositionSec: 0,
+    reconcileReason: null,
     channel: null,          // { id, title, description, thumbnail, officialUrl, loading, error, items }
   };
   let player = null;
   let searchCtrl = null;
   let channelCtrl = null;
+  let cmdTimer = null;
+  let lifecycleListeners = [];
+
+  function clearCmdTimer() {
+    if (cmdTimer) { clearTimeout(cmdTimer); cmdTimer = null; }
+  }
 
   function destroyPlayer() {
-    if (player) { player.destroy(); player = null; }
+    clearCmdTimer();
+    if (player) {
+      diag?.record('yt_player', { event: 'destroy', source: 'youtube_official', instanceId: player.instanceId, gen: player.gen, positionSec: player.position() ?? state.lastPositionSec });
+      player.destroy();
+      player = null;
+    }
     state.playing = false;
     state.playerState = 'idle';
     state.playerError = null;
+    state.reconcileReason = null;
   }
 
   function pause() {
-    if (player && state.playing) player.pause();
+    if (player && state.playing) {
+      const res = player.pause();
+      diag?.record('yt_cmd', { command: 'pause', source: 'youtube_official', instanceId: player.instanceId, gen: player.gen, fallbackReason: res?.ok ? undefined : res?.reason });
+    }
   }
 
   async function runSearch(raw) {
@@ -230,58 +247,229 @@ export function createYoutubeUI({ onBeforePlay = () => {}, onRender = () => {}, 
     onRender();
   }
 
-  async function startPlayback(mountEl) {
+  async function startPlayback(mountEl, { resumeAt = 0 } = {}) {
     if (!state.selected) return;
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       state.playerError = { code: 'OFFLINE', message: 'Sin conexión para reproducir YouTube.' };
+      diag?.record('yt_cmd', { command: 'play', source: 'youtube_official', errorCode: 'OFFLINE', fallbackReason: 'offline' });
       onRender(); return;
     }
+    clearCmdTimer();
     onBeforePlay(); // pausa audio local antes de arrancar YouTube (sin doble audio)
     state.playing = true;
     state.playerState = 'loading';
     state.playerError = null;
+    state.reconcileReason = null;
     onRender();
 
-    const host = mountEl || document.getElementById('yt-player-host');
+    const host = mountEl || (typeof document !== 'undefined' ? document.getElementById('yt-player-host') : null);
     if (!host) return;
     if (player) { player.destroy(); player = null; }
-    player = createPlayer({
-      loadApi: loadIframeApi,
+    const seekSec = Number.isFinite(resumeAt) && resumeAt > 1 ? resumeAt : 0;
+    const p = createPlayer({
+      loadApi: loadApiFn,
       container: host,
-      onReady: () => {
+      onReady: ({ instanceId, gen } = {}) => {
+        if (player !== p) return;
         state.playerState = 'cued';
+        diag?.record('yt_player', { event: 'ready', source: 'youtube_official', instanceId, gen, ready: true, attached: p.isAttached() });
         onBeforePlay();
-        player?.play();
+        if (seekSec > 0) p.seek(seekSec);
+        p.play();
         paintStatus();
       },
-      onState: (st) => {
+      onState: (st, { instanceId, gen } = {}) => {
+        if (player !== p) return;
+        clearCmdTimer();
         state.playerState = st;
-        if (st === 'playing') onBeforePlay();
+        const pos = p.position();
+        if (Number.isFinite(pos) && pos >= 0) state.lastPositionSec = pos;
+        if (st === 'playing') { state.reconcileReason = null; onBeforePlay(); }
+        diag?.record('yt_player', { event: 'state', source: 'youtube_official', instanceId, gen, playerState: st, ready: p.ready, attached: p.isAttached(), positionSec: state.lastPositionSec });
         paintStatus();
       },
-      onError: (err) => {
+      onError: (err, { instanceId, gen } = {}) => {
+        if (player !== p) return;
+        clearCmdTimer();
         state.playerError = { code: err.code, message: err.message };
         state.playerState = 'error';
+        diag?.record('yt_player', { event: 'error', source: 'youtube_official', instanceId, gen, errorCode: err.code });
         onRender();
       },
     });
+    player = p;
     try {
-      await player.load(state.selected.videoId);
+      const res = await p.load(state.selected.videoId);
+      diag?.record('yt_cmd', { command: 'load', source: 'youtube_official', instanceId: p.instanceId, gen: p.gen, fallbackReason: res?.ok ? undefined : res?.reason });
+      if (res && !res.ok && res.reason !== 'stale' && player === p) {
+        state.playerState = 'needs_reload';
+        state.reconcileReason = res.reason;
+        paintStatus();
+      }
     } catch (e) {
       state.playerError = { code: e.code || 'LOAD', message: e.message || 'No se pudo iniciar el reproductor oficial' };
       state.playerState = 'error';
+      diag?.record('yt_player', { event: 'load_error', source: 'youtube_official', instanceId: p.instanceId, gen: p.gen, errorCode: e.code || 'LOAD' });
       onRender();
     }
   }
 
-  function paintStatus() {
-    const el = document.querySelector('[data-yt-status]');
-    if (!el) return;
-    const labels = {
-      idle: 'Listo', loading: 'Cargando reproductor oficial…', playing: 'Reproduciendo en YouTube',
-      paused: 'En pausa', buffering: 'Cargando…', ended: 'Finalizado', cued: 'Listo', error: 'Error de reproducción',
+  /** Registra paso a background sin inventar keep-alive ni mantener 'playing' sin confirmación. */
+  function onBackground(trigger = 'visibilitychange') {
+    if (!state.playing || !player) return;
+    clearCmdTimer();
+    const pos = player.position();
+    if (Number.isFinite(pos) && pos >= 0) state.lastPositionSec = pos;
+    if (state.playerState === 'playing' || state.playerState === 'buffering') {
+      state.playerState = 'suspended';
+      state.reconcileReason = 'background_suspended';
+    }
+    diag?.record('yt_lifecycle', {
+      event: trigger,
+      source: 'youtube_official',
+      instanceId: player.instanceId,
+      gen: player.gen,
+      playerState: state.playerState,
+      ready: player.ready,
+      attached: player.isAttached(),
+      positionSec: state.lastPositionSec,
+    });
+    paintStatus();
+  }
+
+  /**
+   * Reconciliación autorizada al regresar a foreground:
+   * - Inspecciona estado real del player (sin acceder a DOM cross-origin).
+   * - Nunca hace auto-play sorpresivo ni bucles de reintento.
+   * - Corrige estado stale para ofrecer acción explícita del usuario o apertura oficial.
+   */
+  function reconcileForeground(trigger = 'visibilitychange') {
+    if (!state.playing) return { status: 'inactive' };
+    if (!player || player.destroyed || !player.isAttached()) {
+      state.playerState = 'needs_reload';
+      state.reconcileReason = !player ? 'no_instance' : (player.destroyed ? 'destroyed' : 'iframe_detached');
+      diag?.record('yt_reconcile', {
+        event: trigger,
+        source: 'youtube_official',
+        instanceId: player?.instanceId,
+        gen: player?.gen,
+        playerState: state.playerState,
+        ready: false,
+        attached: false,
+        positionSec: state.lastPositionSec,
+        fallbackReason: state.reconcileReason,
+      });
+      paintStatus();
+      return { status: 'needs_reload', reason: state.reconcileReason };
+    }
+    const realState = player.playerState();
+    const pos = player.position();
+    if (Number.isFinite(pos) && pos >= 0) state.lastPositionSec = pos;
+    if (realState === 'unready' || realState === 'destroyed') {
+      state.playerState = 'needs_reload';
+      state.reconcileReason = 'iframe_unready';
+    } else {
+      state.playerState = realState;
+      state.reconcileReason = realState === 'playing' ? null : 'paused_after_background';
+    }
+    diag?.record('yt_reconcile', {
+      event: trigger,
+      source: 'youtube_official',
+      instanceId: player.instanceId,
+      gen: player.gen,
+      playerState: state.playerState,
+      ready: player.ready,
+      attached: player.isAttached(),
+      positionSec: state.lastPositionSec,
+      fallbackReason: state.reconcileReason || undefined,
+    });
+    paintStatus();
+    return { status: state.playerState, reason: state.reconcileReason, positionSec: state.lastPositionSec };
+  }
+
+  /** Comando explícito iniciado por el usuario para reanudar o recargar el player visible. */
+  async function resumePlayback({ timeoutMs = 2500 } = {}) {
+    if (!state.selected) return { ok: false, reason: 'no_selection' };
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      state.playerError = { code: 'OFFLINE', message: 'Sin conexión para reproducir YouTube.' };
+      diag?.record('yt_cmd', { command: 'resume', source: 'youtube_official', errorCode: 'OFFLINE', fallbackReason: 'offline' });
+      onRender();
+      return { ok: false, reason: 'offline' };
+    }
+    if (!player || player.destroyed || !player.isAttached() || !player.ready) {
+      diag?.record('yt_cmd', { command: 'reload', source: 'youtube_official', instanceId: player?.instanceId, gen: player?.gen, positionSec: state.lastPositionSec, fallbackReason: 'explicit_reload' });
+      await startPlayback(null, { resumeAt: state.lastPositionSec });
+      return { ok: true, reason: 'reloaded' };
+    }
+    onBeforePlay();
+    const p = player;
+    const res = p.play();
+    diag?.record('yt_cmd', { command: 'resume', source: 'youtube_official', instanceId: p.instanceId, gen: p.gen, positionSec: state.lastPositionSec, fallbackReason: res.ok ? undefined : res.reason });
+    if (!res.ok) {
+      state.playerState = 'needs_reload';
+      state.reconcileReason = res.reason;
+      paintStatus();
+      return res;
+    }
+    clearCmdTimer();
+    if (timeoutMs > 0) {
+      cmdTimer = setTimeout(() => {
+        cmdTimer = null;
+        if (player !== p || !state.playing) return;
+        const st = p.playerState();
+        if (st !== 'playing' && st !== 'buffering') {
+          state.playerState = 'needs_reload';
+          state.reconcileReason = 'resume_timeout';
+          diag?.record('yt_cmd', { command: 'resume', source: 'youtube_official', instanceId: p.instanceId, gen: p.gen, timeout: true, playerState: st, fallbackReason: 'resume_timeout' });
+          paintStatus();
+        }
+      }, timeoutMs);
+    }
+    return { ok: true, reason: 'sent' };
+  }
+
+  function attachLifecycle(win = typeof window !== 'undefined' ? window : null, doc = typeof document !== 'undefined' ? document : null) {
+    if (lifecycleListeners.length) return;
+    const on = (t, ev, fn) => {
+      if (!t || typeof t.addEventListener !== 'function') return;
+      t.addEventListener(ev, fn);
+      lifecycleListeners.push([t, ev, fn]);
     };
-    el.textContent = labels[state.playerState] || 'YouTube (oficial)';
+    on(doc, 'visibilitychange', () => {
+      if (doc?.hidden) onBackground('visibilitychange');
+      else reconcileForeground('visibilitychange');
+    });
+    on(win, 'pagehide', () => onBackground('pagehide'));
+    on(win, 'pageshow', () => reconcileForeground('pageshow'));
+    on(win, 'focus', () => reconcileForeground('focus'));
+  }
+
+  function detachLifecycle() {
+    clearCmdTimer();
+    while (lifecycleListeners.length) {
+      const [t, ev, fn] = lifecycleListeners.pop();
+      try { t.removeEventListener(ev, fn); } catch {}
+    }
+  }
+
+  function paintStatus() {
+    if (typeof document === 'undefined') return;
+    const el = document.querySelector('[data-yt-status]');
+    if (el) {
+      const labels = {
+        idle: 'Listo', loading: 'Cargando reproductor oficial…', playing: 'Reproduciendo en YouTube',
+        paused: 'En pausa', buffering: 'Cargando…', ended: 'Finalizado', cued: 'Listo',
+        suspended: 'En pausa (en segundo plano)', needs_reload: 'Reproductor detenido — toca para recargar',
+        error: 'Error de reproducción',
+      };
+      el.textContent = labels[state.playerState] || 'YouTube (oficial)';
+    }
+    const resumeBtn = document.querySelector('[data-yt="resume"]');
+    if (resumeBtn) {
+      const needAction = state.playing && ['paused', 'cued', 'ended', 'suspended', 'needs_reload'].includes(state.playerState);
+      resumeBtn.hidden = !needAction;
+      resumeBtn.textContent = state.playerState === 'needs_reload' ? 'Recargar reproductor' : 'Reanudar';
+    }
   }
 
   async function openChannel(channelId, fallbackTitle = '') {
@@ -365,7 +553,7 @@ export function createYoutubeUI({ onBeforePlay = () => {}, onRender = () => {}, 
         ${state.playerError ? `<div class="yt-err" role="alert">${esc(state.playerError.message)}</div>` : ''}
         <div class="yt-actions">
           ${state.playing
-            ? `<button type="button" class="btn ghost" data-yt="closePlayer">Cerrar reproductor</button>`
+            ? `<button type="button" class="btn" data-yt="resume"${['paused', 'cued', 'ended', 'suspended', 'needs_reload'].includes(state.playerState) ? '' : ' hidden'}>${state.playerState === 'needs_reload' ? 'Recargar reproductor' : 'Reanudar'}</button><button type="button" class="btn ghost" data-yt="closePlayer">Cerrar reproductor</button>`
             : `<button type="button" class="btn" data-yt="play">Reproducir video</button>`}
           ${url ? `<a class="btn ghost" href="${esc(url)}" target="_blank" rel="noopener">Abrir en YouTube</a>` : ''}
         </div>
@@ -433,6 +621,7 @@ export function createYoutubeUI({ onBeforePlay = () => {}, onRender = () => {}, 
     const act = el.dataset.yt;
     if (act === 'select') { selectTrack(el.dataset.vid); return true; }
     if (act === 'play') { startPlayback(); return true; }
+    if (act === 'resume') { resumePlayback(); return true; }
     if (act === 'closePlayer') { destroyPlayer(); onRender(); return true; }
     if (act === 'channel') { openChannel(el.dataset.cid, el.dataset.ctitle); return true; }
     if (act === 'closeChannel') { state.channel = null; onRender(); return true; }
@@ -468,6 +657,11 @@ export function createYoutubeUI({ onBeforePlay = () => {}, onRender = () => {}, 
     runSearch,
     selectTrack,
     startPlayback,
+    resumePlayback,
+    onBackground,
+    reconcileForeground,
+    attachLifecycle,
+    detachLifecycle,
     openChannel,
     pause,
     destroyPlayer,

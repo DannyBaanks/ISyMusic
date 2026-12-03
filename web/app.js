@@ -20,6 +20,7 @@ import { writeTags, applyLibraryEdit, remapIds, rehashTrack, resumeRehash } from
 import { validateCatalogBackup } from './backup.js';
 import { createYoutubeUI } from './youtube-ui.js';
 import { createCompanionM0b, COMPANION_SCHEME_HELLO } from './companion-m0b.js';
+import { createLifecycleDiag } from './lifecycle-diag.js';
 
 installViewportFix(); // alto real de la PWA en iPhone (ver viewport.js)
 setDbBlockedHandler((msg) => toast(msg));
@@ -458,6 +459,8 @@ async function renderSettings() {
     <div class="it"><b>Motor de audio</b><span class="m">${esc(engineText())}</span></div>
     <div class="btnrow"><button class="btn ghost" data-act="updCheck">${updater.st.checking ? '<span class="spin" id="uspin">⠋</span>' : ''}Buscar actualizaciones</button>${describeUpdate(updater.st, BUILD).canApply ? '<button class="btn" data-act="updApply">Aplicar actualización</button>' : ''}<button class="btn ghost" data-act="copyDiag">Copiar diagnóstico</button></div>
     ${ERRLOG.length ? `<button class="it" data-act="errLog"><b>Errores de reproducción recientes</b><span>${ERRLOG.length}</span></button>` : ''}
+    <div class="it"><b>Bitácora de ciclo de vida (opt-in)</b><span>${LIFE.enabled ? `Activa (${LIFE.count})` : 'Desactivada'}</span></div>
+    <div class="btnrow"><button class="btn ghost" data-act="lifeToggle">${LIFE.enabled ? 'Desactivar bitácora' : 'Activar bitácora'}</button><button class="btn ghost" data-act="lifeExport">Exportar JSON ciclo de vida</button>${LIFE.count ? '<button class="btn ghost" data-act="lifeClear">Limpiar</button>' : ''}</div>
     <div class="it"><b>Privacidad</b><span>Sin cuentas ni anuncios</span></div>
     <button class="it danger" data-act="wipe"><b>Borrar biblioteca de la app</b><span>No toca tus originales</span></button>
   </div>`;
@@ -658,8 +661,26 @@ function setMediaSession(t) {
 function setupMediaSession() {
   if (!('mediaSession' in navigator)) return;
   const ms = navigator.mediaSession;
-  const h = { play: () => audio.play(), pause: () => audio.pause(), previoustrack: prev, nexttrack: () => next(false), stop: () => audio.pause(),
-    seekto: (d) => { audio.currentTime = d.seekTime; }, seekbackward: (d) => { audio.currentTime -= d.seekOffset || 10; }, seekforward: (d) => { audio.currentTime += d.seekOffset || 10; } };
+  const h = {
+    play: () => {
+      if (YT.state.playing) {
+        LIFE.record('media_session', { command: 'play', source: 'youtube_official', fallbackReason: 'yt_active_no_local_hijack' });
+        return;
+      }
+      LIFE.record('media_session', { command: 'play', source: 'local', positionSec: audio.currentTime || 0 });
+      audio.play().catch((e) => LIFE.record('media_session', { command: 'play', source: 'local', errorCode: e?.name || 'PLAY_ERR' }));
+    },
+    pause: () => {
+      LIFE.record('media_session', { command: 'pause', source: YT.state.playing ? 'youtube_official' : 'local', positionSec: audio.currentTime || 0 });
+      audio.pause();
+    },
+    previoustrack: () => { LIFE.record('media_session', { command: 'previoustrack', source: 'local' }); prev(); },
+    nexttrack: () => { LIFE.record('media_session', { command: 'nexttrack', source: 'local' }); next(false); },
+    stop: () => { LIFE.record('media_session', { command: 'stop', source: 'local' }); audio.pause(); },
+    seekto: (d) => { if (Number.isFinite(d?.seekTime)) { audio.currentTime = d.seekTime; positionState(); } },
+    seekbackward: (d) => { audio.currentTime -= d.seekOffset || 10; },
+    seekforward: (d) => { audio.currentTime += d.seekOffset || 10; },
+  };
   for (const [k, f] of Object.entries(h)) { try { ms.setActionHandler(k, f); } catch {} }
   // iOS muestra saltos ±10s en vez de anterior/siguiente si existen esos handlers: priorizamos pistas.
   try { ms.setActionHandler('seekbackward', null); ms.setActionHandler('seekforward', null); } catch {}
@@ -1052,6 +1073,9 @@ const ACTIONS_EXTRA = {
       else { ERRLOG = []; await db.put('kv', ERRLOG, 'errlog'); render(true); }
     });
   },
+  lifeToggle: () => { const on = LIFE.setEnabled(!LIFE.enabled); toast(on ? 'Bitácora de ciclo de vida activada' : 'Bitácora desactivada'); render(true); },
+  lifeExport: () => copyText(JSON.stringify(LIFE.exportSanitized(), null, 2), 'JSON de ciclo de vida copiado'),
+  lifeClear: () => { LIFE.clear(); toast('Bitácora vaciada'); render(true); },
 };
 async function copyText(text, ok) {
   try { await navigator.clipboard.writeText(text); return toast(ok); } catch {}
@@ -1209,14 +1233,18 @@ async function removeDuplicate(t, keep) {
 }
 
 // ---------------- eventos de audio ----------------
+const LIFE = createLifecycleDiag({ buildSha: BUILD.sha });
+LIFE.attach();
 const M0B = createCompanionM0b();
 const YT = createYoutubeUI({
   onBeforePlay: () => { if (!audio.paused) audio.pause(); },
   onRender: () => { if (S.tab === 'search') renderResults(); else if (S.tab === 'settings') render(true); },
   onToast: toast,
+  diag: LIFE,
 });
-audio.addEventListener('play', () => { YT.pause(); updateUI(); navigator.mediaSession && (navigator.mediaSession.playbackState = 'playing'); });
-audio.addEventListener('pause', () => { updateUI(); navigator.mediaSession && (navigator.mediaSession.playbackState = 'paused'); saveSoon(); });
+YT.attachLifecycle();
+audio.addEventListener('play', () => { YT.pause(); updateUI(); navigator.mediaSession && (navigator.mediaSession.playbackState = 'playing'); LIFE.record('local_audio', { event: 'play', source: 'local', playerState: 'playing', positionSec: audio.currentTime || 0 }); });
+audio.addEventListener('pause', () => { updateUI(); navigator.mediaSession && (navigator.mediaSession.playbackState = 'paused'); LIFE.record('local_audio', { event: 'pause', source: 'local', playerState: 'paused', positionSec: audio.currentTime || 0 }); saveSoon(); });
 audio.addEventListener('timeupdate', () => { tick(); if (Math.floor(audio.currentTime) % 5 === 0) saveSoon(); });
 audio.addEventListener('loadedmetadata', async () => {
   positionState();
@@ -1254,7 +1282,19 @@ audio.addEventListener('error', () => {
   reportPlayError(t, { code: classify({ mediaError: audio.error }), mediaError: audio.error });
 });
 window.addEventListener('online', () => {}); window.addEventListener('offline', () => toast('Sin conexión: tu música sigue disponible'));
-document.addEventListener('visibilitychange', () => { if (document.hidden) persistState(); });
+function reconcileLocalMediaSession(trigger) {
+  if (YT.state.playing || !cur()) return;
+  if ('mediaSession' in navigator) {
+    navigator.mediaSession.playbackState = audio.paused ? 'paused' : 'playing';
+    positionState();
+  }
+  LIFE.record('local_reconcile', { event: trigger, source: 'local', playerState: audio.paused ? 'paused' : 'playing', positionSec: audio.currentTime || 0 });
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) persistState();
+  else reconcileLocalMediaSession('visibilitychange');
+});
+window.addEventListener('pageshow', () => reconcileLocalMediaSession('pageshow'));
 
 // ---------------- ecualizador (modo DSP, opcional) ----------------
 // Web Audio solo procesa el audio de ISyMusic (no hay EQ global en iOS). El <audio> principal nunca
@@ -1734,5 +1774,5 @@ Object.assign(ACTIONS_EXTRA, {
 Object.defineProperty(window, 'ISyMusicDebug', { value: Object.freeze({
   build: BUILD, orbStats: () => orb.stats(), orbReset: () => orb.resetStats(), orbRunning: () => orb.running,
   loaded: () => ({ id: loader.loadedId, gen: loader.gen, cur: cur()?.id || null, title: cur()?.title || null }),
-  update: () => ({ ...updater.st }), errors: () => ERRLOG.slice(), tracks: () => S.tracks.size, engine: () => engineText(), dspRoute: () => dsp.state(), features: () => ({ ...FEATURES }), eqSaved: () => ({ ...EQS }), queue: () => ({ ids: S.queue.slice(), qi: S.qi }), ytState: () => ({ mode: YT.state.mode, playing: YT.state.playing, playerState: YT.state.playerState, selected: YT.state.selected?.videoId || null, channel: YT.state.channel?.id || null }),
+  update: () => ({ ...updater.st }), errors: () => ERRLOG.slice(), tracks: () => S.tracks.size, engine: () => engineText(), dspRoute: () => dsp.state(), features: () => ({ ...FEATURES }), eqSaved: () => ({ ...EQS }), queue: () => ({ ids: S.queue.slice(), qi: S.qi }), ytState: () => ({ mode: YT.state.mode, playing: YT.state.playing, playerState: YT.state.playerState, selected: YT.state.selected?.videoId || null, channel: YT.state.channel?.id || null }), lifecycleDiag: () => LIFE.exportSanitized(),
 }) });
