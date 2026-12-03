@@ -12,8 +12,12 @@ const { chromium, devices } = require('playwright');
 const ROOT = resolve('.'), WEB = join(ROOT, 'web'), OUT = join(ROOT, 'tests/e2e/out'); mkdirSync(OUT, { recursive: true });
 const PFX = process.argv[2] || 'now';
 const tmp = mkdtempSync(join(tmpdir(), 'isym-tour-'));
-const covers = [['mandelbrot=s=600x600', 'Bombo 120', 'Prueba', 'Synthwave'], ['testsrc2=s=600x600', 'Luz Ámbar', 'Coral Norte', 'Indie'], ['cellauto=s=600x600:rule=110', 'Nocturno', 'Coral Norte', 'Indie'], ['life=s=600x600:mold=10:ratio=0.3:death_color=#1a2a6c:life_color=#ff7a3d', 'Mareas', 'Atlas Sur', 'Ambient']];
+const covers = [['mandelbrot=s=600x600', 'Bombo 120', 'Prueba', 'Synthwave'], ['testsrc2=s=600x600', 'Luz Ámbar', 'Coral Norte', 'Indie'], ['cellauto=s=600x600:rule=110', 'Nocturno', 'Coral Norte', 'Indie'], ['life=s=600x600:mold=10:ratio=0.3:death_color=#1a2a6c:life_color=#ff7a3d', 'Mareas', 'Atlas Sur', 'Ambient'],
+  ['gradients=s=600x600:c0=#2b1055:c1=#ff6a3d:c2=#ffd166', 'Fuego Lento', 'Vela Roja', 'Synthwave'], ['gradients=s=600x600:c0=#002b36:c1=#2aa198:c2=#b58900', 'Bajamar', 'Atlas Sur', 'Ambient'],
+  ['plasma=s=600x600', 'Prisma', 'Nube Ocho', 'Electrónica'], ['gradients=s=600x600:c0=#0d1b2a:c1=#e0e1dd:c2=#778da9', 'Niebla', 'Nube Ocho', 'Electrónica'],
+  ['mandelbrot=s=600x600:start_scale=0.4', 'Espiral', 'Kora Kai', 'Jazz'], ['testsrc=s=600x600', 'Señal', 'Vela Roja', 'Indie']];
 const tracks = covers.map(([src, title, artist, genre], i) => {
+  if (src.startsWith('plasma')) src = 'mandelbrot=s=600x600:outer=normalized_iteration_count:start_x=-0.75:start_y=0.1';
   const png = join(tmp, `c${i}.png`), mp3 = join(tmp, `t${i}.mp3`);
   execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', src, '-frames:v', '1', png]);
   execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', `aevalsrc=0.2*sin(2*PI*${110 + i * 30}*t)+0.8*exp(-mod(t\\,0.5)*14)*sin(2*PI*55*t)+0.15*exp(-mod(t+0.25\\,0.5)*60)*sin(2*PI*2900*t):d=20`, '-i', png,
@@ -53,8 +57,25 @@ try {
     await page.mouse.click(box.x + box.width * 0.2, box.y + box.height * 0.5); await wait(260);
     await shot(`04-env-${env}`);
   }
+  await page.click('#player .p-mode'); await wait(500); await shot('03b-dock-abierto');
+  await page.click('#player .p-env-dock [data-vis-env=plasma]'); await wait(400); await shot('03c-flash-plasma');
+  const pb = await page.locator('#player').boundingBox();
+  await page.mouse.move(pb.x + pb.width * 0.85, pb.y + pb.height * 0.6); await page.mouse.down();
+  await page.mouse.move(pb.x + pb.width * 0.25, pb.y + pb.height * 0.6, { steps: 6 }); await page.mouse.up(); await wait(400);
+  console.log('tras deslizar:', await page.evaluate(() => ISyMusicDebug.visual().environment));
   await page.click('#player [data-act=close]'); await wait(500);
-  await page.click('#tabs [data-tab=discovery]'); await wait(1500); await shot('05-discovery');
+  await page.click('#tabs [data-tab=discovery]'); await wait(1800); await shot('05-discovery');
+  const cb = await page.locator('.c3d-canvas').boundingBox();
+  if (cb) {
+    await page.mouse.move(cb.x + cb.width * 0.3, cb.y + cb.height * 0.5); await page.mouse.down();
+    await page.mouse.move(cb.x + cb.width * 0.7, cb.y + cb.height * 0.4, { steps: 8 }); await page.mouse.up(); await wait(600);
+    await page.locator('.c3d-canvas').scrollIntoViewIfNeeded(); await shot('05b-orbitado');
+    // Toca el nodo proyectado más cercano a la cámara que no sea el núcleo.
+    const pick = await page.evaluate(() => ISyMusicDebug.c3dPick());
+    if (pick) { const b2 = await page.locator('.c3d-canvas').boundingBox(); await page.mouse.click(b2.x + pick.x, b2.y + pick.y); await wait(1400); await shot('05c-nodo'); }
+    console.log('grafo:', JSON.stringify(await page.evaluate(() => ISyMusicDebug.visual().constellation)), 'card:', await page.locator('.c3d-card').isVisible());
+    await page.click('[data-act=c3dFull]'); await wait(900); await shot('05d-pantalla-completa'); await page.click('[data-act=c3dFull]'); await wait(300);
+  }
   await page.click('#tabs [data-tab=settings]'); await wait(500); await shot('06-ajustes');
   console.log(JSON.stringify(await page.evaluate(() => ISyMusicDebug.visual().stage)));
   console.log('errores JS:', errors.length ? errors : 'ninguno');
