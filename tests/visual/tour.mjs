@@ -49,6 +49,18 @@ try {
   await page.click('.row[data-play]'); await page.waitForFunction(() => !document.querySelector('#audio').paused);
   await page.click('#mini'); await page.waitForFunction(() => ISyMusicDebug.visual().pulse, null, { timeout: 15000 }).catch(() => {});
   await wait(1200); await shot('03-reproductor');
+  { // Cuerda de la canción: reposo, arrastre con burbuja y arrastre fino.
+    const rb = await page.locator('#player .ribbon-canvas').boundingBox();
+    const clip = { x: 0, y: rb.y - 40, width: 390, height: rb.height + 70 };
+    await page.screenshot({ path: join(OUT, `tour-${PFX}-03r-cuerda.png`), clip });
+    await page.mouse.move(rb.x + rb.width * 0.3, rb.y + rb.height / 2); await page.mouse.down();
+    await page.mouse.move(rb.x + rb.width * 0.55, rb.y + rb.height / 2, { steps: 8 }); await wait(120);
+    await page.screenshot({ path: join(OUT, `tour-${PFX}-03s-arrastre.png`), clip });
+    await page.mouse.move(rb.x + rb.width * 0.6, rb.y - 120, { steps: 6 }); await wait(80);
+    await page.screenshot({ path: join(OUT, `tour-${PFX}-03t-fino.png`), clip });
+    await page.mouse.up(); await wait(300);
+    console.log('cuerda:', JSON.stringify(await page.evaluate(() => ISyMusicDebug.visual().ribbon)));
+  }
   if (process.env.REDUCED) console.log('movimiento reducido:', JSON.stringify(await page.evaluate(() => { const v = ISyMusicDebug.visual(); return { running: v.stageRunning, frames: v.stage.frames, renderer: v.stage.renderer }; })));
   const envs = await page.evaluate(() => [...new Set([...document.querySelectorAll('#player [data-vis-env]')].map((b) => b.dataset.visEnv))]);
   for (const env of envs) {
@@ -57,6 +69,13 @@ try {
     await page.mouse.click(box.x + box.width * 0.8, box.y + box.height * 0.16); await wait(220);
     await page.mouse.click(box.x + box.width * 0.2, box.y + box.height * 0.5); await wait(260);
     await shot(`04-env-${env}`);
+    if (env === 'deep_space' || env === 'editorial_minimal') { // portada hecha del sistema: reposo y toque encima
+      await wait(2500); await shot(`04-env-${env}-reposo`);
+      const cb = await page.locator('#player .p-cover').boundingBox();
+      await page.mouse.click(cb.x + cb.width * 0.62, cb.y + cb.height * 0.4); await wait(240);
+      await shot(`04-env-${env}-toque`);
+      console.log(env, JSON.stringify(await page.evaluate(() => ISyMusicDebug.visual().coverFx)));
+    }
   }
   await page.click('#player .p-mode'); await wait(500); await shot('03b-dock-abierto');
   await page.click('#player .p-env-dock [data-vis-env=plasma]'); await wait(400); await shot('03c-flash-plasma');

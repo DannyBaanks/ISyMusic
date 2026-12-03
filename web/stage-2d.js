@@ -329,10 +329,18 @@ export function createStage2D({ quality = () => 'dynamic' } = {}) {
       for (let c = 1; c < C; c++) ctx.lineTo(xs[c], ys[c]);
       ctx.lineTo(xs[C - 1], yBase + spacing * 2); ctx.lineTo(xs[0], yBase + spacing * 2); ctx.closePath();
       ctx.fillStyle = bg; ctx.fill();
-      const [u, v] = coverUV(S, 0.5, ly, 0.62);
-      const c = sampleGrid(S.field, u, v, tmp);
       const hot = Math.abs(ly - S.origin[1]) < 0.06;
-      ctx.strokeStyle = hot ? `rgba(${r1},${g1},${b1},.95)` : `rgba(${(c[0] * 0.55 + 240 * 0.45) | 0},${(c[1] * 0.55 + 234 * 0.45) | 0},${(c[2] * 0.55 + 222 * 0.45) | 0},.82)`;
+      if (hot) ctx.strokeStyle = `rgba(${r1},${g1},${b1},.95)`;
+      else {
+        const grad = ctx.createLinearGradient(xs[0], 0, xs[C - 1], 0);
+        for (let k = 0; k <= 6; k++) {
+          const [u, v] = coverUV(S, 0.06 + 0.88 * (k / 6), ly, 0.62);
+          const c = sampleGrid(S.field, u, v, tmp), m = (c[0] + c[1] + c[2]) / 3;
+          const f = (x) => Math.round(Math.min(255, (m + (x - m) * 1.25) * 0.88 + 255 * 0.12));
+          grad.addColorStop(k / 6, `rgba(${f(c[0])},${f(c[1])},${f(c[2])},.85)`);
+        }
+        ctx.strokeStyle = grad;
+      }
       ctx.lineWidth = hot ? 2 : 1.25;
       ctx.beginPath();
       ctx.moveTo(xs[0], ys[0]);
