@@ -15,7 +15,7 @@ import { createMbCache, cachedIdentify } from './mb-cache.js';
 import { createExclusive, commitTrack } from './importer.js';
 import { installViewportFix } from './viewport.js';
 import { placeholderPeaks, waveMask, decodeLowRate, peaksFromChannels } from './wave.js';
-import { createSeekRibbon } from './seek-ribbon.js';
+import { createSeekRibbon, clockWatchStep } from './seek-ribbon.js';
 import { createCoverFx } from './cover-fx.js';
 import { pulseFromChannels, createPulseReader, isPulse, PULSE_KEY } from './pulse.js';
 import { writeTags, applyLibraryEdit, remapIds, rehashTrack, resumeRehash } from './tag-write.js';
@@ -1090,7 +1090,8 @@ function tick() {
 }
 let seeking = false;
 const seekEl = $('.seek input');
-function scrubTo(f) { seeking = true; const d = audio.duration || cur()?.duration || 0; seekEl.value = Math.round(f * 1000); seekEl.style.setProperty('--p', f * 100 + '%'); pCur.textContent = fmt(f * d); pRem.textContent = '-' + fmt(d - f * d); }
+let lastScrubAt = 0;
+function scrubTo(f) { seeking = true; lastScrubAt = performance.now(); const d = audio.duration || cur()?.duration || 0; seekEl.value = Math.round(f * 1000); seekEl.style.setProperty('--p', f * 100 + '%'); pCur.textContent = fmt(f * d); pRem.textContent = '-' + fmt(d - f * d); }
 function commitSeek(f) { const d = audio.duration || 0; scrubTo(f); if (d) audio.currentTime = f * d; seeking = false; positionState(); tick(); }
 seekEl.addEventListener('input', () => scrubTo(seekEl.value / 1000));
 seekEl.addEventListener('change', () => commitSeek(seekEl.value / 1000));
@@ -1108,6 +1109,23 @@ const ribbon = createSeekRibbon({
   onCommit: commitSeek,
   reducedMotion: reducedMotionQ.matches,
 });
+
+// Vigilante del reloj: si el reloj se queda en modo arrastre sin dedo, lo suelta; si suena y la
+// posición no avanza, lo anota en la bitácora (y reintenta un seek pendiente); y refresca la
+// pantalla cada segundo aunque WebKit deje de emitir timeupdate.
+const clockState = { lastT: 0, still: 0 }, clockStats = { released: 0, stalls: 0 };
+setInterval(() => {
+  const open = player.classList.contains('open');
+  const v = clockWatchStep(clockState, { now: performance.now(), playing: !audio.paused && !audio.ended, open, uiSeeking: seeking,
+    dragging: $('.seek', player).classList.contains('scrubbing'), lastScrubAt, t: audio.currentTime || 0, readyState: audio.readyState });
+  if (v.releaseSeeking) { seeking = false; clockStats.released++; LIFE.record('local_audio', { event: 'clock_seeking_released', positionSec: audio.currentTime || 0 }); }
+  if (v.stalled) {
+    clockStats.stalls++;
+    LIFE.record('local_audio', { event: 'clock_stalled', positionSec: audio.currentTime || 0, fallbackReason: audio.seeking ? 'media_seeking' : 'no_progress' });
+    if (audio.seeking) { try { audio.currentTime = audio.currentTime; } catch {} }
+  }
+  if (open && !audio.paused) tick();
+}, 1000);
 
 function openPlayer() {
   if (!cur()) return; player.scrollTop = 0; $('.p-main', player).scrollTop = 0; player.classList.add('open'); player.setAttribute('aria-hidden', 'false'); tick(); stageVis.setOpen(true); ribbon.setOpen(true); coverFx.setOpen(true);
@@ -1469,6 +1487,7 @@ async function collectDiagnostic() {
     engine: engineText(), ambiente: `${S.vis.environment} · portada ${coverFx.mode || 'plana'}`, tracks: S.tracks.size,
     current: c ? `${c.title} — ${c.artist || ''} (${c.format}, ${c.mime || 'sin mime'}, ${c.storage})` : 'ninguna',
     media: `readyState=${audio.readyState} networkState=${audio.networkState} paused=${audio.paused}`,
+    clock: `t=${(audio.currentTime || 0).toFixed(2)} d=${isFinite(audio.duration) ? audio.duration.toFixed(2) : String(audio.duration)} mediaSeeking=${audio.seeking} uiSeeking=${seeking} pantalla=${pCur.textContent} abierto=${player.classList.contains('open')} liberados=${clockStats.released} atascos=${clockStats.stalls}`,
     viewport: (() => { const v = window.__isyViewport; return v ? `pintado=${v.paintH} inner=${v.innerHeight} pantalla=${v.screenHeight} hueco=${v.gap}` : '?'; })(),
     errors: ERRLOG.length, ua: navigator.userAgent, at: new Date().toISOString(),
   };

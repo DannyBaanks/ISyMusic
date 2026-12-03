@@ -41,7 +41,9 @@ function askBuild(worker, ms = 1500) {
   });
 }
 
-export function createUpdater({ build, isBusy = () => null, beforeApply = async () => {}, onChange = () => {}, sw = globalThis.navigator?.serviceWorker, reload = () => location.reload() }) {
+export const CHECK_TIMEOUT_MSG = 'Sin respuesta del servidor (¿red sin internet?)';
+
+export function createUpdater({ build, isBusy = () => null, beforeApply = async () => {}, onChange = () => {}, sw = globalThis.navigator?.serviceWorker, reload = () => location.reload(), checkTimeoutMs = 10000 }) {
   const st = { supported: !!sw, controller: !!sw?.controller, activeSW: null, waiting: false, waitingBuild: null, installing: false, serverBuild: null, checking: false, lastCheck: 0, error: '' };
   let reg = null, applying = false;
   const emit = () => { try { onChange(st); } catch (e) { console.warn(e); } };
@@ -71,7 +73,7 @@ export function createUpdater({ build, isBusy = () => null, beforeApply = async 
 
   async function probe() {
     try {
-      const r = await fetch(`build.json?probe=${Date.now()}`, { cache: 'no-store' });
+      const r = await fetch(`build.json?probe=${Date.now()}`, { cache: 'no-store', signal: AbortSignal.timeout?.(checkTimeoutMs) });
       if (r.ok) st.serverBuild = await r.json();
     } catch { /* sin red: el build activo sigue funcionando */ }
   }
@@ -79,8 +81,13 @@ export function createUpdater({ build, isBusy = () => null, beforeApply = async 
   async function check() {
     if (!reg) return st;
     st.checking = true; st.error = ''; emit();
-    try { await Promise.all([reg.update().catch((e) => { throw e; }), probe()]); }
+    // Con una red que conecta pero no tiene internet, update() y el sondeo pueden no responder nunca:
+    // sin tope la búsqueda se quedaba en «Buscando» para siempre (iPhone, 2026-12-03).
+    let timer = 0;
+    const limit = new Promise((_, rej) => { timer = setTimeout(() => rej(new Error(CHECK_TIMEOUT_MSG)), checkTimeoutMs); });
+    try { await Promise.race([Promise.all([reg.update().catch((e) => { throw e; }), probe()]), limit]); }
     catch (e) { st.error = navigator.onLine === false ? 'Sin conexión' : (e.message || String(e)); }
+    finally { clearTimeout(timer); }
     st.checking = false; st.lastCheck = Date.now();
     await refresh();
     return st;

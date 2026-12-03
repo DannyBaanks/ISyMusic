@@ -104,6 +104,24 @@ export function pluck(y, v, f, strength, width = 3) {
 const N = 160;           // puntos de la cuerda
 const MIN_AMP = 0.10;    // grosor mínimo de la cinta (fracción de media altura)
 
+/**
+ * Vigilante del reloj del reproductor (iPhone, 2026-12-03: la canción sonaba a la mitad y el reloj
+ * seguía clavado en 5:16 y luego en 0:00). Se llama una vez por segundo con lo observado y dice qué
+ * hacer; `s` guarda su memoria ({ lastT, still }).
+ * - releaseSeeking: el reloj quedó en modo «arrastrando» sin nadie arrastrando (> graceMs).
+ * - stalled: suena y la posición no se mueve en `stallTicks` lecturas seguidas con datos de sobra
+ *   (readyState >= 3); se avisa una sola vez por atasco.
+ */
+export function clockWatchStep(s, { now, playing, open, uiSeeking, dragging, lastScrubAt, t, readyState }, { graceMs = 2500, stallTicks = 3 } = {}) {
+  const out = { releaseSeeking: false, stalled: false };
+  if (!playing) { s.lastT = t; s.still = 0; return out; }
+  if (open && uiSeeking && !dragging && now - lastScrubAt > graceMs) out.releaseSeeking = true;
+  s.still = Math.abs(t - (s.lastT ?? -1)) < 0.01 && readyState >= 3 ? (s.still || 0) + 1 : 0;
+  s.lastT = t;
+  if (s.still === stallTicks) out.stalled = true;
+  return out;
+}
+
 export function createSeekRibbon({ root, input, getPeaks, getProgress, getDuration, getSignal, getPulse, isPlaying = () => false, onScrub, onCommit, reducedMotion = false }) {
   const canvas = document.createElement('canvas');
   canvas.className = 'ribbon-canvas';
