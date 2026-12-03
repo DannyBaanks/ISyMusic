@@ -70,21 +70,24 @@ export class YtError extends Error {
  * Cliente de Data API. Sin clave -> `available=false`: la UI ofrece solo pegar enlaces.
  * La clave nunca se guarda ni se loguea aquí (la persiste quien la inyecta, en el dispositivo).
  */
-export function createDataApi({ getKey = () => null, fetchFn = (...a) => fetch(...a) } = {}) {
+export function createDataApi({ getKey = () => null, getToken = () => null, fetchFn = (...a) => fetch(...a) } = {}) {
   async function call(path, params, signal) {
+    const token = getToken();
     const key = getKey();
-    if (!key) throw new YtError('NO_KEY', 'Falta la clave de YouTube Data API');
-    const qs = new URLSearchParams({ ...params, key });
+    if (!token && !key) throw new YtError('NO_AUTH', 'Conecta con Google (OAuth) o añade una clave de YouTube Data API');
+    const qs = new URLSearchParams(token ? params : { ...params, key });
+    const headers = token ? { Authorization: `Bearer ${token}` } : undefined;
     let res;
-    try { res = await fetchFn(`${API_BASE}/${path}?${qs}`, { signal }); }
+    try { res = await fetchFn(`${API_BASE}/${path}?${qs}`, { signal, ...(headers ? { headers } : {}) }); }
     catch (e) { if (e?.name === 'AbortError') throw e; throw new YtError('NETWORK', 'Sin conexión con YouTube'); }
-    if (res.status === 403) throw new YtError('QUOTA_OR_FORBIDDEN', 'Cuota agotada o clave restringida', 403);
-    if (res.status === 400) throw new YtError('BAD_REQUEST', 'Petición o clave inválida', 400);
+    if (res.status === 401) throw new YtError('UNAUTHORIZED', 'Sesión de Google expirada; vuelve a conectar', 401);
+    if (res.status === 403) throw new YtError('QUOTA_OR_FORBIDDEN', 'Cuota agotada o permiso/clave restringida', 403);
+    if (res.status === 400) throw new YtError('BAD_REQUEST', 'Petición o credencial inválida', 400);
     if (!res.ok) throw new YtError('HTTP', `YouTube respondió ${res.status}`, res.status);
     return res.json();
   }
   return {
-    get available() { return !!getKey(); },
+    get available() { return !!(getToken() || getKey()); },
 
     /** search.list cuesta 100 unidades de cuota: el llamador debe usar debounce y cache. */
     async search(query, { maxResults = 15, pageToken } = {}, signal) {

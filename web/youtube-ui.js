@@ -8,8 +8,34 @@ import {
 } from './youtube-official.js';
 
 const KEY_STORAGE = 'isy.yt.key';
+const OAUTH_CLIENT_STORAGE = 'isy.yt.oauthClientId';
+const GIS_SRC = 'https://accounts.google.com/gsi/client';
+const YT_READONLY_SCOPE = 'https://www.googleapis.com/auth/youtube.readonly';
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmtDur = (s) => (!s || !Number.isFinite(s) ? '' : `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`);
+
+let gisPromise = null;
+function loadGis() {
+  if (typeof window !== 'undefined' && window.google?.accounts?.oauth2) return Promise.resolve(window.google.accounts.oauth2);
+  if (gisPromise) return gisPromise;
+  gisPromise = new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = GIS_SRC;
+    s.async = true;
+    s.onload = () => (window.google?.accounts?.oauth2 ? resolve(window.google.accounts.oauth2) : reject(new Error('Google Identity Services no cargó')));
+    s.onerror = () => { gisPromise = null; reject(new Error('No se pudo cargar Google Identity Services')); };
+    document.head.appendChild(s);
+  });
+  return gisPromise;
+}
+
+export function getYtOAuthClientId() {
+  try { return (localStorage.getItem(OAUTH_CLIENT_STORAGE) || '').trim() || null; } catch { return null; }
+}
+export function setYtOAuthClientId(id) {
+  const v = String(id || '').trim();
+  try { v ? localStorage.setItem(OAUTH_CLIENT_STORAGE, v) : localStorage.removeItem(OAUTH_CLIENT_STORAGE); } catch {}
+}
 
 let apiPromise = null;
 /** Carga el script oficial de YouTube IFrame API una sola vez. Inyectable en tests vía window.__YT_LOAD_API. */
@@ -38,7 +64,43 @@ export function setYtKey(k) {
 }
 
 export function createYoutubeUI({ onBeforePlay = () => {}, onRender = () => {}, onToast = () => {}, fetchFn } = {}) {
-  const api = createDataApi({ getKey: getYtKey, fetchFn });
+  let oauthToken = null;
+  let oauthExpMs = 0;
+  const getOAuthToken = () => (oauthToken && Date.now() < oauthExpMs ? oauthToken : null);
+  const api = createDataApi({ getKey: getYtKey, getToken: getOAuthToken, fetchFn });
+
+  async function connectOAuth() {
+    const clientId = getYtOAuthClientId();
+    if (!clientId) { onToast('Primero configura el Client ID web de Google en Ajustes'); return; }
+    try {
+      const oauth2 = await loadGis();
+      const res = await new Promise((resolve, reject) => {
+        const client = oauth2.initTokenClient({
+          client_id: clientId,
+          scope: YT_READONLY_SCOPE,
+          callback: (resp) => (resp?.error ? reject(new Error(resp.error_description || resp.error)) : resolve(resp)),
+          error_callback: (err) => reject(new Error(err?.message || 'Cancelado o bloqueado por el navegador')),
+        });
+        client.requestAccessToken({ prompt: 'consent' });
+      });
+      oauthToken = res.access_token || null;
+      oauthExpMs = Date.now() + Math.max(60, Number(res.expires_in || 3600) - 60) * 1000;
+      onToast(oauthToken ? 'YouTube conectado vía OAuth (solo lectura)' : 'No se recibió token');
+      onRender();
+    } catch (e) {
+      oauthToken = null; oauthExpMs = 0;
+      onToast(`OAuth Google: ${e?.message || 'error'}`);
+      onRender();
+    }
+  }
+
+  function disconnectOAuth() {
+    const tok = oauthToken;
+    oauthToken = null; oauthExpMs = 0;
+    try { if (tok && window.google?.accounts?.oauth2?.revoke) window.google.accounts.oauth2.revoke(tok, () => {}); } catch {}
+    onToast('Sesión OAuth de YouTube cerrada');
+    onRender();
+  }
   const state = {
     mode: 'local',          // 'local' | 'youtube' dentro de Buscar
     query: '',
@@ -307,14 +369,22 @@ export function createYoutubeUI({ onBeforePlay = () => {}, onRender = () => {}, 
 
   function renderSettingsGroup() {
     const hasKey = !!getYtKey();
+    const hasClientId = !!getYtOAuthClientId();
+    const hasOAuth = !!getOAuthToken();
     return `<div class="gtitle">YouTube (oficial)</div>
     <div class="group">
-      <div class="it"><b>Clave de Data API v3</b><span>${hasKey ? 'Configurada en este dispositivo' : 'Sin clave (solo enlaces)'}</span></div>
+      <div class="it"><b>OAuth 2.0 (youtube.readonly)</b><span>${hasOAuth ? 'Conectado (en memoria)' : (hasClientId ? 'Client ID listo' : 'Sin configurar')}</span></div>
+      <div class="btnrow">
+        <button type="button" class="btn ghost" data-yt="setOAuthClient">${hasClientId ? 'Cambiar Client ID web' : 'Añadir Client ID web'}</button>
+        ${hasClientId && !hasOAuth ? `<button type="button" class="btn" data-yt="oauthConnect">Conectar con Google</button>` : ''}
+        ${hasOAuth ? `<button type="button" class="btn ghost" data-yt="oauthDisconnect">Desconectar</button>` : ''}
+      </div>
+      <div class="it"><b>Alternativa: clave Data API v3</b><span>${hasKey ? 'Configurada en este dispositivo' : 'Sin clave (solo enlaces)'}</span></div>
       <div class="btnrow">
         <button type="button" class="btn ghost" data-yt="setKey">${hasKey ? 'Cambiar clave' : 'Añadir clave'}</button>
         ${hasKey ? `<button type="button" class="btn ghost" data-yt="clearKey">Borrar clave</button>` : ''}
       </div>
-      <div class="it" style="display:block;color:var(--tx2);font-size:.8125rem">Opcional. Se guarda únicamente en este dispositivo y nunca se sube ni se registra en diagnósticos. La reproducción usa el reproductor oficial visible de YouTube.</div>
+      <div class="it" style="display:block;color:var(--tx2);font-size:.8125rem">Usa tu cliente OAuth web (sin secreto ni servidor; token solo en memoria) o una clave de Data API. La reproducción usa el reproductor oficial visible de YouTube.</div>
     </div>`;
   }
 
@@ -329,6 +399,15 @@ export function createYoutubeUI({ onBeforePlay = () => {}, onRender = () => {}, 
     if (act === 'closeChannel') { state.channel = null; onRender(); return true; }
     if (act === 'retry') { runSearch(state.query); return true; }
     if (act === 'goSettings') { goSettings?.(); return true; }
+    if (act === 'setOAuthClient') {
+      const val = prompt('Pega tu OAuth 2.0 Client ID (tipo Aplicación web, termina en .apps.googleusercontent.com):', getYtOAuthClientId() || '');
+      if (val === null) return true;
+      setYtOAuthClientId(val);
+      onToast(getYtOAuthClientId() ? 'Client ID web guardado' : 'Client ID eliminado');
+      onRender(); return true;
+    }
+    if (act === 'oauthConnect') { connectOAuth(); return true; }
+    if (act === 'oauthDisconnect') { disconnectOAuth(); return true; }
     if (act === 'setKey') {
       const val = prompt('Pega tu clave de YouTube Data API v3 (se guarda solo en este dispositivo):', getYtKey() || '');
       if (val === null) return true;

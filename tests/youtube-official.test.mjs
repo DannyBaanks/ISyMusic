@@ -43,12 +43,22 @@ test('toTrack: canal sustituye artista, namespaced, sin archivo local', () => {
 const okJson = (body) => async () => ({ ok: true, status: 200, json: async () => body });
 const status = (n) => async () => ({ ok: false, status: n, json: async () => ({}) });
 
-test('Data API: sin clave no llama a la red', async () => {
+test('Data API: sin clave ni OAuth no llama a la red; con OAuth usa Authorization Bearer', async () => {
   let calls = 0;
-  const api = createDataApi({ getKey: () => null, fetchFn: async () => { calls++; } });
+  const api = createDataApi({ getKey: () => null, getToken: () => null, fetchFn: async () => { calls++; } });
   assert.equal(api.available, false);
-  await assert.rejects(api.search('x'), (e) => e.code === 'NO_KEY');
+  await assert.rejects(api.search('x'), (e) => e.code === 'NO_AUTH');
   assert.equal(calls, 0);
+
+  let seenAuth = null, seenUrl = '';
+  const oauthApi = createDataApi({
+    getToken: () => 'oauth-tok',
+    fetchFn: async (u, opts) => { seenUrl = u; seenAuth = opts?.headers?.Authorization; return { ok: true, status: 200, json: async () => ({ items: [] }) }; },
+  });
+  assert.equal(oauthApi.available, true);
+  await oauthApi.search('jazz');
+  assert.equal(seenAuth, 'Bearer oauth-tok');
+  assert.doesNotMatch(seenUrl, /[?&]key=/);
 });
 
 test('Data API: search normaliza y filtra ids inválidos; la clave va por query', async () => {
