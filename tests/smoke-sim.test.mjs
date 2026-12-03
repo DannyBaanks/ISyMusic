@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createSmokeSimulation } from '../web/smoke-sim.js';
-import { createSmokeRenderer } from '../web/smoke-renderer.js';
 
 test('el humo evoluciona y los tres canales permanecen distintos', () => {
   const sim = createSmokeSimulation({ size: 48 });
@@ -40,18 +39,6 @@ test('cantidad de humo controla la emisión sin vaciar datos al pausar', () => {
   assert.ok(sum(active.dyes[0]) > sum(quiet.dyes[0]));
 });
 
-test('renderer reutiliza ImageData y recorta al círculo; el color se puede cambiar', () => {
-  let writes = 0, last;
-  const context = { createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }), putImageData: (data) => { writes++; last = data; } };
-  const canvas = { getContext: () => context };
-  const renderer = createSmokeRenderer(canvas, { size: 32 });
-  const same = last; const initial = same.data.slice();
-  renderer.setPalette(['#ff0000', '#00ff00', '#0000ff']); renderer.render();
-  assert.equal(last, same); assert.equal(writes, 2);
-  assert.equal(last.data[3], 0, 'esquina transparente');
-  assert.ok(last.data.some((v, i) => v !== initial[i]));
-});
-
 test('el golpe cambia la evolución real de densidad, no solo un efecto visual', () => {
   const unhit = createSmokeSimulation({ size: 48 }), hit = createSmokeSimulation({ size: 48 });
   for (let t = 0; t < 10; t++) { unhit.step(); hit.step(); }
@@ -60,23 +47,6 @@ test('el golpe cambia la evolución real de densidad, no solo un efecto visual',
   let difference = 0;
   for (let c = 0; c < 3; c++) for (let i = 0; i < hit.mask.length; i++) difference += Math.abs(unhit.dyes[c][i] - hit.dyes[c][i]);
   assert.ok(difference > 1, `la densidad debe divergir: ${difference}`);
-});
-
-test('el color llega al borde visible sin recorte dentado de la máscara numérica', () => {
-  let image;
-  const ctx = { createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }), putImageData: (data) => { image = data; } };
-  const renderer = createSmokeRenderer({ getContext: () => ctx }, { size: 32 });
-  renderer.setPalette(['#ff0000', '#00ff00', '#0000ff']);
-  const sim = renderer.simulation;
-  for (let i = 0; i < sim.mask.length; i++) if (sim.mask[i]) { sim.dyes[0][i] = 1; sim.dyes[1][i] = sim.dyes[2][i] = 0; }
-  renderer.render();
-  const center = (sim.size - 1) / 2;
-  for (let y = 0; y < sim.size; y++) for (let x = 0; x < sim.size; x++) {
-    if (Math.hypot(x - center, y - center) <= sim.size / 2) assert.equal(image.data[(x + y * sim.size) * 4 + 3], 255, `sin hueco: ${x},${y}`);
-  }
-  const top = (16 * 4);
-  assert.ok(image.data[top] > image.data[top + 1], 'se prolonga el humo hasta el borde, no solo el fondo');
-  assert.equal(image.data[3], 0, 'la esquina sigue transparente');
 });
 
 test('la fuerza del golpe controla cuánto se dispersa el humo', () => {

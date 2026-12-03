@@ -50,13 +50,17 @@ test('programa: rápido (N=64 en < 40 ms)', () => {
 });
 
 import { fxModeFor, vivid, lumAt, rgbAt } from '../web/cover-fx.js';
+import { PLAYER_ENVIRONMENTS } from '../web/stage-modes.js';
 import { readFileSync } from 'node:fs';
 
-test('portada-materia: solo Órbita y Malla, nunca en Minimalista', () => {
-  assert.equal(fxModeFor('deep_space', 'dynamic'), 'orbit');
-  assert.equal(fxModeFor('editorial_minimal', 'immersive'), 'litho');
+test('portada-materia: cada ambiente con física integra la portada a su manera; Portada y Minimalista no', () => {
+  const want = { deep_space: 'orbit', editorial_minimal: 'litho', liquid_crystal: 'water', chrome: 'mercury', obsidian: 'shards', plasma: 'charge', procedural_smoke: 'smoke', sound_spectrum: 'spectrum' };
+  for (const [env, mode] of Object.entries(want)) assert.equal(fxModeFor(env, 'dynamic'), mode, env);
+  assert.equal(new Set(Object.values(want)).size, 8, 'ningún ambiente repite material');
+  for (const e of PLAYER_ENVIRONMENTS) if (e.id !== 'cover_wall') assert.ok(fxModeFor(e.id, 'immersive'), `${e.id} tiene material`);
+  assert.equal(fxModeFor('cover_wall', 'dynamic'), null);
   assert.equal(fxModeFor('deep_space', 'minimal'), null);
-  assert.equal(fxModeFor('plasma', 'dynamic'), null);
+  assert.equal(fxModeFor('plasma', 'minimal'), null);
 });
 
 test('portada-materia: muestreo pegado al borde y color vivo sin negros muertos', () => {

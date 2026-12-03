@@ -3,7 +3,6 @@ import { readMeta } from './meta.js';
 import { mergeMatch, isFetchedCover } from './enrich.js';
 import { createIdentifier, createCoverFetcher, acceptCached } from './sources.js';
 import { runDiscovery, testConnection, normalizeRelay, validMbid, POLICY } from './discovery.js';
-import { createOrbVisualizer } from './orb.js';
 import { createDspRoute } from './dsp-route.js';
 import { FEATURES } from './features.js';
 import { attachLongPress, describeItem, PRESSABLE } from './longpress.js';
@@ -24,7 +23,7 @@ import { validateCatalogBackup } from './backup.js';
 import { createYoutubeUI } from './youtube-ui.js';
 import { createCompanionM0b, COMPANION_SCHEME_HELLO } from './companion-m0b.js';
 import { createLifecycleDiag } from './lifecycle-diag.js';
-import { paletteFromImage } from './orb-fluid.js';
+import { paletteFromImage } from './cover-palette.js';
 import {
   VISUAL_DIRECTIONS, PLAYER_ENVIRONMENTS, QUALITY_TIERS, LIBRARY_VIEW_MODES,
   loadVisualPrefs, saveVisualPref, extractTrackAtmosphere,
@@ -945,16 +944,6 @@ async function applyTrackAtmosphere(t, coverUrl = '') {
 applyVisualIdentity();
 applyTrackAtmosphere(null);
 
-// Sin DSP en la PWA no se instancia el visualizador (cero listeners y cero trabajo residual).
-const noopOrb = {
-  sync() {}, setCover() {}, attach() {}, detach() {}, setEnabled() {},
-  get attached() { return false; }, get enabled() { return false; }, get running() { return false; },
-  stats: () => ({ samples: 0, avgWorkMs: 0, maxWorkMs: 0, seconds: 0 }), resetStats() {},
-};
-// La bola ya no depende del DSP: se mueve con el pulso precalculado. Si el DSP vuelve (app nativa),
-// su analizador FFT tiene prioridad al adjuntarse.
-const orb = createOrbVisualizer({ player, audio, onNeedDSP: () => showDSPHelp(), live: () => dsp.route === 'dsp', getPulse: livePulse });
-void noopOrb;
 // Toques en el reproductor: onda en el fondo y golpe en la bola donde cae el dedo. Pasivo: no
 // bloquea botones, scroll ni la barra de tiempo (arrastrarla no cuenta como toque).
 const stageEl = $('.p-stage', player), stageCanvas = $('.p-stage-2d', player);
@@ -1008,23 +997,8 @@ player.addEventListener('pointerdown', (e) => {
   // Sobre la portada-materia (Órbita/Malla) el toque la mueve a ella; sin anillo encima.
   if (coverFx.impulse(e.clientX, e.clientY, e.pointerType === 'mouse' ? 0.85 : 1)) return;
   // Sobre la bola el golpe es suyo; en el resto de la pantalla, anillo en el fondo.
-  if (!orb.impulse(e.clientX, e.clientY) || !e.target.closest?.('.p-art')) tapRing(e.clientX - r.left, e.clientY - r.top);
+  if (!e.target.closest?.('.p-art')) tapRing(e.clientX - r.left, e.clientY - r.top);
 }, { passive: true });
-function showDSPHelp() {
-  const m = document.createElement('div'); m.className = 'menu';
-  m.innerHTML = `<div><div class="mh"><div><b>El visualizador necesita Modo DSP</b><span>Analiza graves, medios y agudos del audio real.</span></div></div>
-    <div style="padding:6px 12px 4px;color:var(--tx2);font-size:14px;line-height:1.5">El Modo DSP pasa el audio por Web Audio (el mismo que usa el ecualizador). Al salir de la app la música sigue sonando y el visualizador se pausa hasta que vuelvas.</div>
-    <button class="mi" data-m="on"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="5"/></svg> Activar Modo DSP y mostrar visualizador</button>
-    <button class="mi" data-m="cancel" style="color:var(--tx3)">Ahora no</button></div>`;
-  document.body.append(m);
-  m.addEventListener('click', async (e) => {
-    const b = e.target.closest('[data-m]'); if (!b && e.target !== m) return; m.remove();
-    if (b?.dataset.m !== 'on') return;
-    EQS.on = true; await saveEQ(); enableDSP();
-    orb.setEnabled(true);
-    if (S.tab === 'settings') render(true);
-  });
-}
 const coverPaintEpoch = new WeakMap();
 async function paintCover(el, t) {
   const epoch = (coverPaintEpoch.get(el) || 0) + 1;
@@ -1066,12 +1040,10 @@ async function updateUI() {
   if (mini.dataset.id !== t.id) {
     mini.dataset.id = t.id;
     ensureWave(t);
-    orb.setCover(''); // invalida la portada anterior antes de esperar
     pulseReader.set(PULSES.get(t.id)); // pulso ya conocido de esta canción (o ninguno hasta analizarla)
     paintCover($('.mini-cover', mini), t);
     const u = await paintCover($('.p-cover', player), t);
     if (u === null || cur()?.id !== t.id) return;
-    orb.setCover(u);
     $('.p-bg', player).style.backgroundImage = u ? `url("${u}")` : `linear-gradient(hsl(${hue(t.album || t.artist || t.title)} 40% 30%),transparent)`;
     applyTrackAtmosphere(t, u);
   }
@@ -1138,13 +1110,13 @@ const ribbon = createSeekRibbon({
 });
 
 function openPlayer() {
-  if (!cur()) return; player.scrollTop = 0; $('.p-main', player).scrollTop = 0; player.classList.add('open'); player.setAttribute('aria-hidden', 'false'); tick(); stageVis.setOpen(true); ribbon.setOpen(true); coverFx.setOpen(true); orb.sync();
+  if (!cur()) return; player.scrollTop = 0; $('.p-main', player).scrollTop = 0; player.classList.add('open'); player.setAttribute('aria-hidden', 'false'); tick(); stageVis.setOpen(true); ribbon.setOpen(true); coverFx.setOpen(true);
   requestAnimationFrame(syncStageOrigin); setTimeout(syncStageOrigin, 480); // tras la transición de entrada
   player.classList.toggle('stage-live', stageVis.running);
   let seen = false; try { seen = !!localStorage.getItem('isy.vis.dockSeen'); } catch {}
   player.classList.toggle('mode-hint', !seen);
 }
-function closePlayer() { player.classList.remove('open'); player.setAttribute('aria-hidden', 'true'); $('.p-sheet').hidden = true; setEnvDock(false); stageVis.setOpen(false); ribbon.setOpen(false); coverFx.setOpen(false); orb.sync(); }
+function closePlayer() { player.classList.remove('open'); player.setAttribute('aria-hidden', 'true'); $('.p-sheet').hidden = true; setEnvDock(false); stageVis.setOpen(false); ribbon.setOpen(false); coverFx.setOpen(false); }
 
 function showQueue() {
   const sheet = $('.p-sheet'); sheet.hidden = false; sheet.dataset.kind = 'queue';
@@ -1494,7 +1466,7 @@ async function collectDiagnostic() {
     serverBuild: u.serverBuild ? shortOf(u.serverBuild) : 'sin sondear', update: describeUpdate(u, BUILD).text,
     standalone: String(matchMedia('(display-mode: standalone)').matches || !!navigator.standalone),
     storage: await audioBackend(), persisted: String(!!persisted), usage: est.usage ? bytes(est.usage) : '?', quota: est.quota ? bytes(est.quota) : '?',
-    engine: engineText(), orb: `${orb.showing ? 'visible' : 'oculto'} · ${orb.source}`, tracks: S.tracks.size,
+    engine: engineText(), ambiente: `${S.vis.environment} · portada ${coverFx.mode || 'plana'}`, tracks: S.tracks.size,
     current: c ? `${c.title} — ${c.artist || ''} (${c.format}, ${c.mime || 'sin mime'}, ${c.storage})` : 'ninguna',
     media: `readyState=${audio.readyState} networkState=${audio.networkState} paused=${audio.paused}`,
     viewport: (() => { const v = window.__isyViewport; return v ? `pintado=${v.paintH} inner=${v.innerHeight} pantalla=${v.screenHeight} hueco=${v.gap}` : '?'; })(),
@@ -1716,20 +1688,12 @@ const dsp = createDspRoute({
     pre = ctx.createGain();
     filters = BANDS.map((f, i) => { const b = ctx.createBiquadFilter(); b.type = i === 0 ? 'lowshelf' : i === BANDS.length - 1 ? 'highshelf' : 'peaking'; b.frequency.value = f; b.Q.value = 1.1; return b; });
     const tail = [src, pre, ...filters].reduce((a, b) => (a.connect(b), b));
-    try {
-      const analyser = ctx.createAnalyser();
-      analyser.fftSize = 2048;
-      analyser.smoothingTimeConstant = .65;
-      tail.connect(analyser);
-      orb.attach(analyser, ctx);
-    } catch (error) { console.warn('Visualizer unavailable', error); }
     applyEQ();
     return tail;
   },
-  onChange: () => orb.sync(),
 });
 function enableDSP() { if (!FEATURES.dsp) return; dsp.enable(); applyEQ(); }
-function disableDSP() { orb.detach(); dsp.disable(); filters = pre = null; }
+function disableDSP() { dsp.disable(); filters = pre = null; }
 function applyEQ() {
   if (!pre || !filters) return;
   pre.gain.value = Math.pow(10, EQS.preamp / 20);
@@ -2241,9 +2205,9 @@ Object.assign(ACTIONS_EXTRA, {
 
 // Superficie de QA de solo lectura (sin red, sin escritura): la usan las pruebas E2E y el diagnóstico.
 Object.defineProperty(window, 'ISyMusicDebug', { value: Object.freeze({
-  build: BUILD, orbStats: () => orb.stats(), orbReset: () => orb.resetStats(), orbRunning: () => orb.running,
+  build: BUILD,
   loaded: () => ({ id: loader.loadedId, gen: loader.gen, cur: cur()?.id || null, title: cur()?.title || null }),
   update: () => ({ ...updater.st }), errors: () => ERRLOG.slice(), tracks: () => S.tracks.size, engine: () => engineText(), dspRoute: () => dsp.state(), features: () => ({ ...FEATURES }), eqSaved: () => ({ ...EQS }), queue: () => ({ ids: S.queue.slice(), qi: S.qi }), ytState: () => ({ mode: YT.state.mode, playing: YT.state.playing, playerState: YT.state.playerState, selected: YT.state.selected?.videoId || null, channel: YT.state.channel?.id || null }), lifecycleDiag: () => LIFE.exportSanitized(),
   c3dPick: (kind = 'library_artist') => const3d?.frontmost(kind) || null,
-  visual: () => ({ ...S.vis, ribbon: ribbon.stats(), coverFx: coverFx.stats(), stageRunning: stageVis.running, origin: stageVis.origin, coverStats: stageVis.coverStats, dockOpen: !envDock.hidden, constellation: const3d ? { ...const3d.stats(), selected: const3d.selected } : null, atmosphere: stageVis.atmosphere, signal: currentSignal, stage: stageVis.stats(), orbSource: orb.source, orbShowing: orb.showing, pulse: pulseReader.pulse ? { bpm: pulseReader.pulse.bpm, frames: pulseReader.pulse.n, onsets: pulseReader.pulse.onsetT.length } : null }),
+  visual: () => ({ ...S.vis, ribbon: ribbon.stats(), coverFx: coverFx.stats(), stageRunning: stageVis.running, origin: stageVis.origin, coverStats: stageVis.coverStats, dockOpen: !envDock.hidden, constellation: const3d ? { ...const3d.stats(), selected: const3d.selected } : null, atmosphere: stageVis.atmosphere, signal: currentSignal, stage: stageVis.stats(), pulse: pulseReader.pulse ? { bpm: pulseReader.pulse.bpm, frames: pulseReader.pulse.n, onsets: pulseReader.pulse.onsetT.length } : null }),
 }) });

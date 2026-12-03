@@ -13,9 +13,9 @@
 // - Se detiene por completo (0 rAF pendientes) cuando el documento está oculto, el reproductor está cerrado (salvo aura mínima),
 //   el modo de calidad es 'minimal' o el usuario activa prefers-reduced-motion.
 
-import { DEFAULT_PALETTE } from './orb-fluid.js';
+import { DEFAULT_PALETTE } from './cover-palette.js';
 import { createBeatFollower } from './pulse.js';
-import { PLAYER_ENVIRONMENTS, ENV_BY_ID } from './stage-modes.js';
+import { PLAYER_ENVIRONMENTS, ENV_BY_ID, DEFAULT_ENVIRONMENT } from './stage-modes.js';
 import { VERTEX_SHADER_SRC, FRAGMENT_SHADER_SRC } from './stage-shader.js';
 import { createStage2D } from './stage-2d.js';
 import { neutralStats } from './cover-field.js';
@@ -136,7 +136,7 @@ export function detectDeviceQuality({
 export function loadVisualPrefs(storage = typeof localStorage !== 'undefined' ? localStorage : null, envOpts = {}) {
   const detected = detectDeviceQuality(envOpts);
   let direction = 'kinetica';
-  let environment = 'liquid_crystal';
+  let environment = DEFAULT_ENVIRONMENT;
   let quality = detected;
   let qualityAuto = true;
   let libView = 'compact';
@@ -496,7 +496,7 @@ export function createStageVisualizer({
   getProgress = () => 0,
   onFrame = null,
 } = {}) {
-  let envId = 'liquid_crystal';
+  let envId = DEFAULT_ENVIRONMENT;
   let qualityId = 'dynamic';
   let atmosphere = extractTrackAtmosphere(null);
   let field = null;          // campo de portada (cover-field.js)
@@ -620,6 +620,13 @@ export function createStageVisualizer({
     if (typeof onFrame === 'function') onFrame(sBass, sMid, sHigh, sTrans);
 
     const m = mode();
+    if (m.render === 'none') {
+      // Portada a pantalla completa: no hay escenario que pintar (el pulso ya llegó por onFrame).
+      if (canvas?.style) canvas.style.opacity = '0';
+      if (canvas2d?.style) canvas2d.style.opacity = '0';
+      stats.renderer = 'none'; pendingBeat = 0; account(t0);
+      return;
+    }
     const w = canvas?.width || canvas2d?.width || 320;
     const h = canvas?.height || canvas2d?.height || 320;
     const wantShader = tier.useWebGL && m.render === 'gl' && !!canvas && (canvas2d ? true : canvas.dataset?.ctxMode !== '2d');

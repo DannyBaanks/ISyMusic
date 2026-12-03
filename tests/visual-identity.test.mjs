@@ -26,9 +26,10 @@ test('Direcciones artísticas: expone 3 direcciones diferenciadas y alejadas de 
   }
 });
 
-test('Ambientes del reproductor: incluye los 8 ambientes seleccionables requeridos', () => {
+test('Ambientes del reproductor: Portada por defecto y los 8 ambientes con física', () => {
   const envIds = PLAYER_ENVIRONMENTS.map((e) => e.id);
   assert.deepEqual(envIds, [
+    'cover_wall',
     'liquid_crystal',
     'obsidian',
     'plasma',
@@ -69,7 +70,7 @@ test('Persistencia de preferencias visuales: carga valores por defecto seguros y
   };
   const defaults = loadVisualPrefs(mockStorage, { reducedMotion: false, cores: 8, memoryGb: 8, hasWebGL: true });
   assert.equal(defaults.direction, 'kinetica');
-  assert.equal(defaults.environment, 'liquid_crystal');
+  assert.equal(defaults.environment, 'cover_wall', 'por defecto, la portada a pantalla completa');
   assert.equal(defaults.quality, 'immersive');
   assert.equal(defaults.qualityAuto, true);
   assert.equal(defaults.libView, 'compact');
@@ -191,7 +192,7 @@ test('Ciclo de vida del StageVisualizer y aislamiento DSP: FEATURES.dsp sigue en
     vis.setEnvironment(env.id);
     vis.renderOnce();
   }
-  assert.ok(calls.length > 0, 'renderiza los 8 ambientes en Canvas 2D sin lanzar errores');
+  assert.ok(calls.length > 0, 'renderiza todos los ambientes sin lanzar errores');
 
   vis.setQuality('minimal');
   vis.setOpen(true);

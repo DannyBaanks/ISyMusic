@@ -7,17 +7,18 @@ import { layoutConstellation3D } from '../web/constellation3d.js';
 import { buildDiscoveryConstellation, createStageVisualizer } from '../web/visual-identity.js';
 import { FRAGMENT_SHADER_SRC } from '../web/stage-shader.js';
 
-test('ambientes: 8 lenguajes con física de toque, audio, relación con la portada y renderer propios', () => {
-  assert.equal(PLAYER_ENVIRONMENTS.length, 8);
+test('ambientes: Portada + 8 lenguajes con física de toque, audio, relación con la portada y renderer propios', () => {
+  assert.equal(PLAYER_ENVIRONMENTS.length, 9);
+  assert.equal(PLAYER_ENVIRONMENTS[0].id, 'cover_wall', 'Portada es el primero y el de por defecto');
   const families = new Set(), touches = new Set();
   for (const e of PLAYER_ENVIRONMENTS) {
     for (const k of ['name', 'short', 'family', 'description', 'touch', 'audio', 'cover', 'glyph']) assert.ok(String(e[k] || '').length > 2, `${e.id}.${k}`);
-    assert.ok(e.render === 'gl' || e.render === '2d');
+    assert.ok(e.render === 'gl' || e.render === '2d' || e.render === 'none');
     assert.ok(e.decay > 0.5 && e.decay < 4);
     families.add(e.family); touches.add(e.touch);
   }
-  assert.equal(families.size, 8, 'cada ambiente tiene su propia familia visual');
-  assert.equal(touches.size, 8, 'cada ambiente responde distinto al toque');
+  assert.equal(families.size, 9, 'cada ambiente tiene su propia familia visual');
+  assert.equal(touches.size, 9, 'cada ambiente responde distinto al toque');
   // Los shaders 'gl' tienen índices distintos y cada uno existe en el GLSL.
   const gl = PLAYER_ENVIRONMENTS.filter((e) => e.render === 'gl');
   assert.equal(new Set(gl.map((e) => e.shader)).size, gl.length);
@@ -28,10 +29,11 @@ test('ambientes: 8 lenguajes con física de toque, audio, relación con la porta
 
 test('ambientes: deslizar recorre el ciclo en ambos sentidos y el glifo es SVG seguro', () => {
   assert.equal(cycleEnvironment('liquid_crystal', 1), 'obsidian');
-  assert.equal(cycleEnvironment('liquid_crystal', -1), 'editorial_minimal');
-  assert.equal(cycleEnvironment('editorial_minimal', 1), 'liquid_crystal');
-  assert.equal(cycleEnvironment('desconocido', 1), 'obsidian');
-  let id = 'plasma'; for (let i = 0; i < 8; i++) id = cycleEnvironment(id, 1);
+  assert.equal(cycleEnvironment('liquid_crystal', -1), 'cover_wall');
+  assert.equal(cycleEnvironment('editorial_minimal', 1), 'cover_wall');
+  assert.equal(cycleEnvironment('cover_wall', 1), 'liquid_crystal');
+  assert.equal(cycleEnvironment('desconocido', 1), 'liquid_crystal');
+  let id = 'plasma'; for (let i = 0; i < 9; i++) id = cycleEnvironment(id, 1);
   assert.equal(id, 'plasma');
   assert.match(envGlyphSVG('plasma'), /^<svg viewBox="0 0 24 24"[^>]*><path d="[MmLlHhVvCcSsQqTtAaZz0-9 .,-]+"\/><\/svg>$/);
   assert.equal(envGlyphSVG('<script>'), '');
@@ -113,8 +115,7 @@ test('escenario: origen de la portada, campo de portada y golpes que nacen de el
 test('recortes: imagen y capas heredan el radio de la portada; el SW precachea los módulos nuevos', () => {
   const css = readFileSync(new URL('../web/app.css', import.meta.url), 'utf8');
   assert.match(css, /\.cover img,\.cover\.gen::before\{border-radius:inherit\}/);
-  assert.match(css, /\.p-orb\{border-radius:var\(--cover-r\)/);
-  assert.match(css, /\.orb-fluid-canvas\{border-radius:50%\}/);
+  assert.doesNotMatch(css, /\.p-orb|\.orb-/, 'la bola de humo ya no existe');
   const sw = readFileSync(new URL('../web/sw.js', import.meta.url), 'utf8');
   for (const f of ['stage-modes.js', 'stage-shader.js', 'stage-2d.js', 'cover-field.js', 'constellation3d.js']) assert.ok(sw.includes(`'${f}'`), f);
 });

@@ -11,13 +11,31 @@
 //                      largo de cada línea, el relieve sale de la luz y la malla es elástica (el dedo
 //                      y los golpes la deforman, y con ella la foto).
 //
-// Fuera de esos ambientes, en calidad Minimalista o sin programa, no hace nada y la portada DOM se
-// ve como siempre.
+//   water · Líquido    la foto bajo una lámina de agua: ondas reales (ecuación de onda) que la
+//                      refractan; el dedo y el bombo dejan caer gotas.
+//   mercury · Mercurio la foto reflejada en metal líquido: abolladuras viscosas que se rellenan despacio
+//                      y ondas estacionarias con los graves.
+//   shards · Cristal   la foto como vitral de facetas: el toque la fractura, los trozos saltan y giran,
+//                      y las grietas brillan con el color más vivo de la portada antes de soldarse.
+//   charge · Plasma    la foto cargada: los canales de color se separan con la energía y los bordes
+//                      fuertes de la imagen lanzan rayos hacia tu dedo y hacia fuera con cada golpe.
+//   smoke · Humo       la foto se evapora por arriba en humo de sus propios colores; donde tocas se
+//                      deshace en una nube y vuelve a formarse.
+//   spectrum · Vector  la foto cortada en columnas que son un ecualizador: graves a la izquierda,
+//                      agudos a la derecha, y el dedo las lanza hacia arriba.
+//
+// En calidad Minimalista, en el ambiente Portada (fondo a pantalla completa) o sin programa no hace
+// nada y la portada DOM se ve como siempre.
 
 import { createBeatFollower } from './pulse.js';
+import { createSmokeSimulation } from './smoke-sim.js';
 
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
-const MODES = { deep_space: 'orbit', editorial_minimal: 'litho' };
+const MODES = {
+  deep_space: 'orbit', editorial_minimal: 'litho', liquid_crystal: 'water', chrome: 'mercury',
+  obsidian: 'shards', plasma: 'charge', procedural_smoke: 'smoke', sound_spectrum: 'spectrum',
+};
+export const FX_MODES = Object.freeze({ ...MODES });
 const MARGIN = 0.22; // el lienzo sobresale este tanto (fracción de la portada) por cada lado
 
 export function fxModeFor(env, quality) {
@@ -275,13 +293,456 @@ export function createCoverFx({ art, cover, getSignal = () => null, getQuality =
     }
   }
 
+  // ---------------- común: la portada nítida con la forma de la tarjeta ----------------
+  let tile = null, tileKey = '', radius = 18;
+  function ensureTile() {
+    const s = Math.max(2, Math.round(box.s * dpr)), key = `${s}|${field?.version}|${radius}`;
+    if (key === tileKey) return tile;
+    tileKey = key; chanKey = metalKey = '';
+    tile = document.createElement('canvas'); tile.width = tile.height = s;
+    const t = tile.getContext('2d');
+    t.drawImage(field.image, 0, 0, s, s);
+    t.globalCompositeOperation = 'destination-in';
+    roundRect(t, 0, 0, s, s, radius * dpr); t.fill();
+    return tile;
+  }
+  function roundRect(c, x, y, w, h, r) {
+    c.beginPath();
+    if (c.roundRect) { c.roundRect(x, y, w, h, r); return; }
+    c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r);
+    c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath();
+  }
+  function hotColor() {
+    // El color más vivo de la portada (región con más saturación), aclarado: es la «incandescencia».
+    let best = prog.regions[0]?.rgb || [255, 160, 90], bs = -1;
+    for (const r of prog.regions) {
+      const [a, b, c] = r.rgb, mx = Math.max(a, b, c), mn = Math.min(a, b, c), sat = mx ? (mx - mn) / mx : 0;
+      const score = sat * (0.4 + r.share) * (mx / 255 + 0.3);
+      if (score > bs) { bs = score; best = r.rgb; }
+    }
+    return vivid(best, 0.3, 1.5);
+  }
+  function halo(sig, alpha = 0.22) {
+    const { x: bx, y: by, s } = box, top = prog.regions[0]?.rgb || [120, 90, 200];
+    const g = ctx.createRadialGradient(bx + s / 2, by + s / 2, s * 0.35, bx + s / 2, by + s / 2, s * (0.7 + (sig?.bass || 0) * 0.08));
+    g.addColorStop(0, `rgba(${top[0]},${top[1]},${top[2]},${alpha})`); g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  }
+
+  // ---------------- agua y mercurio: un campo de alturas sobre la foto ----------------
+  const HG = 56;
+  const hh = new Float32Array(HG * HG), hv = new Float32Array(HG * HG);
+  function drop(u, v, amp, r = 2.4) {
+    const cx = u * (HG - 1), cy = v * (HG - 1), R = Math.ceil(r * 2.5);
+    for (let y = Math.max(1, (cy - R) | 0); y <= Math.min(HG - 2, (cy + R) | 0); y++)
+      for (let x = Math.max(1, (cx - R) | 0); x <= Math.min(HG - 2, (cx + R) | 0); x++) {
+        const d2 = ((x - cx) ** 2 + (y - cy) ** 2) / (r * r);
+        if (d2 < 6) hh[x + y * HG] += amp * Math.exp(-d2);
+      }
+  }
+  function stepWater(dt) {
+    const sub = 3, h = dt / sub;
+    for (let s = 0; s < sub; s++) {
+      for (let y = 1; y < HG - 1; y++) for (let x = 1; x < HG - 1; x++) {
+        const i = x + y * HG, lap = hh[i - 1] + hh[i + 1] + hh[i - HG] + hh[i + HG] - 4 * hh[i];
+        hv[i] += (lap * 700 - 1.6 * hv[i]) * h;
+      }
+      for (let i = 0; i < HG * HG; i++) hh[i] += hv[i] * h;
+    }
+  }
+  function stepMercury(dt) {
+    // Viscoso: sin inercia, la abolladura se rellena por difusión y se relaja despacio.
+    const sub = 2, h = dt / sub;
+    for (let s = 0; s < sub; s++) {
+      for (let y = 1; y < HG - 1; y++) for (let x = 1; x < HG - 1; x++) {
+        const i = x + y * HG, lap = hh[i - 1] + hh[i + 1] + hh[i - HG] + hh[i + HG] - 4 * hh[i];
+        hv[i] = lap * 9 - 0.55 * hh[i];
+      }
+      for (let i = 0; i < HG * HG; i++) hh[i] += hv[i] * h;
+    }
+  }
+  let metal = null, metalKey = '';
+  function ensureMetal() {
+    const t = ensureTile();
+    if (metalKey === tileKey) return metal;
+    metalKey = tileKey;
+    const s = t.width;
+    metal = document.createElement('canvas'); metal.width = metal.height = s;
+    const m = metal.getContext('2d');
+    m.drawImage(t, 0, 0);
+    // Medio desaturada y con brillo de metal: la foto reflejada en mercurio.
+    m.globalCompositeOperation = 'saturation'; m.fillStyle = 'rgba(128,128,128,0.55)'; m.fillRect(0, 0, s, s);
+    m.globalCompositeOperation = 'soft-light';
+    const g = m.createLinearGradient(0, 0, s, s);
+    g.addColorStop(0, 'rgba(255,255,255,0.9)'); g.addColorStop(0.35, 'rgba(90,95,110,0.7)');
+    g.addColorStop(0.55, 'rgba(255,255,255,0.85)'); g.addColorStop(1, 'rgba(60,64,80,0.8)');
+    m.fillStyle = g; m.fillRect(0, 0, s, s);
+    m.globalCompositeOperation = 'destination-in'; m.drawImage(t, 0, 0);
+    return metal;
+  }
+  // La luz del relieve se pinta en una rejilla HG×HG y se escala con suavizado: brillos y sombras
+  // continuos, sin cuadritos.
+  let shadeCan = null, shadeCtx = null, shadeImg = null;
+  function drawHeight(src, sig, metalMode) {
+    const { x: bx, y: by, s } = box, cell = s / (HG - 1), sc = src.width / s;
+    const ph = performance.now() / 1000, bass = sig?.bass || 0;
+    if (!shadeCan) { shadeCan = document.createElement('canvas'); shadeCan.width = shadeCan.height = HG; shadeCtx = shadeCan.getContext('2d'); shadeImg = shadeCtx.createImageData(HG, HG); }
+    const px = shadeImg.data;
+    ctx.save();
+    roundRect(ctx, bx, by, s, s, radius); ctx.clip();
+    ctx.drawImage(src, bx, by, s, s);
+    const refr = s * (metalMode ? 0.07 : 0.045);
+    let any = false;
+    for (let y = 0; y < HG; y++) for (let x = 0; x < HG; x++) {
+      const i = x + y * HG, p = i * 4;
+      const xl = x > 0 ? i - 1 : i, xr = x < HG - 1 ? i + 1 : i, yu = y > 0 ? i - HG : i, yd = y < HG - 1 ? i + HG : i;
+      let gx = (hh[xr] - hh[xl]) / 2, gy = (hh[yd] - hh[yu]) / 2;
+      if (metalMode && bass > 0.02) { // ondas estacionarias con los graves
+        const u = x / (HG - 1), v = y / (HG - 1), a = bass * 0.05 * Math.sin(ph * 5.2) * 3 * Math.PI / (HG - 1);
+        gx += a * Math.cos(u * 3 * Math.PI) * Math.sin(v * 3 * Math.PI);
+        gy += a * Math.sin(u * 3 * Math.PI) * Math.cos(v * 3 * Math.PI);
+      }
+      const shade = -(gx * 0.55 + gy * 0.83) * (metalMode ? 6 : 4);
+      if (shade > 0) { px[p] = px[p + 1] = px[p + 2] = 255; px[p + 3] = Math.min(255, (metalMode ? shade * shade * 2.2 : shade) * 150); }
+      else { px[p] = px[p + 1] = px[p + 2] = metalMode ? 0 : 10; px[p + 3] = Math.min(200, -shade * 110); }
+      if (Math.abs(gx) + Math.abs(gy) < 0.004 || x === HG - 1 || y === HG - 1) continue;
+      any = true;
+      // Refracción: cada celda muestra la foto desplazada por la pendiente del agua/metal.
+      const dx = x * cell, dy = y * cell;
+      const sx = Math.min(src.width - cell * sc, Math.max(0, (dx + gx * refr) * sc)), sy = Math.min(src.height - cell * sc, Math.max(0, (dy + gy * refr) * sc));
+      ctx.drawImage(src, sx, sy, cell * sc, cell * sc, bx + dx, by + dy, cell + 0.6, cell + 0.6);
+    }
+    if (any || metalMode) {
+      shadeCtx.putImageData(shadeImg, 0, 0);
+      ctx.imageSmoothingEnabled = true;
+      ctx.drawImage(shadeCan, 0.5, 0.5, HG - 1, HG - 1, bx, by, s, s);
+    }
+    ctx.restore();
+  }
+  let rainAcc = 0;
+  function frameWater(dt, sig, beat, still) {
+    if (!still) {
+      if (beat > 0) drop(0.5, 0.5, 0.9 * beat + 0.3, 3.2);
+      rainAcc += dt * (sig?.active ? 0.6 + 4 * (sig.high || 0) : 0.15);
+      while (rainAcc >= 1) { rainAcc -= 1; drop(0.1 + Math.random() * 0.8, 0.1 + Math.random() * 0.8, 0.25 + Math.random() * 0.25, 1.5); }
+      stepWater(dt);
+    }
+    halo(sig, 0.16);
+    drawHeight(ensureTile(), sig, false);
+  }
+  function frameMercury(dt, sig, beat, still) {
+    if (!still) { if (beat > 0) drop(0.5, 0.5, -0.5 * beat, 6); stepMercury(dt); }
+    drawHeight(ensureMetal(), still ? null : sig, true);
+  }
+
+  // ---------------- obsidiana: vitral de facetas que se fractura ----------------
+  let tris = null;
+  function buildShards() {
+    const P = 5, pts = [];
+    for (let y = 0; y <= P; y++) for (let x = 0; x <= P; x++) {
+      const edge = x === 0 || y === 0 || x === P || y === P;
+      // Jitter estable por portada (de la luz de la propia imagen): mismas facetas para el mismo disco.
+      const j1 = edge ? 0 : (lumAt(prog, x / P, y / P) - 0.5) * 0.9, j2 = edge ? 0 : (lumAt(prog, y / P, x / P) - 0.5) * 0.9;
+      pts.push([(x + (x === 0 || x === P ? 0 : j1 * 0.8)) / P, (y + (y === 0 || y === P ? 0 : j2 * 0.8)) / P]);
+    }
+    tris = [];
+    for (let y = 0; y < P; y++) for (let x = 0; x < P; x++) {
+      const a = pts[x + y * (P + 1)], b = pts[x + 1 + y * (P + 1)], c = pts[x + (y + 1) * (P + 1)], d = pts[x + 1 + (y + 1) * (P + 1)];
+      const pairs = (x + y) % 2 ? [[a, b, d], [a, d, c]] : [[a, b, c], [b, d, c]];
+      for (const p of pairs) tris.push({ p, cx: (p[0][0] + p[1][0] + p[2][0]) / 3, cy: (p[0][1] + p[1][1] + p[2][1]) / 3, dx: 0, dy: 0, r: 0, vx: 0, vy: 0, vr: 0, heat: 0 });
+    }
+  }
+  // Juntas interiores (sin el contorno: la portada conserva su forma redondeada).
+  let seams = null;
+  function buildSeams() {
+    const seen = new Map();
+    for (const t of tris) for (let k = 0; k < 3; k++) {
+      const a = t.p[k], b = t.p[(k + 1) % 3], key = [a, b].map((q) => q.join(',')).sort().join('|');
+      seen.set(key, (seen.get(key) || 0) + 1);
+    }
+    seams = [];
+    for (const [key, cnt] of seen) if (cnt === 2) { const [a, b] = key.split('|').map((q) => q.split(',').map(Number)); seams.push([a, b]); }
+  }
+  function kickShards(u, v, s) {
+    for (const t of tris) {
+      const ex = t.cx - u, ey = t.cy - v, d = Math.hypot(ex, ey), R = 0.5;
+      if (d > R) continue;
+      const f = (1 - d / R) ** 1.4 * s, k = 1 / Math.max(0.04, d);
+      t.vx += ex * k * f * 0.9; t.vy += ey * k * f * 0.9; t.vr += (Math.random() - 0.5) * f * 9; t.heat = Math.max(t.heat, f);
+    }
+  }
+  function frameShards(dt, sig, beat, still) {
+    if (!tris) { buildShards(); buildSeams(); }
+    let moving = 0;
+    if (!still) {
+      if (beat > 0) for (let k = 0; k < 3; k++) { const t = tris[(Math.random() * tris.length) | 0]; t.heat = Math.min(1, t.heat + beat * 0.7); }
+      for (const t of tris) {
+        t.vx += (-40 * t.dx - 7 * t.vx) * dt; t.vy += (-40 * t.dy - 7 * t.vy) * dt; t.vr += (-40 * t.r - 7 * t.vr) * dt;
+        t.dx += t.vx * dt; t.dy += t.vy * dt; t.r += t.vr * dt; t.heat = Math.max(0, t.heat - dt * 1.3);
+        moving += Math.abs(t.dx) + Math.abs(t.dy) + Math.abs(t.r) * 0.2;
+      }
+    }
+    const { x: bx, y: by, s } = box, T = ensureTile(), hot = hotColor(), glow = Math.min(1, moving * 3);
+    halo(sig, 0.14);
+    const path = (t) => { ctx.beginPath(); ctx.moveTo(bx + t.p[0][0] * s, by + t.p[0][1] * s); ctx.lineTo(bx + t.p[1][0] * s, by + t.p[1][1] * s); ctx.lineTo(bx + t.p[2][0] * s, by + t.p[2][1] * s); ctx.closePath(); };
+    if (glow > 0.002) {
+      // Debajo de los trozos: el hueco oscuro y las grietas incandescentes.
+      ctx.save(); roundRect(ctx, bx, by, s, s, radius); ctx.fillStyle = 'rgba(6,5,10,0.92)'; ctx.fill(); ctx.restore();
+      ctx.globalCompositeOperation = 'lighter'; ctx.lineCap = 'round';
+      ctx.strokeStyle = `rgba(${hot[0]},${hot[1]},${hot[2]},${(0.3 + 0.5 * glow).toFixed(3)})`; ctx.lineWidth = 1 + 2.5 * glow;
+      ctx.beginPath();
+      for (const [a, b] of seams) { ctx.moveTo(bx + a[0] * s, by + a[1] * s); ctx.lineTo(bx + b[0] * s, by + b[1] * s); }
+      ctx.stroke();
+      ctx.globalCompositeOperation = 'source-over';
+      for (const t of tris) {
+        ctx.save();
+        const px = bx + t.cx * s, py = by + t.cy * s;
+        ctx.translate(px + t.dx * s, py + t.dy * s); ctx.rotate(t.r); ctx.translate(-px, -py);
+        path(t); ctx.clip(); ctx.drawImage(T, bx, by, s, s);
+        ctx.restore();
+      }
+    } else ctx.drawImage(T, bx, by, s, s);
+    // Facetas que se encienden con los golpes (el brillo se recorta a la propia faceta).
+    ctx.globalCompositeOperation = 'lighter';
+    for (const t of tris) {
+      if (t.heat < 0.02) continue;
+      ctx.save();
+      const px = bx + t.cx * s, py = by + t.cy * s;
+      ctx.translate(px + t.dx * s, py + t.dy * s); ctx.rotate(t.r); ctx.translate(-px, -py);
+      path(t); ctx.clip();
+      ctx.fillStyle = `rgba(${hot[0]},${hot[1]},${hot[2]},${(t.heat * 0.2).toFixed(3)})`; ctx.fill();
+      ctx.strokeStyle = `rgba(${hot[0]},${hot[1]},${hot[2]},${(t.heat * 0.6).toFixed(3)})`; ctx.lineWidth = 2; ctx.stroke();
+      ctx.restore();
+    }
+    // Las juntas del vitral en reposo: finas, apenas visibles.
+    if (glow <= 0.002) {
+      ctx.strokeStyle = `rgba(${hot[0]},${hot[1]},${hot[2]},0.1)`; ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (const [a, b] of seams) { ctx.moveTo(bx + a[0] * s, by + a[1] * s); ctx.lineTo(bx + b[0] * s, by + b[1] * s); }
+      ctx.stroke();
+    }
+    ctx.globalCompositeOperation = 'source-over';
+  }
+
+  // ---------------- plasma: la foto cargada, canales que se separan y rayos ----------------
+  let chans = null, chanKey = '';
+  function ensureChannels() {
+    const T = ensureTile();
+    if (chanKey === tileKey) return chans;
+    chanKey = tileKey;
+    chans = ['#f00', '#0f0', '#00f'].map((col) => {
+      const c = document.createElement('canvas'); c.width = c.height = T.width;
+      const x = c.getContext('2d');
+      x.drawImage(T, 0, 0); x.globalCompositeOperation = 'multiply'; x.fillStyle = col; x.fillRect(0, 0, c.width, c.height);
+      x.globalCompositeOperation = 'destination-in'; x.drawImage(T, 0, 0);
+      return c;
+    });
+    return chans;
+  }
+  const arcs = [];
+  let charge = 0, chargeX = 0, chargeY = 0, crackAcc = 0;
+  function bolt(x0, y0, x1, y1, col, life) {
+    let pts = [[x0, y0], [x1, y1]], rough = Math.hypot(x1 - x0, y1 - y0) * 0.28;
+    for (let l = 0; l < 5; l++) {
+      const nx = [pts[0]];
+      for (let k = 1; k < pts.length; k++) {
+        const [ax, ay] = pts[k - 1], [cx, cy] = pts[k], len = Math.hypot(cx - ax, cy - ay) || 1;
+        const off = (Math.random() - 0.5) * rough;
+        nx.push([(ax + cx) / 2 + (-(cy - ay) / len) * off, (ay + cy) / 2 + ((cx - ax) / len) * off], pts[k]);
+      }
+      pts = nx; rough *= 0.52;
+    }
+    arcs.push({ pts, col, life, max: life });
+    if (arcs.length > 26) arcs.shift();
+  }
+  function edgePoint() {
+    const i = edgeList.length ? edgeList[(Math.random() * edgeList.length) | 0] : (Math.random() * A) | 0;
+    return [prog.atoms.x[i], prog.atoms.y[i], i];
+  }
+  function strike(u, v, n) {
+    const { x: bx, y: by, s } = box;
+    for (let k = 0; k < n; k++) {
+      const [eu, ev, i] = edgePoint(), c = vivid([prog.rgb[i * 3], prog.rgb[i * 3 + 1], prog.rgb[i * 3 + 2]], 0.45, 1.5);
+      bolt(bx + eu * s, by + ev * s, bx + u * s + (Math.random() - 0.5) * 6, by + v * s + (Math.random() - 0.5) * 6, c, 0.22 + Math.random() * 0.2);
+    }
+  }
+  function frameCharge(dt, sig, beat, still) {
+    const { x: bx, y: by, s } = box;
+    if (!still) {
+      if (beat > 0) {
+        for (let k = 0; k < 2 + Math.round(beat * 3); k++) {
+          const [eu, ev, i] = edgePoint(), ang = Math.atan2(ev - 0.5, eu - 0.5), L = 0.62 + Math.random() * 0.25;
+          const c = vivid([prog.rgb[i * 3], prog.rgb[i * 3 + 1], prog.rgb[i * 3 + 2]], 0.45, 1.5);
+          bolt(bx + eu * s, by + ev * s, bx + (0.5 + Math.cos(ang) * L) * s, by + (0.5 + Math.sin(ang) * L) * s, c, 0.2 + beat * 0.15);
+        }
+        charge = Math.max(charge, beat * 0.6);
+      }
+      crackAcc += dt * (sig?.active ? 1 + 10 * (sig.high || 0) : 0.4);
+      while (crackAcc >= 1) {
+        crackAcc -= 1;
+        const side = Math.random() * 4, t = Math.random(), u = side < 1 ? t : side < 2 ? 1 : side < 3 ? t : 0, v = side < 1 ? 0 : side < 2 ? t : side < 3 ? 1 : t;
+        const i = Math.min(A - 1, ((Math.min(0.999, u) * n) | 0) + ((Math.min(0.999, v) * n) | 0) * n);
+        const c = vivid([prog.rgb[i * 3], prog.rgb[i * 3 + 1], prog.rgb[i * 3 + 2]], 0.45, 1.5);
+        bolt(bx + u * s, by + v * s, bx + (u + (u - 0.5) * 0.25 + (Math.random() - 0.5) * 0.15) * s, by + (v + (v - 0.5) * 0.25 + (Math.random() - 0.5) * 0.15) * s, c, 0.12);
+      }
+      charge = Math.max(0, charge - dt * 1.8);
+      for (const a of arcs) a.life -= dt;
+      while (arcs.length && arcs[0].life <= 0) arcs.shift();
+    }
+    halo(sig, 0.2 + charge * 0.25);
+    const split = still ? 0 : ((sig?.bass || 0) * 2.5 + (sig?.transient || 0) * 5 + charge * 12);
+    const jx = charge * chargeX * s * 0.04, jy = charge * chargeY * s * 0.04;
+    if (split < 0.4) ctx.drawImage(ensureTile(), bx + jx, by + jy, s, s);
+    else {
+      const [R, G, B] = ensureChannels();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.drawImage(R, bx + jx - split, by + jy, s, s);
+      ctx.drawImage(G, bx + jx, by + jy + split * 0.3, s, s);
+      ctx.drawImage(B, bx + jx + split, by + jy, s, s);
+      ctx.globalCompositeOperation = 'source-over';
+    }
+    ctx.globalCompositeOperation = 'lighter'; ctx.lineJoin = 'round';
+    for (const a of arcs) {
+      const f = Math.max(0, a.life / a.max);
+      for (const [w, al] of [[7, 0.16], [2.6, 0.5], [1.1, 0.95]]) {
+        ctx.beginPath(); ctx.moveTo(a.pts[0][0], a.pts[0][1]);
+        for (let k = 1; k < a.pts.length; k++) ctx.lineTo(a.pts[k][0], a.pts[k][1]);
+        const c = w < 2 ? [255, 255, 255].map((x, j) => (x + a.col[j]) >> 1) : a.col;
+        ctx.strokeStyle = `rgba(${c[0]},${c[1]},${c[2]},${(al * f).toFixed(3)})`; ctx.lineWidth = w; ctx.stroke();
+      }
+    }
+    ctx.globalCompositeOperation = 'source-over';
+  }
+
+  // ---------------- humo: la foto se evapora en sus propios colores ----------------
+  // Mismo fluido euleriano que el fondo de Humo (smoke-sim.js: advección, presión, vorticidad y
+  // flotación), con su dominio centrado en la portada. Las tres tintas llevan los colores del borde
+  // de arriba de la foto (izquierda, centro, derecha): el humo es literalmente la portada.
+  const SN = 56;
+  let fluid = null, fluidImg = null, fluidCan = null, fluidCtx = null, smokeCols = null;
+  const bites = [];
+  // Borde suave del dominio circular (sin escalones de la máscara numérica).
+  const smokeMask = (() => {
+    const c = (SN - 1) / 2, R = SN * 0.475, f = new Float32Array(SN * SN);
+    for (let y = 0; y < SN; y++) for (let x = 0; x < SN; x++) { const t = clamp01((1 - Math.hypot(x - c, y - c) / R) / 0.3); f[x + y * SN] = t * t * (3 - 2 * t); }
+    return f;
+  })();
+  function ensureFluid() {
+    if (!fluid) {
+      fluid = createSmokeSimulation({ size: SN, amount: 0 });
+      fluidCan = document.createElement('canvas'); fluidCan.width = fluidCan.height = fluid.size;
+      fluidCtx = fluidCan.getContext('2d'); fluidImg = fluidCtx.createImageData(fluid.size, fluid.size);
+      for (const d of fluid.dyes) d.fill(0);
+    }
+    if (!smokeCols) smokeCols = [0.18, 0.5, 0.82].map((u) => vivid(rgbAt(hi, u, 0.06, [0, 0, 0]), 0.18, 1.25));
+    return fluid;
+  }
+  // El dominio del fluido es un cuadrado de lado 1.44·portada centrado en ella (= el lienzo).
+  const toCell = (u, v) => [((u - 0.5) / 1.44 + 0.5) * (SN - 1), ((v - 0.5) / 1.44 + 0.5) * (SN - 1)];
+  const mixAt = (u) => { const w = [0.18, 0.5, 0.82].map((c) => Math.exp(-((u - c) ** 2) / 0.03)), t = w[0] + w[1] + w[2]; return w.map((x) => x / t); };
+  const front = (u, t) => 0.035 + 0.03 * Math.sin(u * 11 + t * 0.9) + 0.02 * Math.sin(u * 23 - t * 1.7);
+  let smokeAcc = 0;
+  function frameSmoke(dt, sig, beat, still) {
+    const { x: bx, y: by, s } = box, t = performance.now() / 1000, F = ensureFluid();
+    if (!still) {
+      smokeAcc += dt * (sig?.active ? 10 + 40 * (sig.bass || 0) + 12 * (sig.energy || 0) : 6);
+      while (smokeAcc >= 1) {
+        smokeAcc -= 1;
+        const u = 0.04 + Math.random() * 0.92, [cx, cy] = toCell(u, front(u, t) + 0.02);
+        F.splat(cx, cy, 0.35 + Math.random() * 0.25, SN * 0.045, mixAt(u));
+      }
+      if (beat > 0) F.kick(0.35 + beat * 0.5, { x: (SN - 1) / 2, y: toCell(0.5, 0.05)[1] });
+      F.step(Math.min(0.05, dt));
+      // Se disipa al subir: no se acumula sobre la foto.
+      const keep = Math.pow(0.55, dt);
+      for (const d of F.dyes) for (let i = 0; i < d.length; i++) d[i] *= keep;
+      for (const b of bites) b.life -= dt;
+      while (bites.length && bites[0].life <= 0) bites.shift();
+    }
+    // La portada, con el borde de arriba evaporándose y los mordiscos del dedo.
+    ctx.save();
+    ctx.drawImage(ensureTile(), bx, by, s, s);
+    ctx.globalCompositeOperation = 'destination-out';
+    ctx.beginPath(); ctx.moveTo(bx - 2, by - 2);
+    for (let k = 0; k <= 40; k++) ctx.lineTo(bx + (k / 40) * s, by + front(k / 40, t) * s);
+    ctx.lineTo(bx + s + 2, by - 2); ctx.closePath(); ctx.fillStyle = '#000'; ctx.fill();
+    const fade = ctx.createLinearGradient(0, by, 0, by + s * 0.12);
+    fade.addColorStop(0, 'rgba(0,0,0,0.55)'); fade.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = fade; ctx.fillRect(bx, by, s, s * 0.12);
+    for (const b of bites) {
+      const k = b.life / b.max, r = b.r * s * (0.6 + 0.4 * (1 - k)), g = ctx.createRadialGradient(bx + b.u * s, by + b.v * s, 0, bx + b.u * s, by + b.v * s, r);
+      g.addColorStop(0, `rgba(0,0,0,${(0.95 * Math.min(1, k * 1.6)).toFixed(3)})`); g.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = g; ctx.fillRect(bx + b.u * s - r, by + b.v * s - r, r * 2, r * 2);
+    }
+    ctx.restore();
+    // El fluido: tintas → colores de la portada, se aclaran al diluirse.
+    const N = F.size, px = fluidImg.data, [d0, d1, d2] = F.dyes, [c0, c1, c2] = smokeCols;
+    for (let i = 0; i < N * N; i++) {
+      const a = d0[i], b = d1[i], c = d2[i], tot = a + b + c, p = i * 4;
+      if (tot < 0.01) { px[p + 3] = 0; continue; }
+      const w = 1 / tot, lift = Math.max(0, 0.35 - tot * 0.25);
+      for (let k = 0; k < 3; k++) { const col = (c0[k] * a + c1[k] * b + c2[k] * c) * w; px[p + k] = col + (230 - col) * lift; }
+      px[p + 3] = Math.min(210, tot * 190) * smokeMask[i];
+    }
+    fluidCtx.putImageData(fluidImg, 0, 0);
+    const L = s * 1.44;
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(fluidCan, bx + s / 2 - L / 2, by + s / 2 - L / 2, L, L);
+  }
+  function kickSmoke(u, v, s) {
+    const F = ensureFluid(), [cx, cy] = toCell(u, v);
+    if (u >= 0 && u <= 1 && v >= 0 && v <= 1) {
+      bites.push({ u, v, r: 0.16 * s, life: 1.8, max: 1.8 });
+      if (bites.length > 6) bites.shift();
+      F.splat(cx, cy, 1.1 * s, SN * 0.07, mixAt(u));
+    }
+    F.kick(1.1 * s, { x: cx, y: cy });
+  }
+
+  // ---------------- campo espectral: la foto como ecualizador ----------------
+  const K = 28, amp = new Float32Array(K), avel = new Float32Array(K);
+  function frameSpectrum(dt, sig, beat, still) {
+    const { x: bx, y: by, s } = box, T = ensureTile(), sc = T.width / s, cw = s / K, t = performance.now() / 1000;
+    if (!still) {
+      const bass = sig?.bass || 0, mid = sig?.mid || 0, high = sig?.high || 0;
+      for (let k = 0; k < K; k++) {
+        const f = k / (K - 1);
+        let lev = bass * Math.max(0, 1 - 1.8 * f) + mid * Math.max(0, 1 - Math.abs(f - 0.5) * 2.2) + high * Math.max(0, 1.8 * f - 0.8);
+        lev *= 0.55 + 0.45 * Math.sin(t * (5 + f * 6) + k * 1.7) ** 2;
+        if (!sig?.active) lev = 0;
+        if (beat > 0) avel[k] += beat * (0.5 + Math.random() * 0.4) * Math.max(0.2, 1 - f);
+        avel[k] += ((lev * 0.24) - amp[k]) * 140 * dt - avel[k] * 11 * dt;
+        amp[k] += avel[k] * dt;
+      }
+    }
+    halo(sig, 0.14);
+    for (let k = 0; k < K; k++) {
+      const a = Math.max(-0.02, amp[k]), lift = a * s, gap = Math.min(2, Math.max(0, a * 40)), x = bx + k * cw;
+      const w = cw - gap;
+      ctx.drawImage(T, k * cw * sc, 0, w * sc, T.height, x, by - lift, w, s);
+      if (lift > 1) {
+        // Debajo de la columna, su última fila de píxeles estirada como estela.
+        ctx.globalAlpha = 0.45;
+        ctx.drawImage(T, k * cw * sc, T.height - 2 * sc - radius * dpr * (k === 0 || k === K - 1 ? 1 : 0), w * sc, 2 * sc, x, by + s - lift, w, lift);
+        ctx.globalAlpha = 1;
+        const c = vivid(rgbAt(hi, (k + 0.5) / K, 0.02, tmp), 0.35, 1.4);
+        ctx.fillStyle = `rgba(${c[0]},${c[1]},${c[2]},${Math.min(0.9, a * 6).toFixed(3)})`;
+        ctx.fillRect(x, by - lift - 5, w, 2);
+      }
+    }
+  }
+  function kickSpectrum(u, s) {
+    for (let k = 0; k < K; k++) { const d = Math.abs((k + 0.5) / K - u); if (d < 0.22) avel[k] += (1 - d / 0.22) * 1.9 * s; }
+  }
+
   // ---------------- bucle ----------------
   function measure() {
     const r = canvas.getBoundingClientRect(), c = cover.getBoundingClientRect();
     if (!r.width || !c.width) return false;
     dpr = Math.min(2, devicePixelRatio || 1);
     const w = Math.round(r.width * dpr), h = Math.round(r.height * dpr);
-    if (w !== canvas.width || h !== canvas.height) { canvas.width = w; canvas.height = h; discKey = paperKey = ''; }
+    if (w !== canvas.width || h !== canvas.height) { canvas.width = w; canvas.height = h; discKey = paperKey = tileKey = ''; }
+    radius = parseFloat(getComputedStyle(cover).borderTopLeftRadius) || 18;
     W = r.width; H = r.height;
     box = { x: c.left - r.left, y: c.top - r.top, s: Math.min(c.width, c.height) };
     return true;
@@ -299,7 +760,13 @@ export function createCoverFx({ art, cover, getSignal = () => null, getQuality =
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, W, H);
     if (mode === 'orbit') { if (!still) stepOrbit(dt, sig, beat); drawOrbit(sig); }
-    else drawLitho(dt, sig, beat, still);
+    else if (mode === 'litho') drawLitho(dt, sig, beat, still);
+    else if (mode === 'water') frameWater(dt, sig, beat, still);
+    else if (mode === 'mercury') frameMercury(dt, sig, beat, still);
+    else if (mode === 'shards') frameShards(dt, sig, beat, still);
+    else if (mode === 'charge') frameCharge(dt, sig, beat, still);
+    else if (mode === 'smoke') frameSmoke(dt, sig, beat, still);
+    else if (mode === 'spectrum') frameSpectrum(dt, sig, beat, still);
     stats.frames++;
     if (!still) raf = requestAnimationFrame(frame); else last = 0;
   }
@@ -309,6 +776,9 @@ export function createCoverFx({ art, cover, getSignal = () => null, getQuality =
       mode = next; stats.mode = mode;
       if (awake) { awake.fill(0); ox.fill(0); oy.fill(0); vx.fill(0); vy.fill(0); free.fill(0); }
       if (disp) { disp.fill(0); dvel.fill(0); }
+      hh.fill(0); hv.fill(0); amp.fill(0); avel.fill(0); arcs.length = 0; bites.length = 0; charge = 0;
+      if (fluid) for (const d of fluid.dyes) d.fill(0);
+      if (tris) for (const t of tris) t.dx = t.dy = t.r = t.vx = t.vy = t.vr = t.heat = 0;
     }
     art.classList.toggle('fx-on', !!mode);
     art.dataset.fx = mode || '';
@@ -323,7 +793,7 @@ export function createCoverFx({ art, cover, getSignal = () => null, getQuality =
     setEnvironment(id) { env = id; sync(); },
     setQuality() { sync(); },
     setField(f) {
-      field = f || null; prog = field?.program || null; discKey = paperKey = ''; hi = prog;
+      field = f || null; prog = field?.program || null; discKey = paperKey = tileKey = ''; hi = prog; tris = null; arcs.length = 0; smokeCols = null; if (fluid) for (const d of fluid.dyes) d.fill(0);
       if (prog) {
         buildAtoms();
         try { hi = gridFrom(field.image, 128) || prog; } catch { hi = prog; }
@@ -347,7 +817,13 @@ export function createCoverFx({ art, cover, getSignal = () => null, getQuality =
           const f = (1 - d / R) ** 1.5 * s, k = 1 / Math.max(0.02, d);
           wake(i, 0.25 + f * 0.6, (dx * k * 0.8 - dy * k * 0.45) * f, (dy * k * 0.8 + dx * k * 0.45) * f);
         }
-      } else kickMesh(u, v, 2.6 * s, 0.15);
+      } else if (mode === 'litho') kickMesh(u, v, 2.6 * s, 0.15);
+      else if (mode === 'water') drop(u, v, 1.4 * s, 2.6);
+      else if (mode === 'mercury') drop(u, v, -1.5 * s, 3.4);
+      else if (mode === 'shards') { if (!tris) { buildShards(); buildSeams(); } kickShards(u, v, s); }
+      else if (mode === 'charge') { strike(u, v, 4); charge = Math.min(1, charge + 0.7 * s); chargeX = u - 0.5; chargeY = v - 0.5; }
+      else if (mode === 'smoke') kickSmoke(u, v, s);
+      else if (mode === 'spectrum') kickSpectrum(u, s);
       sync();
       if (!raf) raf = requestAnimationFrame(frame);
       return u >= 0 && u <= 1 && v >= 0 && v <= 1;
