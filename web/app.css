@@ -38,6 +38,7 @@ svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke
 #splash{position:fixed;inset:0;z-index:99;background:var(--bg);display:grid;place-content:center;justify-items:center;gap:14px;transition:opacity .35s}
 #splash.out{opacity:0;pointer-events:none}
 #splash b{letter-spacing:.04em;font-weight:600}
+#splash .splash-logo{width:88px;height:88px;border-radius:22px;display:block;box-shadow:0 12px 34px rgba(156,77,255,.24),0 4px 18px rgba(255,94,58,.18)}
 
 /* Barras de ecualizador: el guiño Deezer 2012 */
 .eq{display:inline-flex;gap:2px;align-items:flex-end;height:12px}
