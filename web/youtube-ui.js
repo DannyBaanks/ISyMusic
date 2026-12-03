@@ -11,7 +11,7 @@ const KEY_STORAGE = 'isy.yt.key';
 const OAUTH_CLIENT_STORAGE = 'isy.yt.oauthClientId';
 // Clave pública de YouTube Data API v3 restringida por HTTP referrer (https://dannybaanks.github.io/*).
 // Permite buscar sin cuenta ni configuración; cualquier usuario puede sobreescribirla en Ajustes.
-export const DEFAULT_YT_PUBLIC_KEY = '';
+export const DEFAULT_YT_PUBLIC_KEY = 'AIzaSyBgowC6vTmi3XzQBGfaouFvz1xaHOhVqSM';
 export const YT_ACCOUNT_URL = 'https://accounts.google.com/ServiceLogin?service=youtube&continue=https://m.youtube.com/';
 const SEARCH_CACHE_MAX = 50;
 const GIS_SRC = 'https://accounts.google.com/gsi/client';
