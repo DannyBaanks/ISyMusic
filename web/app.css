@@ -286,12 +286,19 @@ details pre{white-space:pre-wrap;font-family:var(--mono)}
 .p-meta p{margin:2px 0 0;color:var(--tx2);font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .fav svg{width:24px;height:24px}
 .fav.on svg{fill:var(--ac);stroke:var(--ac)}
-.seek{margin-top:14px}
+.seek{margin-top:14px;position:relative}
 .seek input{width:100%;-webkit-appearance:none;appearance:none;height:24px;background:none;margin:0}
 .seek input::-webkit-slider-runnable-track{height:4px;border-radius:2px;background:linear-gradient(var(--ac),var(--ac)) 0/var(--p,0%) 100% no-repeat,rgba(255,255,255,.18)}
 .seek input::-webkit-slider-thumb{-webkit-appearance:none;width:14px;height:14px;border-radius:50%;background:#fff;margin-top:-5px}
 .seek input::-moz-range-track{height:4px;border-radius:2px;background:rgba(255,255,255,.18)}
 .seek input::-moz-range-progress{height:4px;background:var(--ac)}
+/* Cuerda de la canción: el range queda para teclado/lector de pantalla, el dedo toca el lienzo. */
+.seek.ribbon input{position:absolute;left:0;top:0;width:100%;height:46px;opacity:0;pointer-events:none}
+.ribbon-canvas{display:block;width:100%;height:46px;touch-action:none;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.seek.ribbon:has(input:focus-visible) .ribbon-canvas{outline:2px solid var(--vis-c1);outline-offset:3px;border-radius:6px}
+.ribbon-bubble{position:absolute;bottom:calc(100% + 2px);transform:translate(-50%,6px) scale(.9);opacity:0;pointer-events:none;padding:4px 9px;border-radius:99px;font:600 12px/1.2 var(--mono,ui-monospace,monospace);font-variant-numeric:tabular-nums;color:var(--tx);background:color-mix(in srgb,var(--bg) 70%,var(--vis-c1) 30%);border:1px solid color-mix(in srgb,var(--vis-c1) 55%,transparent);box-shadow:0 6px 18px rgba(0,0,0,.4);transition:opacity .15s,transform .15s;white-space:nowrap}
+.ribbon-bubble.show{opacity:1;transform:translate(-50%,0) scale(1)}
+.seek.scrubbing .times{opacity:.5}
 .times{display:flex;justify-content:space-between;font-size:12px;color:var(--tx2);font-variant-numeric:tabular-nums}
 .controls{display:flex;align-items:center;justify-content:space-between;margin:14px 0 10px}
 .controls svg{width:28px;height:28px}

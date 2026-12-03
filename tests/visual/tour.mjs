@@ -49,6 +49,18 @@ try {
   await page.click('.row[data-play]'); await page.waitForFunction(() => !document.querySelector('#audio').paused);
   await page.click('#mini'); await page.waitForFunction(() => ISyMusicDebug.visual().pulse, null, { timeout: 15000 }).catch(() => {});
   await wait(1200); await shot('03-reproductor');
+  { // Cuerda de la canción: reposo, arrastre con burbuja y arrastre fino.
+    const rb = await page.locator('#player .ribbon-canvas').boundingBox();
+    const clip = { x: 0, y: rb.y - 40, width: 390, height: rb.height + 70 };
+    await page.screenshot({ path: join(OUT, `tour-${PFX}-03r-cuerda.png`), clip });
+    await page.mouse.move(rb.x + rb.width * 0.3, rb.y + rb.height / 2); await page.mouse.down();
+    await page.mouse.move(rb.x + rb.width * 0.55, rb.y + rb.height / 2, { steps: 8 }); await wait(120);
+    await page.screenshot({ path: join(OUT, `tour-${PFX}-03s-arrastre.png`), clip });
+    await page.mouse.move(rb.x + rb.width * 0.6, rb.y - 120, { steps: 6 }); await wait(80);
+    await page.screenshot({ path: join(OUT, `tour-${PFX}-03t-fino.png`), clip });
+    await page.mouse.up(); await wait(300);
+    console.log('cuerda:', JSON.stringify(await page.evaluate(() => ISyMusicDebug.visual().ribbon)));
+  }
   if (process.env.REDUCED) console.log('movimiento reducido:', JSON.stringify(await page.evaluate(() => { const v = ISyMusicDebug.visual(); return { running: v.stageRunning, frames: v.stage.frames, renderer: v.stage.renderer }; })));
   const envs = await page.evaluate(() => [...new Set([...document.querySelectorAll('#player [data-vis-env]')].map((b) => b.dataset.visEnv))]);
   for (const env of envs) {

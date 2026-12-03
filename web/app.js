@@ -16,6 +16,7 @@ import { createMbCache, cachedIdentify } from './mb-cache.js';
 import { createExclusive, commitTrack } from './importer.js';
 import { installViewportFix } from './viewport.js';
 import { placeholderPeaks, waveMask, decodeLowRate, peaksFromChannels } from './wave.js';
+import { createSeekRibbon } from './seek-ribbon.js';
 import { pulseFromChannels, createPulseReader, isPulse, PULSE_KEY } from './pulse.js';
 import { writeTags, applyLibraryEdit, remapIds, rehashTrack, resumeRehash } from './tag-write.js';
 import { validateCatalogBackup } from './backup.js';
@@ -1100,20 +1101,37 @@ function tick() {
   // Fila que suena (biblioteca, cola): onda y tiempo. El tiempo del reproductor se busca dentro de #player: .cur también es la clase de la fila.
   for (const w of document.querySelectorAll('.row.cur .wave')) w.style.setProperty('--p', p.toFixed(2) + '%');
   for (const s of document.querySelectorAll('.row.cur .live')) s.textContent = fmt(c);
+  if (player.classList.contains('open')) ribbon?.poke();
 }
 let seeking = false;
 const seekEl = $('.seek input');
-seekEl.addEventListener('input', () => { seeking = true; const d = audio.duration || 0; seekEl.style.setProperty('--p', seekEl.value / 10 + '%'); pCur.textContent = fmt((seekEl.value / 1000) * d); pRem.textContent = '-' + fmt(d - (seekEl.value / 1000) * d); });
-seekEl.addEventListener('change', () => { const d = audio.duration || 0; if (d) audio.currentTime = (seekEl.value / 1000) * d; seeking = false; positionState(); });
+function scrubTo(f) { seeking = true; const d = audio.duration || cur()?.duration || 0; seekEl.value = Math.round(f * 1000); seekEl.style.setProperty('--p', f * 100 + '%'); pCur.textContent = fmt(f * d); pRem.textContent = '-' + fmt(d - f * d); }
+function commitSeek(f) { const d = audio.duration || 0; scrubTo(f); if (d) audio.currentTime = f * d; seeking = false; positionState(); tick(); }
+seekEl.addEventListener('input', () => scrubTo(seekEl.value / 1000));
+seekEl.addEventListener('change', () => commitSeek(seekEl.value / 1000));
+// Cuerda de la canción (seek-ribbon.js): la barra de progreso con la forma real, física y secciones.
+const ribbon = createSeekRibbon({
+  root: $('.seek', player),
+  input: seekEl,
+  getPeaks: () => { const t = cur(), w = t && WAVES.get(t.id); return Array.isArray(w) ? w : (t ? placeholderPeaks(t.id) : []); },
+  getProgress: () => (seeking ? seekEl.value / 1000 : progressNow() / 100),
+  getDuration: () => audio.duration || cur()?.duration || 0,
+  getSignal: livePulse,
+  getPulse: () => pulseReader.pulse,
+  isPlaying: () => !audio.paused && !audio.ended,
+  onScrub: scrubTo,
+  onCommit: commitSeek,
+  reducedMotion: reducedMotionQ.matches,
+});
 
 function openPlayer() {
-  if (!cur()) return; player.scrollTop = 0; $('.p-main', player).scrollTop = 0; player.classList.add('open'); player.setAttribute('aria-hidden', 'false'); tick(); stageVis.setOpen(true); orb.sync();
+  if (!cur()) return; player.scrollTop = 0; $('.p-main', player).scrollTop = 0; player.classList.add('open'); player.setAttribute('aria-hidden', 'false'); tick(); stageVis.setOpen(true); ribbon.setOpen(true); orb.sync();
   requestAnimationFrame(syncStageOrigin); setTimeout(syncStageOrigin, 480); // tras la transición de entrada
   player.classList.toggle('stage-live', stageVis.running);
   let seen = false; try { seen = !!localStorage.getItem('isy.vis.dockSeen'); } catch {}
   player.classList.toggle('mode-hint', !seen);
 }
-function closePlayer() { player.classList.remove('open'); player.setAttribute('aria-hidden', 'true'); $('.p-sheet').hidden = true; setEnvDock(false); stageVis.setOpen(false); orb.sync(); }
+function closePlayer() { player.classList.remove('open'); player.setAttribute('aria-hidden', 'true'); $('.p-sheet').hidden = true; setEnvDock(false); stageVis.setOpen(false); ribbon.setOpen(false); orb.sync(); }
 
 function showQueue() {
   const sheet = $('.p-sheet'); sheet.hidden = false; sheet.dataset.kind = 'queue';
@@ -2214,5 +2232,5 @@ Object.defineProperty(window, 'ISyMusicDebug', { value: Object.freeze({
   loaded: () => ({ id: loader.loadedId, gen: loader.gen, cur: cur()?.id || null, title: cur()?.title || null }),
   update: () => ({ ...updater.st }), errors: () => ERRLOG.slice(), tracks: () => S.tracks.size, engine: () => engineText(), dspRoute: () => dsp.state(), features: () => ({ ...FEATURES }), eqSaved: () => ({ ...EQS }), queue: () => ({ ids: S.queue.slice(), qi: S.qi }), ytState: () => ({ mode: YT.state.mode, playing: YT.state.playing, playerState: YT.state.playerState, selected: YT.state.selected?.videoId || null, channel: YT.state.channel?.id || null }), lifecycleDiag: () => LIFE.exportSanitized(),
   c3dPick: (kind = 'library_artist') => const3d?.frontmost(kind) || null,
-  visual: () => ({ ...S.vis, stageRunning: stageVis.running, origin: stageVis.origin, coverStats: stageVis.coverStats, dockOpen: !envDock.hidden, constellation: const3d ? { ...const3d.stats(), selected: const3d.selected } : null, atmosphere: stageVis.atmosphere, signal: currentSignal, stage: stageVis.stats(), orbSource: orb.source, orbShowing: orb.showing, pulse: pulseReader.pulse ? { bpm: pulseReader.pulse.bpm, frames: pulseReader.pulse.n, onsets: pulseReader.pulse.onsetT.length } : null }),
+  visual: () => ({ ...S.vis, ribbon: ribbon.stats(), stageRunning: stageVis.running, origin: stageVis.origin, coverStats: stageVis.coverStats, dockOpen: !envDock.hidden, constellation: const3d ? { ...const3d.stats(), selected: const3d.selected } : null, atmosphere: stageVis.atmosphere, signal: currentSignal, stage: stageVis.stats(), orbSource: orb.source, orbShowing: orb.showing, pulse: pulseReader.pulse ? { bpm: pulseReader.pulse.bpm, frames: pulseReader.pulse.n, onsets: pulseReader.pulse.onsetT.length } : null }),
 }) });
