@@ -19,7 +19,8 @@
 //                      y las grietas brillan con el color más vivo de la portada antes de soldarse.
 //   charge · Plasma    la foto cargada: los canales de color se separan con la energía y los bordes
 //                      fuertes de la imagen lanzan rayos hacia tu dedo y hacia fuera con cada golpe.
-//   smoke · Humo       la foto se evapora por arriba en humo de sus propios colores; donde tocas se
+//   smoke · Humo       la foto entera es humo (photo-smoke.js): ondula con la música, se evapora por
+//                      arriba y cada voluta lleva el color exacto de su trozo de foto; donde tocas se
 //                      deshace en una nube y vuelve a formarse.
 //   spectrum · Vector  la foto cortada en columnas que son un ecualizador: graves a la izquierda,
 //                      agudos a la derecha, y el dedo las lanza hacia arriba.
@@ -28,7 +29,7 @@
 // nada y la portada DOM se ve como siempre.
 
 import { createBeatFollower } from './pulse.js';
-import { createSmokeSimulation } from './smoke-sim.js';
+import { createPhotoSmoke } from './photo-smoke.js';
 
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
 const MODES = {
@@ -62,6 +63,17 @@ export function vivid([r, g, b], lift = 0.12, sat = 1.18) {
   const m = (r + g + b) / 3;
   const f = (c) => Math.round(Math.min(255, (m + (c - m) * sat) * (1 - lift) + 255 * lift));
   return [f(r), f(g), f(b)];
+}
+
+/** Versión n×n promediada por cajas de una rejilla {size, rgb} (la foto difusa de las volutas). */
+function downsample(g, n) {
+  const m = g.size, rgb = new Uint8Array(n * n * 3), acc = new Float32Array(n * n * 4);
+  for (let y = 0; y < m; y++) for (let x = 0; x < m; x++) {
+    const j = (((x * n) / m) | 0) + (((y * n) / m) | 0) * n, i = (x + y * m) * 3;
+    acc[j * 4] += g.rgb[i]; acc[j * 4 + 1] += g.rgb[i + 1]; acc[j * 4 + 2] += g.rgb[i + 2]; acc[j * 4 + 3]++;
+  }
+  for (let j = 0; j < n * n; j++) { const c = acc[j * 4 + 3] || 1; for (let k = 0; k < 3; k++) rgb[j * 3 + k] = acc[j * 4 + k] / c; }
+  return { size: n, rgb };
 }
 
 /** Rejilla n×n {size, rgb, lum} de una imagen (para muestrear con más detalle que el programa). */
@@ -616,90 +628,32 @@ export function createCoverFx({ art, cover, getSignal = () => null, getQuality =
     ctx.globalCompositeOperation = 'source-over';
   }
 
-  // ---------------- humo: la foto se evapora en sus propios colores ----------------
-  // Mismo fluido euleriano que el fondo de Humo (smoke-sim.js: advección, presión, vorticidad y
-  // flotación), con su dominio centrado en la portada. Las tres tintas llevan los colores del borde
-  // de arriba de la foto (izquierda, centro, derecha): el humo es literalmente la portada.
-  const SN = 56;
-  let fluid = null, fluidImg = null, fluidCan = null, fluidCtx = null, smokeCols = null;
-  const bites = [];
-  // Borde suave del dominio circular (sin escalones de la máscara numérica).
-  const smokeMask = (() => {
-    const c = (SN - 1) / 2, R = SN * 0.475, f = new Float32Array(SN * SN);
-    for (let y = 0; y < SN; y++) for (let x = 0; x < SN; x++) { const t = clamp01((1 - Math.hypot(x - c, y - c) / R) / 0.3); f[x + y * SN] = t * t * (3 - 2 * t); }
-    return f;
-  })();
-  function ensureFluid() {
-    if (!fluid) {
-      fluid = createSmokeSimulation({ size: SN, amount: 0 });
-      fluidCan = document.createElement('canvas'); fluidCan.width = fluidCan.height = fluid.size;
-      fluidCtx = fluidCan.getContext('2d'); fluidImg = fluidCtx.createImageData(fluid.size, fluid.size);
-      for (const d of fluid.dyes) d.fill(0);
+  // ---------------- humo: la foto entera hecha de humo ----------------
+  // photo-smoke.js: el fluido transporta materia + «de qué punto de la foto viene», así que toda la
+  // foto es humo (ondula con la música, se evapora por arriba, el dedo la dispersa y se vuelve a
+  // formar) y cada voluta conserva el color exacto del trozo de foto del que salió.
+  const SMOKE_RES = 288;
+  let smoke = null, smokeCan = null, smokeCtx = null, smokeImg = null, smokeSoft = null, smokeSrc = null;
+  function ensureSmoke() {
+    if (!smoke) {
+      smoke = createPhotoSmoke({ grid: 48, dye: 112, margin: MARGIN });
+      smokeCan = document.createElement('canvas'); smokeCan.width = smokeCan.height = SMOKE_RES;
+      smokeCtx = smokeCan.getContext('2d'); smokeImg = smokeCtx.createImageData(SMOKE_RES, SMOKE_RES);
     }
-    if (!smokeCols) smokeCols = [0.18, 0.5, 0.82].map((u) => vivid(rgbAt(hi, u, 0.06, [0, 0, 0]), 0.18, 1.25));
-    return fluid;
+    if (smokeSrc !== hi) { smokeSrc = hi; smokeSoft = downsample(hi, 20); smoke.reset(); }
+    smoke.setRadius(radius / Math.max(1, box.s));
+    return smoke;
   }
-  // El dominio del fluido es un cuadrado de lado 1.44·portada centrado en ella (= el lienzo).
-  const toCell = (u, v) => [((u - 0.5) / 1.44 + 0.5) * (SN - 1), ((v - 0.5) / 1.44 + 0.5) * (SN - 1)];
-  const mixAt = (u) => { const w = [0.18, 0.5, 0.82].map((c) => Math.exp(-((u - c) ** 2) / 0.03)), t = w[0] + w[1] + w[2]; return w.map((x) => x / t); };
-  const front = (u, t) => 0.035 + 0.03 * Math.sin(u * 11 + t * 0.9) + 0.02 * Math.sin(u * 23 - t * 1.7);
-  let smokeAcc = 0;
   function frameSmoke(dt, sig, beat, still) {
-    const { x: bx, y: by, s } = box, t = performance.now() / 1000, F = ensureFluid();
-    if (!still) {
-      smokeAcc += dt * (sig?.active ? 10 + 40 * (sig.bass || 0) + 12 * (sig.energy || 0) : 6);
-      while (smokeAcc >= 1) {
-        smokeAcc -= 1;
-        const u = 0.04 + Math.random() * 0.92, [cx, cy] = toCell(u, front(u, t) + 0.02);
-        F.splat(cx, cy, 0.35 + Math.random() * 0.25, SN * 0.045, mixAt(u));
-      }
-      if (beat > 0) F.kick(0.35 + beat * 0.5, { x: (SN - 1) / 2, y: toCell(0.5, 0.05)[1] });
-      F.step(Math.min(0.05, dt));
-      // Se disipa al subir: no se acumula sobre la foto.
-      const keep = Math.pow(0.55, dt);
-      for (const d of F.dyes) for (let i = 0; i < d.length; i++) d[i] *= keep;
-      for (const b of bites) b.life -= dt;
-      while (bites.length && bites[0].life <= 0) bites.shift();
-    }
-    // La portada, con el borde de arriba evaporándose y los mordiscos del dedo.
-    ctx.save();
-    ctx.drawImage(ensureTile(), bx, by, s, s);
-    ctx.globalCompositeOperation = 'destination-out';
-    ctx.beginPath(); ctx.moveTo(bx - 2, by - 2);
-    for (let k = 0; k <= 40; k++) ctx.lineTo(bx + (k / 40) * s, by + front(k / 40, t) * s);
-    ctx.lineTo(bx + s + 2, by - 2); ctx.closePath(); ctx.fillStyle = '#000'; ctx.fill();
-    const fade = ctx.createLinearGradient(0, by, 0, by + s * 0.12);
-    fade.addColorStop(0, 'rgba(0,0,0,0.55)'); fade.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.fillStyle = fade; ctx.fillRect(bx, by, s, s * 0.12);
-    for (const b of bites) {
-      const k = b.life / b.max, r = b.r * s * (0.6 + 0.4 * (1 - k)), g = ctx.createRadialGradient(bx + b.u * s, by + b.v * s, 0, bx + b.u * s, by + b.v * s, r);
-      g.addColorStop(0, `rgba(0,0,0,${(0.95 * Math.min(1, k * 1.6)).toFixed(3)})`); g.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.fillStyle = g; ctx.fillRect(bx + b.u * s - r, by + b.v * s - r, r * 2, r * 2);
-    }
-    ctx.restore();
-    // El fluido: tintas → colores de la portada, se aclaran al diluirse.
-    const N = F.size, px = fluidImg.data, [d0, d1, d2] = F.dyes, [c0, c1, c2] = smokeCols;
-    for (let i = 0; i < N * N; i++) {
-      const a = d0[i], b = d1[i], c = d2[i], tot = a + b + c, p = i * 4;
-      if (tot < 0.01) { px[p + 3] = 0; continue; }
-      const w = 1 / tot, lift = Math.max(0, 0.35 - tot * 0.25);
-      for (let k = 0; k < 3; k++) { const col = (c0[k] * a + c1[k] * b + c2[k] * c) * w; px[p + k] = col + (230 - col) * lift; }
-      px[p + 3] = Math.min(210, tot * 190) * smokeMask[i];
-    }
-    fluidCtx.putImageData(fluidImg, 0, 0);
-    const L = s * 1.44;
-    ctx.imageSmoothingEnabled = true;
-    ctx.drawImage(fluidCan, bx + s / 2 - L / 2, by + s / 2 - L / 2, L, L);
+    const { x: bx, y: by, s } = box, S = ensureSmoke();
+    if (!still) S.step(dt, { energy: sig?.active ? sig.energy || 0 : 0, bass: sig?.active ? sig.bass || 0 : 0, beat });
+    S.render(smokeImg.data, SMOKE_RES, hi, smokeSoft);
+    smokeCtx.putImageData(smokeImg, 0, 0);
+    const L = s * (1 + 2 * MARGIN);
+    ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(smokeCan, bx - s * MARGIN, by - s * MARGIN, L, L);
   }
-  function kickSmoke(u, v, s) {
-    const F = ensureFluid(), [cx, cy] = toCell(u, v);
-    if (u >= 0 && u <= 1 && v >= 0 && v <= 1) {
-      bites.push({ u, v, r: 0.16 * s, life: 1.8, max: 1.8 });
-      if (bites.length > 6) bites.shift();
-      F.splat(cx, cy, 1.1 * s, SN * 0.07, mixAt(u));
-    }
-    F.kick(1.1 * s, { x: cx, y: cy });
-  }
+  function kickSmoke(u, v, s) { ensureSmoke().touch(u, v, s); }
 
   // ---------------- campo espectral: la foto como ecualizador ----------------
   // Tope de subida (fracción del lado): con golpes seguidos las columnas se acumulaban y salían
@@ -781,8 +735,8 @@ export function createCoverFx({ art, cover, getSignal = () => null, getQuality =
       mode = next; stats.mode = mode;
       if (awake) { awake.fill(0); ox.fill(0); oy.fill(0); vx.fill(0); vy.fill(0); free.fill(0); }
       if (disp) { disp.fill(0); dvel.fill(0); }
-      hh.fill(0); hv.fill(0); amp.fill(0); avel.fill(0); arcs.length = 0; bites.length = 0; charge = 0;
-      if (fluid) for (const d of fluid.dyes) d.fill(0);
+      hh.fill(0); hv.fill(0); amp.fill(0); avel.fill(0); arcs.length = 0; charge = 0;
+      if (smoke) smoke.reset();
       if (tris) for (const t of tris) t.dx = t.dy = t.r = t.vx = t.vy = t.vr = t.heat = 0;
     }
     art.classList.toggle('fx-on', !!mode);
@@ -798,10 +752,10 @@ export function createCoverFx({ art, cover, getSignal = () => null, getQuality =
     setEnvironment(id) { env = id; sync(); },
     setQuality() { sync(); },
     setField(f) {
-      field = f || null; prog = field?.program || null; discKey = paperKey = tileKey = ''; hi = prog; tris = null; arcs.length = 0; smokeCols = null; if (fluid) for (const d of fluid.dyes) d.fill(0);
+      field = f || null; prog = field?.program || null; discKey = paperKey = tileKey = ''; hi = prog; tris = null; arcs.length = 0; smokeSrc = null;
       if (prog) {
         buildAtoms();
-        try { hi = gridFrom(field.image, 128) || prog; } catch { hi = prog; }
+        try { hi = gridFrom(field.image, 192) || prog; } catch { hi = prog; }
       }
       sync();
     },
