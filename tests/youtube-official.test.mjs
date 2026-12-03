@@ -140,3 +140,39 @@ test('createPlayer: carga una vez, reutiliza, reenvía eventos y destruye', asyn
   assert.deepEqual(errors, ['EMBED_BLOCKED']);
   assert.equal(p.position(), null);
 });
+
+test('youtube-ui: defaultKey permite buscar sin cuenta y cachea consultas repetidas', async () => {
+  const { createYoutubeUI } = await import('../web/youtube-ui.js');
+  let searchCalls = 0;
+  const fetchFn = async (url) => {
+    const u = new URL(url);
+    assert.equal(u.searchParams.get('key'), 'PUBLIC_REFERRER_KEY');
+    if (u.pathname.endsWith('/search')) {
+      searchCalls += 1;
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          items: [{ id: { videoId: 'dQw4w9WgXcQ' }, snippet: { title: 'Demo Song', channelTitle: 'DemoCh', channelId: 'UCuAXFkgsw1L7xaCfnd5JJOw' } }],
+        }),
+      };
+    }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        items: [{ id: 'dQw4w9WgXcQ', snippet: { title: 'Demo Song', channelTitle: 'DemoCh', channelId: 'UCuAXFkgsw1L7xaCfnd5JJOw' }, contentDetails: { duration: 'PT3M33S' } }],
+      }),
+    };
+  };
+  const ui = createYoutubeUI({ defaultKey: 'PUBLIC_REFERRER_KEY', fetchFn });
+  await ui.runSearch('Demo Song');
+  assert.equal(ui.state.items.length, 1);
+  assert.equal(ui.state.items[0].duration, 213);
+  assert.equal(searchCalls, 1);
+
+  // Consulta repetida (case-insensitive) usa caché y no gasta cuota
+  await ui.runSearch('demo song');
+  assert.equal(searchCalls, 1);
+  assert.equal(ui.state.items.length, 1);
+});

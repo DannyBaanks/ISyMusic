@@ -9,6 +9,11 @@ import {
 
 const KEY_STORAGE = 'isy.yt.key';
 const OAUTH_CLIENT_STORAGE = 'isy.yt.oauthClientId';
+// Clave pública de YouTube Data API v3 restringida por HTTP referrer (https://dannybaanks.github.io/*).
+// Permite buscar sin cuenta ni configuración; cualquier usuario puede sobreescribirla en Ajustes.
+export const DEFAULT_YT_PUBLIC_KEY = '';
+export const YT_ACCOUNT_URL = 'https://accounts.google.com/ServiceLogin?service=youtube&continue=https://m.youtube.com/';
+const SEARCH_CACHE_MAX = 50;
 const GIS_SRC = 'https://accounts.google.com/gsi/client';
 const YT_READONLY_SCOPE = 'https://www.googleapis.com/auth/youtube.readonly';
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -55,19 +60,23 @@ export function loadIframeApi() {
   return apiPromise;
 }
 
-export function getYtKey() {
+export function getPersonalYtKey() {
   try { return (localStorage.getItem(KEY_STORAGE) || '').trim() || null; } catch { return null; }
+}
+export function getYtKey(fallbackKey = DEFAULT_YT_PUBLIC_KEY) {
+  return getPersonalYtKey() || (String(fallbackKey || '').trim() || null);
 }
 export function setYtKey(k) {
   const v = String(k || '').trim();
   try { v ? localStorage.setItem(KEY_STORAGE, v) : localStorage.removeItem(KEY_STORAGE); } catch {}
 }
 
-export function createYoutubeUI({ onBeforePlay = () => {}, onRender = () => {}, onToast = () => {}, fetchFn } = {}) {
+export function createYoutubeUI({ onBeforePlay = () => {}, onRender = () => {}, onToast = () => {}, fetchFn, defaultKey = DEFAULT_YT_PUBLIC_KEY } = {}) {
   let oauthToken = null;
   let oauthExpMs = 0;
+  const searchCache = new Map();
   const getOAuthToken = () => (oauthToken && Date.now() < oauthExpMs ? oauthToken : null);
-  const api = createDataApi({ getKey: getYtKey, getToken: getOAuthToken, fetchFn });
+  const api = createDataApi({ getKey: () => getYtKey(defaultKey), getToken: getOAuthToken, fetchFn });
 
   async function connectOAuth() {
     const clientId = getYtOAuthClientId();
@@ -163,6 +172,14 @@ export function createYoutubeUI({ onBeforePlay = () => {}, onRender = () => {}, 
       onRender(); return;
     }
 
+    const cacheKey = q.toLowerCase();
+    if (searchCache.has(cacheKey)) {
+      state.items = searchCache.get(cacheKey);
+      state.loading = false;
+      onRender();
+      return;
+    }
+
     searchCtrl?.abort();
     searchCtrl = new AbortController();
     state.loading = true;
@@ -177,6 +194,11 @@ export function createYoutubeUI({ onBeforePlay = () => {}, onRender = () => {}, 
           items = items.map((x) => byId.get(x.videoId) || x);
         } catch { /* snippets siguen siendo útiles */ }
       }
+      if (searchCache.size >= SEARCH_CACHE_MAX) {
+        const oldest = searchCache.keys().next().value;
+        if (oldest !== undefined) searchCache.delete(oldest);
+      }
+      searchCache.set(cacheKey, items);
       state.items = items;
       state.loading = false;
       onRender();
@@ -285,7 +307,7 @@ export function createYoutubeUI({ onBeforePlay = () => {}, onRender = () => {}, 
 
   function renderPanel() {
     const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
-    let h = `<div class="yt-note">Origen: <b>YouTube (oficial)</b> · Reproductor oficial visible con controles y anuncios del proveedor. Sin reproducción en segundo plano.</div>`;
+    let h = `<div class="yt-note">Origen: <b>YouTube (oficial)</b> · El reproductor respeta tu cuenta (Premium sin anuncios / gratis con anuncios). <a href="${esc(YT_ACCOUNT_URL)}" target="_blank" rel="noopener">Cuenta YouTube</a></div>`;
 
     if (state.channel) {
       const c = state.channel;
@@ -368,23 +390,31 @@ export function createYoutubeUI({ onBeforePlay = () => {}, onRender = () => {}, 
   }
 
   function renderSettingsGroup() {
-    const hasKey = !!getYtKey();
+    const hasPersonalKey = !!getPersonalYtKey();
+    const hasDefaultKey = !!String(defaultKey || '').trim();
     const hasClientId = !!getYtOAuthClientId();
     const hasOAuth = !!getOAuthToken();
+    const keyStatus = hasPersonalKey
+      ? 'Clave personal en este dispositivo'
+      : (hasDefaultKey ? 'Búsqueda integrada activa (sin cuenta)' : 'Sin clave (solo enlaces)');
     return `<div class="gtitle">YouTube (oficial)</div>
     <div class="group">
-      <div class="it"><b>OAuth 2.0 (youtube.readonly)</b><span>${hasOAuth ? 'Conectado (en memoria)' : (hasClientId ? 'Client ID listo' : 'Sin configurar')}</span></div>
+      <div class="it"><b>Sesión de YouTube (anuncios / Premium)</b><span>Opcional</span></div>
+      <div class="btnrow">
+        <a class="btn ghost" href="${esc(YT_ACCOUNT_URL)}" target="_blank" rel="noopener">Iniciar sesión en YouTube</a>
+      </div>
+      <div class="it"><b>Buscador Data API v3</b><span>${keyStatus}</span></div>
+      <div class="btnrow">
+        <button type="button" class="btn ghost" data-yt="setKey">${hasPersonalKey ? 'Cambiar clave personal' : 'Usar clave personal'}</button>
+        ${hasPersonalKey ? `<button type="button" class="btn ghost" data-yt="clearKey">Borrar clave</button>` : ''}
+      </div>
+      <div class="it"><b>OAuth 2.0 opcional (youtube.readonly)</b><span>${hasOAuth ? 'Conectado (en memoria)' : (hasClientId ? 'Client ID listo' : 'Opcional')}</span></div>
       <div class="btnrow">
         <button type="button" class="btn ghost" data-yt="setOAuthClient">${hasClientId ? 'Cambiar Client ID web' : 'Añadir Client ID web'}</button>
         ${hasClientId && !hasOAuth ? `<button type="button" class="btn" data-yt="oauthConnect">Conectar con Google</button>` : ''}
         ${hasOAuth ? `<button type="button" class="btn ghost" data-yt="oauthDisconnect">Desconectar</button>` : ''}
       </div>
-      <div class="it"><b>Alternativa: clave Data API v3</b><span>${hasKey ? 'Configurada en este dispositivo' : 'Sin clave (solo enlaces)'}</span></div>
-      <div class="btnrow">
-        <button type="button" class="btn ghost" data-yt="setKey">${hasKey ? 'Cambiar clave' : 'Añadir clave'}</button>
-        ${hasKey ? `<button type="button" class="btn ghost" data-yt="clearKey">Borrar clave</button>` : ''}
-      </div>
-      <div class="it" style="display:block;color:var(--tx2);font-size:.8125rem">Usa tu cliente OAuth web (sin secreto ni servidor; token solo en memoria) o una clave de Data API. La reproducción usa el reproductor oficial visible de YouTube.</div>
+      <div class="it" style="display:block;color:var(--tx2);font-size:.8125rem">Busca sin cuenta. Si inicias sesión en YouTube en tu navegador/WebView, el reproductor oficial respeta automáticamente tu plan (Premium sin anuncios o gratis con anuncios).</div>
     </div>`;
   }
 
