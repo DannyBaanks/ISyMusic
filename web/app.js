@@ -663,7 +663,7 @@ function setupMediaSession() {
   const ms = navigator.mediaSession;
   const h = {
     play: () => {
-      if (YT.state.playing) {
+      if (YT.state.playing && YT.state.playerState === 'playing') {
         LIFE.record('media_session', { command: 'play', source: 'youtube_official', fallbackReason: 'yt_active_no_local_hijack' });
         return;
       }

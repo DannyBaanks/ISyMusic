@@ -159,7 +159,9 @@ export function createYoutubeUI({ onBeforePlay = () => {}, onRender = () => {}, 
   function pause() {
     if (player && state.playing) {
       const res = player.pause();
+      if (state.playerState === 'playing' || state.playerState === 'buffering') state.playerState = 'paused';
       diag?.record('yt_cmd', { command: 'pause', source: 'youtube_official', instanceId: player.instanceId, gen: player.gen, fallbackReason: res?.ok ? undefined : res?.reason });
+      paintStatus();
     }
   }
 
