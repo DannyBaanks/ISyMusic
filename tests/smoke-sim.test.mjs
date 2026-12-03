@@ -87,3 +87,19 @@ test('la fuerza del golpe controla cuánto se dispersa el humo', () => {
   const distance = (sim) => sim.dyes.reduce((sum, d, c) => sum + d.reduce((total, v, i) => total + Math.abs(v - base.dyes[c][i]), 0), 0);
   assert.ok(distance(strong) > distance(gentle) * 1.5, 'un golpe fuerte debe producir mayor cambio en la densidad');
 });
+
+test('humo: kick en la posición tocada empuja desde ahí y splat añade tinta local', () => {
+  const sim = createSmokeSimulation({ size: 48 });
+  const c = 24, before = sim.dyes[0][c + c * 48];
+  sim.splat(c, c, 1, 3);
+  assert.ok(sim.dyes[0][c + c * 48] > before + 0.5, 'tinta en el centro');
+  assert.equal(sim.dyes[0][3 + 24 * 48] < 1.5, true);
+  const hit = sim.kick(1, { x: 10, y: 24 });
+  assert.equal(hit.x, 10); assert.equal(hit.y, 24);
+  // La velocidad apunta hacia fuera del punto de impacto: a la derecha, u > 0.
+  assert.ok(sim.u[16 + 24 * 48] > 0, 'empuje radial desde el toque');
+  // Coordenadas fuera de rango se acotan; NaN cae al golpe por densidad.
+  assert.deepEqual([sim.kick(1, { x: -50, y: 999 }).x, sim.kick(1, { x: -50, y: 999 }).y], [1, 46]);
+  assert.ok(Number.isFinite(sim.kick(1, { x: NaN, y: 1 }).density));
+  sim.splat(NaN, 1, 1); sim.splat(5, 5, -1); // no lanza
+});

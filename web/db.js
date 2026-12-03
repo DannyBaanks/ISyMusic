@@ -177,6 +177,7 @@ export async function wipeLibraryData() {
   kv.delete('mbcache-index');
   kv.delete(IDBKeyRange.bound('mb1|', 'mb1|\uffff'));
   kv.delete(IDBKeyRange.bound('wave|', 'wave|\uffff')); // formas de onda por canción
+  kv.delete(IDBKeyRange.bound('pulse', 'pulse\uffff')); // pulso por canción (pulse1|<id>, versiones futuras)
   await done;
   if (navigator.storage?.getDirectory) {
     try {

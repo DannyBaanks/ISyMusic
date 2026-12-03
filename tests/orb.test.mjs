@@ -43,7 +43,7 @@ test('V2: tope de muestreo en 30 Hz aunque rAF vaya a 60 o 120 Hz', () => {
 });
 
 function fakeDOM() {
-  const el = (cls) => { const e = new EventTarget(); e.className = cls; e.hidden = false; e.disabled = false; e.innerHTML = ''; e.attrs = {}; e.props = {};
+  const el = (cls) => { const e = new EventTarget(); e.className = cls; e.dataset = {}; e.hidden = false; e.disabled = false; e.innerHTML = ''; e.attrs = {}; e.props = {};
     e.style = { setProperty: (k, v) => { e.props[k] = v; } }; e.setAttribute = (k, v) => { e.attrs[k] = v; };
     const set = new Set(); e.classList = { add: (c) => set.add(c), remove: (c) => set.delete(c), contains: (c) => set.has(c), toggle: (c, on) => (on ?? !set.has(c)) ? set.add(c) : set.delete(c) };
     return e; };
@@ -202,4 +202,55 @@ test('golpe: si la nube sale del borde, el origen queda dentro de la esfera', as
   const pos = smokeImpactPosition({ left: 0, top: 0, width: 200, height: 200 }, { left: 400, top: 100, width: 0, height: 0 });
   assert.ok(pos.x <= 93.001 && pos.x >= 92.999); assert.equal(pos.y, 50);
   assert.deepEqual(smokeImpactPosition(null, null), { x: 50, y: 50 });
+});
+
+// ---------- V3: pulso precalculado (sin DSP) y toques ----------
+test('V3: con pulso la bola funciona sin DSP, anima sonando y sigue los graves reales', () => {
+  const d = fakeDOM(); let need = 0, beat = 0;
+  const sample = { active: true, bass: 0.8, mid: 0.4, high: 0.2, seq: 0, epoch: 1, lastS: 1 };
+  const orb = createOrbVisualizer({ player: d.player, audio: d.audio, clock: d.clock, onNeedDSP: () => need++, getPulse: () => { beat++; return sample; } });
+  assert.equal(orb.source, 'pulse');
+  assert.equal(d.button.classList.contains('needs-dsp'), false);
+  d.button.dispatchEvent(new Event('click'));
+  assert.equal(need, 0, 'no pide DSP'); assert.equal(orb.showing, true); assert.equal(d.panel.hidden, false);
+  d.player.classList.add('open'); d.audio.paused = false; d.audio.dispatchEvent(new Event('play'));
+  assert.equal(orb.running, true);
+  for (let i = 0; i < 30; i++) { if (i === 10) sample.seq = 1; d.tick(1000 / 60); }
+  assert.ok(Number(d.ball.props['--orb-bass']) > 0.7, `graves ${d.ball.props['--orb-bass']}`);
+  assert.ok(beat > 10, 'lee el pulso en cada muestra');
+  d.audio.paused = true; d.audio.dispatchEvent(new Event('pause'));
+  assert.equal(orb.running, false, 'en pausa se detiene');
+  assert.equal(d.frames.size, 0);
+});
+
+test('V3: un toque despierta la bola ~1.5 s aunque esté en pausa; oculta o con movimiento reducido lo ignora', () => {
+  const d = fakeDOM();
+  d.ball.getBoundingClientRect = () => ({ left: 100, top: 100, width: 200, height: 200 });
+  const orb = createOrbVisualizer({ player: d.player, audio: d.audio, clock: d.clock, getPulse: () => ({ active: false }) });
+  assert.equal(orb.impulse(200, 200), false, 'bola oculta (portada): no hace nada');
+  orb.setEnabled(true); d.player.classList.add('open');
+  assert.equal(orb.running, false, 'en pausa no anima');
+  assert.equal(orb.impulse(200, 200), true);
+  assert.equal(orb.running, true, 'el toque la despierta');
+  for (let i = 0; i < 60; i++) d.tick(1000 / 60);
+  assert.equal(orb.running, true, 'sigue a 1 s');
+  for (let i = 0; i < 40; i++) d.tick(1000 / 60);
+  assert.equal(orb.running, false, 'se vuelve a dormir sola');
+  assert.equal(d.frames.size, 0, 'sin rAF colgando');
+  assert.equal(orb.impulse(NaN, 1), false);
+  d.motion.matches = true; assert.equal(orb.impulse(150, 150), false, 'movimiento reducido');
+});
+
+test('V3: un toque sobre la bola no reescribe el botón (si no, el click del botón se pierde)', () => {
+  const d = fakeDOM();
+  d.ball.getBoundingClientRect = () => ({ left: 0, top: 0, width: 100, height: 100 });
+  let writes = 0, html = '';
+  Object.defineProperty(d.button, 'innerHTML', { get: () => html, set: (v) => { writes++; html = v; } });
+  const orb = createOrbVisualizer({ player: d.player, audio: d.audio, clock: d.clock, getPulse: () => ({ active: false }) });
+  orb.setEnabled(true); d.player.classList.add('open');
+  const before = writes;
+  for (let i = 0; i < 5; i++) orb.impulse(50, 50);
+  orb.sync(); orb.sync();
+  assert.equal(writes, before, 'sin cambios de estado, el botón no se toca');
+  orb.setEnabled(false); assert.equal(writes, before + 1, 'cambia de estado: se repinta una vez');
 });

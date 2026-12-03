@@ -1,8 +1,14 @@
 import { createSmokeRenderer } from './smoke-renderer.js';
 import { applyOrbPalette, paletteFromImage, createBeatDetector, createRipples, DEFAULT_PALETTE } from './orb-fluid.js';
+import { createBeatFollower } from './pulse.js';
 
-// ISyMusic — Bola bailarina V2. Consumidor solo-visual del grafo DSP existente:
-// no crea AudioContext, no toca la ruta de audio, no conecta nada a destination.
+// ISyMusic — Bola bailarina V3. Dos fuentes, ambas solo-visuales:
+//  · getPulse(): el pulso precalculado de la canción (pulse.js) leído con audio.currentTime. Es la
+//    fuente normal de la PWA: no necesita Web Audio en vivo, así que funciona con FEATURES.dsp=false.
+//  · attach(analyser): FFT del grafo DSP si algún día vuelve (o en la app nativa). Si está, manda.
+// No crea AudioContext, no toca la ruta de audio, no conecta nada a destination.
+// Toques: impulse(clientX, clientY) empuja el humo y suelta tinta donde cae el dedo; despierta la
+// bola ~1.5 s aunque la música esté en pausa.
 // Presupuesto: muestreo FFT y pintura limitados a MAX_HZ, cero asignaciones por frame,
 // parada total cuando el reproductor está cerrado, en pausa, oculto o con movimiento reducido.
 
@@ -34,9 +40,10 @@ export function smooth(prev, next, attack = 0.55, release = 0.14) {
   return prev + (next - prev) * (next > prev ? attack : release);
 }
 
-export function orbCanAnimate({ enabled, visible, playing, open, reduced, running }) {
-  return enabled && visible && playing && open && !reduced && running;
+export function orbCanAnimate({ enabled, visible, playing, open, reduced, running, awake = false }) {
+  return enabled && visible && (playing || awake) && open && !reduced && running;
 }
+export const TAP_AWAKE_MS = 1500;
 
 /** ¿Toca muestrear en este frame? Limita a maxHz independientemente de la tasa de rAF. */
 export function dueFrame(now, last, maxHz = MAX_HZ) { return now - last >= 1000 / maxHz - 1; }
@@ -47,7 +54,7 @@ const PREF = 'isymusic.orb';
 const readPref = () => { try { return localStorage.getItem(PREF) === '1'; } catch { return false; } };
 const writePref = (v) => { try { localStorage.setItem(PREF, v ? '1' : '0'); } catch {} };
 
-export function createOrbVisualizer({ player, audio, onNeedDSP = () => {}, clock = () => performance.now(), live = () => true }) {
+export function createOrbVisualizer({ player, audio, onNeedDSP = () => {}, clock = () => performance.now(), live = () => true, getPulse = null }) {
   const button = player.querySelector('.orb-toggle');
   const panel = player.querySelector('.p-orb');
   const ball = panel.querySelector('.orb-ball');
@@ -55,7 +62,9 @@ export function createOrbVisualizer({ player, audio, onNeedDSP = () => {}, clock
   const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
   let analyser = null, context = null, bins = null, reader = null, frame = null, enabled = readPref(), last = 0;
   const raw = { bass: 0, mid: 0, high: 0 }, energy = { bass: 0, mid: 0, high: 0 };
-  const beats = createBeatDetector(), ripples = createRipples(ball);
+  const beats = createBeatDetector(), ripples = createRipples(ball), followBeat = createBeatFollower();
+  let awakeUntil = -Infinity;
+  const hasSource = () => !!analyser || typeof getPulse === 'function';
   let paletteEpoch = 0, currentPalette = DEFAULT_PALETTE, fluid = null, fluidUnavailable = false;
   const stats = { samples: 0, workMs: 0, maxWorkMs: 0, since: 0 };
 
@@ -73,10 +82,12 @@ export function createOrbVisualizer({ player, audio, onNeedDSP = () => {}, clock
     if (halo) halo.style.setProperty('--orb-high', energy.high.toFixed(3));
   }
   function allowed() {
-    return orbCanAnimate({ enabled: enabled && !!analyser, visible: !document.hidden,
+    return orbCanAnimate({ enabled: enabled && hasSource(), visible: !document.hidden,
       playing: !audio.paused && !audio.ended && !audio.seeking,
       open: player.classList.contains('open'), reduced: motion.matches,
-      running: context?.state === 'running' && live() }); // live: el audio audible pasa por el grafo
+      awake: clock() < awakeUntil,
+      // Con analizador: el audio audible debe pasar por el grafo. Con pulso: siempre hay datos.
+      running: analyser ? context?.state === 'running' && live() : true });
   }
   function stop() {
     if (frame !== null) cancelAnimationFrame(frame);
@@ -93,9 +104,17 @@ export function createOrbVisualizer({ player, audio, onNeedDSP = () => {}, clock
     if (dueFrame(now, last)) {
       last = now;
       const t0 = clock();
-      analyser.getByteFrequencyData(bins);
-      reader.read(bins, raw);
-      if (beats.update(raw.bass, now)) { if (fluid) fluid.kick(); else ripples.hit(); }
+      if (analyser) {
+        analyser.getByteFrequencyData(bins);
+        reader.read(bins, raw);
+        if (beats.update(raw.bass, now)) { if (fluid) fluid.kick(); else ripples.hit(); }
+      } else {
+        const o = audio.paused ? null : getPulse();
+        if (o?.active) { raw.bass = o.bass; raw.mid = o.mid; raw.high = o.high; }
+        else raw.bass = raw.mid = raw.high = 0;
+        const hit = followBeat(o);
+        if (hit) { if (fluid) fluid.kick(0.45 + hit * 0.75); else ripples.hit(); }
+      }
       if (fluid) { fluid.step(1 / MAX_HZ); fluid.render(); }
       energy.bass = smooth(energy.bass, raw.bass); energy.mid = smooth(energy.mid, raw.mid); energy.high = smooth(energy.high, raw.high);
       paint();
@@ -104,20 +123,26 @@ export function createOrbVisualizer({ player, audio, onNeedDSP = () => {}, clock
     frame = requestAnimationFrame(draw);
   }
   function sync() {
-    const dsp = !!analyser;
-    const showing = enabled && dsp;
-    button.disabled = false;
-    button.innerHTML = showing ? `${ICON_COVER}<span>Portada</span>` : `${ICON_ORB}<span>Visualizador</span>`;
-    button.setAttribute('aria-pressed', String(showing));
-    button.setAttribute('aria-label', showing ? 'Mostrar portada' : (dsp ? 'Mostrar visualizador' : 'Visualizador: requiere Modo DSP'));
-    button.classList.toggle('needs-dsp', !dsp);
+    const source = hasSource();
+    const showing = enabled && source;
+    // Solo se repinta el botón si cambia: reescribir su innerHTML entre pointerdown y click (un
+    // toque llama a sync) quita del DOM el nodo pulsado y el navegador pierde el click.
+    const look = `${showing}|${source}`;
+    if (button.dataset.look !== look) {
+      button.dataset.look = look;
+      button.disabled = false;
+      button.innerHTML = showing ? `${ICON_COVER}<span>Portada</span>` : `${ICON_ORB}<span>Visualizador</span>`;
+      button.setAttribute('aria-pressed', String(showing));
+      button.setAttribute('aria-label', showing ? 'Mostrar portada' : (source ? 'Mostrar visualizador' : 'Visualizador: requiere Modo DSP'));
+      button.classList.toggle('needs-dsp', !source);
+    }
     panel.hidden = !showing;
     player.classList.toggle('orb-on', showing);
     if (allowed()) { if (frame === null) { ensureFluid(); panel.classList.add('live'); frame = requestAnimationFrame(draw); } }
     else stop();
   }
   button.addEventListener('click', () => {
-    if (!analyser) return onNeedDSP();
+    if (!hasSource()) return onNeedDSP();
     enabled = !enabled; writePref(enabled); sync();
   });
   for (const event of ['play', 'playing', 'pause', 'ended', 'seeking', 'seeked', 'emptied']) audio.addEventListener(event, sync);
@@ -136,6 +161,28 @@ export function createOrbVisualizer({ player, audio, onNeedDSP = () => {}, clock
       if (epoch === paletteEpoch) { currentPalette = palette; applyOrbPalette(panel, palette); if (fluid) { fluid.setPalette(palette); fluid.render(); } }
     },
     get attached() { return !!analyser; },
+    get source() { return analyser ? 'fft' : (typeof getPulse === 'function' ? 'pulse' : 'none'); },
+    get showing() { return enabled && hasSource(); },
+    /** Toque en pantalla (coordenadas de cliente). Solo actúa si la bola está a la vista. */
+    impulse(clientX, clientY, strength = 1) {
+      if (!(enabled && hasSource()) || panel.hidden || motion.matches) return false;
+      const rect = ball.getBoundingClientRect?.();
+      if (!rect?.width || !Number.isFinite(clientX) || !Number.isFinite(clientY)) return false;
+      const s = Math.max(0, Math.min(1, strength));
+      // Fuera de la bola el golpe llega desde el borde más cercano (acotado al interior).
+      let x = (clientX - rect.left) / rect.width - 0.5, y = (clientY - rect.top) / rect.height - 0.5;
+      const d = Math.hypot(x, y), lim = 0.42;
+      if (d > lim) { x *= lim / d; y *= lim / d; }
+      awakeUntil = clock() + TAP_AWAKE_MS;
+      ensureFluid();
+      if (fluid) {
+        const N = fluid.simulation.size - 1, gx = (x + 0.5) * N, gy = (y + 0.5) * N;
+        fluid.splat(gx, gy, 0.9 * s, N * 0.09);
+        fluid.kick(0.9 * s, { x: gx, y: gy });
+      } else ripples.hit();
+      sync();
+      return true;
+    },
     get enabled() { return enabled; },
     setEnabled(v) { enabled = !!v; writePref(enabled); sync(); },
     get running() { return frame !== null; },
