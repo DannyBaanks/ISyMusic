@@ -1,1 +1,91 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="0" fill="#121214"/><g transform="translate(116 136)"><rect x="0" y="130" width="40" height="110" rx="8" fill="#ff4f6d"/><rect x="60" y="40" width="40" height="200" rx="8" fill="#ff8a2a"/><rect x="120" y="90" width="40" height="150" rx="8" fill="#ffd23f"/><rect x="180" y="0" width="40" height="240" rx="8" fill="#2fd36b"/><rect x="240" y="150" width="40" height="90" rx="8" fill="#38b6ff"/></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="46%" r="68%">
+      <stop offset="0%" stop-color="#221233"/>
+      <stop offset="55%" stop-color="#120c1b"/>
+      <stop offset="100%" stop-color="#09080d"/>
+    </radialGradient>
+    <radialGradient id="halo" cx="50%" cy="54%" r="48%">
+      <stop offset="0%" stop-color="#9c4dff" stop-opacity=".38"/>
+      <stop offset="55%" stop-color="#ff5e3a" stop-opacity=".16"/>
+      <stop offset="100%" stop-color="#09080d" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="catStroke" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#b26bff"/>
+      <stop offset="50%" stop-color="#ff5e3a"/>
+      <stop offset="100%" stop-color="#f5b841"/>
+    </linearGradient>
+    <linearGradient id="wave" x1="0%" y1="50%" x2="100%" y2="50%">
+      <stop offset="0%" stop-color="#68d8ff"/>
+      <stop offset="35%" stop-color="#f5b841"/>
+      <stop offset="70%" stop-color="#ff5e3a"/>
+      <stop offset="100%" stop-color="#c48aff"/>
+    </linearGradient>
+    <filter id="glow" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="8" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <filter id="waveGlow" x="-25%" y="-25%" width="150%" height="150%">
+      <feGaussianBlur stdDeviation="6" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+
+  <!-- Fondo oscuro full-bleed -->
+  <rect width="512" height="512" fill="url(#bg)"/>
+  <circle cx="256" cy="264" r="220" fill="url(#halo)"/>
+
+  <!-- Patitas de circuito inferiores estilo ISyMCP -->
+  <g stroke="url(#catStroke)" stroke-width="14" stroke-linecap="round" stroke-linejoin="round" fill="none">
+    <path d="M188 372 L188 410 L146 410"/>
+    <path d="M324 372 L324 410 L366 410"/>
+  </g>
+  <circle cx="136" cy="410" r="14" fill="#b26bff"/>
+  <circle cx="136" cy="410" r="6" fill="#fff7ee"/>
+  <circle cx="376" cy="410" r="14" fill="#f5b841"/>
+  <circle cx="376" cy="410" r="6" fill="#fff7ee"/>
+
+  <!-- Silueta del gato ISyMCP con relleno oscuro acústico y borde luminoso -->
+  <path
+    d="M116 172
+       L102 98 C100 84 114 76 126 84 L196 138
+       L316 138
+       L386 84 C398 76 412 84 410 98 L396 172
+       C416 196 426 226 426 262
+       C426 336 382 374 294 374
+       L218 374
+       C130 374 86 336 86 262
+       C86 226 96 196 116 172 Z"
+    fill="#151021"
+    stroke="url(#catStroke)"
+    stroke-width="16"
+    stroke-linejoin="round"
+    filter="url(#glow)"
+  />
+
+  <!-- Anillos concéntricos de cámara acústica dentro del rostro -->
+  <circle cx="256" cy="258" r="88" fill="none" stroke="#f5f0e8" stroke-opacity=".11" stroke-width="3"/>
+  <circle cx="256" cy="258" r="56" fill="none" stroke="#ff5e3a" stroke-opacity=".24" stroke-width="3"/>
+
+  <!-- Ondas sonoras fluidas (doble armónico) -->
+  <path
+    d="M126 258 C158 194, 194 194, 224 258 C254 322, 288 322, 318 258 C342 206, 366 218, 386 258"
+    fill="none"
+    stroke="url(#wave)"
+    stroke-width="18"
+    stroke-linecap="round"
+    filter="url(#waveGlow)"
+  />
+  <path
+    d="M144 258 C176 300, 212 300, 256 258 C300 216, 336 216, 368 258"
+    fill="none"
+    stroke="#fff7ee"
+    stroke-opacity=".5"
+    stroke-width="6"
+    stroke-linecap="round"
+  />
+
+  <!-- Núcleo resonante central -->
+  <circle cx="256" cy="258" r="16" fill="#ff5e3a"/>
+  <circle cx="256" cy="258" r="7" fill="#fff7ee"/>
+</svg>
