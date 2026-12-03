@@ -17,6 +17,7 @@ import { createExclusive, commitTrack } from './importer.js';
 import { installViewportFix } from './viewport.js';
 import { placeholderPeaks, waveMask, decodeLowRate, peaksFromChannels } from './wave.js';
 import { createSeekRibbon } from './seek-ribbon.js';
+import { createCoverFx } from './cover-fx.js';
 import { pulseFromChannels, createPulseReader, isPulse, PULSE_KEY } from './pulse.js';
 import { writeTags, applyLibraryEdit, remapIds, rehashTrack, resumeRehash } from './tag-write.js';
 import { validateCatalogBackup } from './backup.js';
@@ -851,6 +852,14 @@ const stageVis = createStageVisualizer({
   },
   getProgress: () => progressNow() / 100,
 });
+// La portada hecha del sistema en Órbita y Malla (cover-fx.js): la foto como materia y como grabado.
+const coverFx = createCoverFx({
+  art: $('.p-art', player),
+  cover: $('.p-cover', player),
+  getSignal: () => livePulse() || currentSignal,
+  getQuality: () => S.vis.quality,
+  getMaxFps: () => QUALITY_TIERS[S.vis.quality]?.maxFps ?? 30,
+});
 function applyVisualIdentity() {
   const root = document.documentElement;
   root.dataset.direction = S.vis.direction;
@@ -863,6 +872,7 @@ function applyVisualIdentity() {
   });
   stageVis.setEnvironment(S.vis.environment);
   stageVis.setQuality(S.vis.quality);
+  coverFx.setEnvironment(S.vis.environment);
   const envObj = ENV_BY_ID[S.vis.environment];
   const hSmall = $('#player header small');
   if (hSmall && envObj) hSmall.textContent = envObj.name.toUpperCase();
@@ -926,6 +936,7 @@ async function applyTrackAtmosphere(t, coverUrl = '') {
   const field = await analyzeCover(coverUrl, atm.palette);
   if (t && cur()?.id !== t.id) return;
   stageVis.setCoverField(field);
+  coverFx.setField(field);
   if (field?.stats) {
     player.style.setProperty('--cover-lum', field.stats.lum.toFixed(3));
     player.style.setProperty('--cover-contrast', field.stats.contrast.toFixed(3));
@@ -994,6 +1005,8 @@ player.addEventListener('pointerdown', (e) => {
   const r = stageEl.getBoundingClientRect();
   const [x, y] = pt;
   stageVis.impulse(x, y, e.pointerType === 'mouse' ? 0.85 : 1);
+  // Sobre la portada-materia (Órbita/Malla) el toque la mueve a ella; sin anillo encima.
+  if (coverFx.impulse(e.clientX, e.clientY, e.pointerType === 'mouse' ? 0.85 : 1)) return;
   // Sobre la bola el golpe es suyo; en el resto de la pantalla, anillo en el fondo.
   if (!orb.impulse(e.clientX, e.clientY) || !e.target.closest?.('.p-art')) tapRing(e.clientX - r.left, e.clientY - r.top);
 }, { passive: true });
@@ -1125,13 +1138,13 @@ const ribbon = createSeekRibbon({
 });
 
 function openPlayer() {
-  if (!cur()) return; player.scrollTop = 0; $('.p-main', player).scrollTop = 0; player.classList.add('open'); player.setAttribute('aria-hidden', 'false'); tick(); stageVis.setOpen(true); ribbon.setOpen(true); orb.sync();
+  if (!cur()) return; player.scrollTop = 0; $('.p-main', player).scrollTop = 0; player.classList.add('open'); player.setAttribute('aria-hidden', 'false'); tick(); stageVis.setOpen(true); ribbon.setOpen(true); coverFx.setOpen(true); orb.sync();
   requestAnimationFrame(syncStageOrigin); setTimeout(syncStageOrigin, 480); // tras la transición de entrada
   player.classList.toggle('stage-live', stageVis.running);
   let seen = false; try { seen = !!localStorage.getItem('isy.vis.dockSeen'); } catch {}
   player.classList.toggle('mode-hint', !seen);
 }
-function closePlayer() { player.classList.remove('open'); player.setAttribute('aria-hidden', 'true'); $('.p-sheet').hidden = true; setEnvDock(false); stageVis.setOpen(false); ribbon.setOpen(false); orb.sync(); }
+function closePlayer() { player.classList.remove('open'); player.setAttribute('aria-hidden', 'true'); $('.p-sheet').hidden = true; setEnvDock(false); stageVis.setOpen(false); ribbon.setOpen(false); coverFx.setOpen(false); orb.sync(); }
 
 function showQueue() {
   const sheet = $('.p-sheet'); sheet.hidden = false; sheet.dataset.kind = 'queue';
@@ -2232,5 +2245,5 @@ Object.defineProperty(window, 'ISyMusicDebug', { value: Object.freeze({
   loaded: () => ({ id: loader.loadedId, gen: loader.gen, cur: cur()?.id || null, title: cur()?.title || null }),
   update: () => ({ ...updater.st }), errors: () => ERRLOG.slice(), tracks: () => S.tracks.size, engine: () => engineText(), dspRoute: () => dsp.state(), features: () => ({ ...FEATURES }), eqSaved: () => ({ ...EQS }), queue: () => ({ ids: S.queue.slice(), qi: S.qi }), ytState: () => ({ mode: YT.state.mode, playing: YT.state.playing, playerState: YT.state.playerState, selected: YT.state.selected?.videoId || null, channel: YT.state.channel?.id || null }), lifecycleDiag: () => LIFE.exportSanitized(),
   c3dPick: (kind = 'library_artist') => const3d?.frontmost(kind) || null,
-  visual: () => ({ ...S.vis, ribbon: ribbon.stats(), stageRunning: stageVis.running, origin: stageVis.origin, coverStats: stageVis.coverStats, dockOpen: !envDock.hidden, constellation: const3d ? { ...const3d.stats(), selected: const3d.selected } : null, atmosphere: stageVis.atmosphere, signal: currentSignal, stage: stageVis.stats(), orbSource: orb.source, orbShowing: orb.showing, pulse: pulseReader.pulse ? { bpm: pulseReader.pulse.bpm, frames: pulseReader.pulse.n, onsets: pulseReader.pulse.onsetT.length } : null }),
+  visual: () => ({ ...S.vis, ribbon: ribbon.stats(), coverFx: coverFx.stats(), stageRunning: stageVis.running, origin: stageVis.origin, coverStats: stageVis.coverStats, dockOpen: !envDock.hidden, constellation: const3d ? { ...const3d.stats(), selected: const3d.selected } : null, atmosphere: stageVis.atmosphere, signal: currentSignal, stage: stageVis.stats(), orbSource: orb.source, orbShowing: orb.showing, pulse: pulseReader.pulse ? { bpm: pulseReader.pulse.bpm, frames: pulseReader.pulse.n, onsets: pulseReader.pulse.onsetT.length } : null }),
 }) });

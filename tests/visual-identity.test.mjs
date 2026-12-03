@@ -157,6 +157,7 @@ test('Ciclo de vida del StageVisualizer y aislamiento DSP: FEATURES.dsp sigue en
   const fakeCtx2d = {
     clearRect: () => calls.push('clear'),
     createRadialGradient: () => ({ addColorStop: () => {} }),
+    createLinearGradient: () => ({ addColorStop: () => {} }),
     fillRect: () => calls.push('fillRect'),
     beginPath: () => {},
     moveTo: () => {},

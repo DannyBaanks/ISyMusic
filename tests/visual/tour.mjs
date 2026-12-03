@@ -69,6 +69,13 @@ try {
     await page.mouse.click(box.x + box.width * 0.8, box.y + box.height * 0.16); await wait(220);
     await page.mouse.click(box.x + box.width * 0.2, box.y + box.height * 0.5); await wait(260);
     await shot(`04-env-${env}`);
+    if (env === 'deep_space' || env === 'editorial_minimal') { // portada hecha del sistema: reposo y toque encima
+      await wait(2500); await shot(`04-env-${env}-reposo`);
+      const cb = await page.locator('#player .p-cover').boundingBox();
+      await page.mouse.click(cb.x + cb.width * 0.62, cb.y + cb.height * 0.4); await wait(240);
+      await shot(`04-env-${env}-toque`);
+      console.log(env, JSON.stringify(await page.evaluate(() => ISyMusicDebug.visual().coverFx)));
+    }
   }
   await page.click('#player .p-mode'); await wait(500); await shot('03b-dock-abierto');
   await page.click('#player .p-env-dock [data-vis-env=plasma]'); await wait(400); await shot('03c-flash-plasma');

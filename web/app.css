@@ -266,8 +266,6 @@ details pre{white-space:pre-wrap;font-family:var(--mono)}
 #player:not(.playing) .p-cover{transform:scale(.93)}
 #player[data-env="obsidian"] .p-cover{border-radius:4px;box-shadow:0 26px 70px rgba(0,0,0,.85),0 0 0 1.5px color-mix(in srgb,var(--vis-c1) 45%,rgba(255,255,255,.2))}
 #player[data-env="chrome"] .p-cover{box-shadow:0 22px 60px rgba(0,0,0,.65),0 0 0 2px rgba(235,240,255,.45)}
-#player[data-env="deep_space"] .p-cover{border-radius:50%}
-#player[data-env="editorial_minimal"] .p-cover{border-radius:2px;box-shadow:12px 12px 0 rgba(0,0,0,.45),0 0 0 1px var(--tx)}
 .p-env-rail{display:flex;gap:6px;overflow-x:auto;margin:0 -6px 6px;padding:2px 6px 4px;scrollbar-width:none;flex-shrink:0}
 .p-env-rail::-webkit-scrollbar{display:none}
 .p-env-chip{flex:none;font-family:var(--mono);font-size:10.5px;letter-spacing:.04em;padding:5px 11px;border-radius:99px;background:rgba(15,14,22,.62);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);border:1px solid rgba(255,255,255,.12);color:var(--tx2);transition:background-color .18s,color .18s,border-color .18s}
@@ -515,10 +513,8 @@ body::before{content:"";position:fixed;left:0;right:0;top:0;height:var(--st);z-i
    · los lienzos dentro de cajas redondeadas se recortan con máscara (Safari compone el canvas aparte) */
 .cover img,.cover.gen::before{border-radius:inherit}
 .cover img{transform:translateZ(0)}
+/* Una sola forma de portada en todos los ambientes: el material cambia la foto, no el marco */
 #player{--cover-r:calc(var(--r) + 4px)}
-#player[data-env="obsidian"]{--cover-r:4px}
-#player[data-env="deep_space"]{--cover-r:50%}
-#player[data-env="editorial_minimal"]{--cover-r:2px}
 #player .p-cover,#player[data-env] .p-cover{border-radius:var(--cover-r)}
 .p-orb{border-radius:var(--cover-r);isolation:isolate}
 .p-monolith-halo{border-radius:var(--cover-r)}
@@ -526,8 +522,6 @@ body::before{content:"";position:fixed;left:0;right:0;top:0;height:var(--st);z-i
 .const-stage,.atelier-hero{isolation:isolate;-webkit-mask-image:-webkit-radial-gradient(white,black);mask-image:radial-gradient(white,black)}
 #mini,.orb-toggle,.p-env-chip,.p-mode,.p-env-dock,.row.mosaic-card .mosaic-badge,.row.mosaic-card .dur{isolation:isolate;transform:translateZ(0)}
 .row.vinyl-card,.row.mosaic-card{isolation:isolate}
-/* En Órbita la portada es redonda: el botón Visualizador se centra debajo en vez de salirse por la esquina */
-#player[data-env="deep_space"] .orb-toggle{right:50%;transform:translate(50%,0) translateZ(0);bottom:-4px}
 
 /* ---------- Escenario ---------- */
 /* El anillo CSS genérico solo hace falta sin animación de fondo: cada material ya responde a su modo */
@@ -604,3 +598,10 @@ body.c3d-lock #tabs,body.c3d-lock #mini{visibility:hidden}
   .p-mode-flash.show{animation:none;opacity:1}
 }
 .chip.env-chip{display:inline-flex;align-items:center;gap:6px}.chip.env-chip svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+
+/* ---------- Portada hecha del sistema (cover-fx.js): Órbita = materia, Malla = grabado ---------- */
+.p-cover-fx{position:absolute;left:-22%;top:-22%;width:144%;height:144%;pointer-events:none;z-index:0}
+.p-art .p-cover{transition:opacity .45s ease}
+.p-art.fx-on .p-cover{opacity:0;box-shadow:none}
+.p-art.fx-on .p-monolith-halo{opacity:0}
+.p-orb:not([hidden]) ~ .p-cover-fx{display:none}

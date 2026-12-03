@@ -4,7 +4,11 @@
 //   · surface  — lienzo 128×128 (potencia de dos: mipmaps en WebGL1) que los shaders refractan/reflejan
 //   · grid     — rejilla G×G de RGB y luminancia que los motores 2D muestrean (tinta, trazos, relieve)
 //   · stats    — luz media, contraste, saturación, temperatura, energía de bordes y centro de masa luminosa
+//   · program  — la portada como programa (cover-program.js): flujo, bordes, figura, regiones, átomos
+//   · image    — la portada recortada a cuadrado en alta resolución (≤ 512 px) para dibujarla nítida
 // Sin portada se sintetiza una a partir de la paleta (degradados), así el resto del sistema no se ramifica.
+
+import { programFromPixels, PROGRAM_SIZE } from './cover-program.js';
 
 export const GRID = 48;
 export const SURFACE = 128;
@@ -90,7 +94,7 @@ function paintSynthetic(ctx, size, palette) {
   ctx.fillStyle = r; ctx.fillRect(0, 0, size, size);
 }
 
-function fromSurface(surface, synthetic) {
+function fromSurface(surface, synthetic, image = null) {
   const small = makeCanvas(GRID, GRID);
   const sctx = small?.getContext('2d', { willReadFrequently: true });
   if (!sctx) return null;
@@ -101,7 +105,12 @@ function fromSurface(surface, synthetic) {
     rgb[i * 3] = px[k]; rgb[i * 3 + 1] = px[k + 1]; rgb[i * 3 + 2] = px[k + 2];
     lum[i] = (0.2126 * px[k] + 0.7152 * px[k + 1] + 0.0722 * px[k + 2]) / 255;
   }
-  return Object.freeze({ surface, size: GRID, rgb, lum, stats: coverStatsFromPixels(px, GRID, GRID), synthetic, version: Date.now() });
+  let program = null;
+  try {
+    const pc = makeCanvas(PROGRAM_SIZE, PROGRAM_SIZE), pctx = pc?.getContext('2d', { willReadFrequently: true });
+    if (pctx) { pctx.drawImage(image || surface, 0, 0, PROGRAM_SIZE, PROGRAM_SIZE); program = programFromPixels(pctx.getImageData(0, 0, PROGRAM_SIZE, PROGRAM_SIZE).data, PROGRAM_SIZE); }
+  } catch { program = null; }
+  return Object.freeze({ surface, image: image || surface, program, size: GRID, rgb, lum, stats: coverStatsFromPixels(px, GRID, GRID), synthetic, version: Date.now() });
 }
 
 /**
@@ -112,17 +121,21 @@ export async function analyzeCover(url, palette = ['#ff5e3a', '#7b3fe4', '#14213
   const surface = makeCanvas(SURFACE, SURFACE);
   const ctx = surface?.getContext('2d');
   if (!ctx) return null;
-  let synthetic = true;
+  let synthetic = true, hi = null;
   if (url && url.startsWith('blob:') && typeof Image === 'function') {
     try {
       const img = new Image();
       await new Promise((ok, ko) => { img.onload = ok; img.onerror = ko; img.src = url; });
       // Recorte centrado a cuadrado (portadas no cuadradas de YouTube/vídeo).
       const s = Math.min(img.naturalWidth || img.width, img.naturalHeight || img.height) || 1;
-      ctx.drawImage(img, ((img.naturalWidth || img.width) - s) / 2, ((img.naturalHeight || img.height) - s) / 2, s, s, 0, 0, SURFACE, SURFACE);
+      const sx = ((img.naturalWidth || img.width) - s) / 2, sy = ((img.naturalHeight || img.height) - s) / 2;
+      ctx.drawImage(img, sx, sy, s, s, 0, 0, SURFACE, SURFACE);
+      const big = Math.min(512, s);
+      hi = makeCanvas(big, big);
+      hi?.getContext('2d')?.drawImage(img, sx, sy, s, s, 0, 0, big, big);
       synthetic = false;
     } catch { synthetic = true; }
   }
   if (synthetic) paintSynthetic(ctx, SURFACE, palette);
-  try { return fromSurface(surface, synthetic); } catch { return null; }
+  try { return fromSurface(surface, synthetic, hi); } catch { return null; }
 }
