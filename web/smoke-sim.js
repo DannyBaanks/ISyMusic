@@ -109,8 +109,12 @@ export function createSmokeSimulation({ size = 64, amount = 1 } = {}) {
     }
     return { x: bx, y: by, density: Math.max(0, best / 6) };
   }
-  function kick(strength = 1) {
-    const impact = densest(), power = Math.max(0, Math.min(2, Number.isFinite(strength) ? strength : 0));
+  /** Golpe radial. Sin `at` nace en la nube más densa (beat); con `at` {x,y} en celdas, donde se tocó. */
+  function kick(strength = 1, at = null) {
+    const power = Math.max(0, Math.min(2, Number.isFinite(strength) ? strength : 0));
+    const impact = at && Number.isFinite(at.x) && Number.isFinite(at.y)
+      ? { x: Math.max(1, Math.min(n - 2, at.x)), y: Math.max(1, Math.min(n - 2, at.y)), density: 1 }
+      : densest();
     if (!power || impact.density < .005) return impact;
     const span = n * .27;
     for (let y = 1; y < n - 1; y++) for (let x = 1; x < n - 1; x++) {
@@ -122,5 +126,16 @@ export function createSmokeSimulation({ size = 64, amount = 1 } = {}) {
     wall(u, v);
     return impact;
   }
-  return { size: n, mask, dyes, u, v, step, kick, densest, setAmount(value) { if (Number.isFinite(value)) emission = Math.max(0, Math.min(2, value)); } };
+  /** Inyecta tinta gaussiana en (x,y) celdas; el color se reparte entre las tres tintas. */
+  function splat(x, y, amount = .8, radius = n * .08, mix = [1, .5, .35]) {
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !(amount > 0)) return;
+    const r2 = Math.max(1, radius * radius), x0 = Math.max(1, Math.floor(x - radius * 3)), x1 = Math.min(n - 2, Math.ceil(x + radius * 3));
+    const y0 = Math.max(1, Math.floor(y - radius * 3)), y1 = Math.min(n - 2, Math.ceil(y + radius * 3));
+    for (let yy = y0; yy <= y1; yy++) for (let xx = x0; xx <= x1; xx++) {
+      const i = xx + yy * n; if (!mask[i]) continue;
+      const g = Math.exp(-((xx - x) ** 2 + (yy - y) ** 2) / r2) * Math.min(2, amount);
+      for (let c = 0; c < 3; c++) dyes[c][i] = Math.min(1.5, dyes[c][i] + g * mix[c]);
+    }
+  }
+  return { size: n, mask, dyes, u, v, step, kick, splat, densest, setAmount(value) { if (Number.isFinite(value)) emission = Math.max(0, Math.min(2, value)); } };
 }

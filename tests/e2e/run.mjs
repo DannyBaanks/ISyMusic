@@ -29,7 +29,8 @@ if (!existsSync(join(OLD, 'sw.js'))) throw new Error('Falta fixture de migració
 // audio sintético
 const aud = join(tmp, 'audio'); mkdirSync(aud);
 const ff = (...a) => execFileSync('ffmpeg', ['-v', 'error', '-y', ...a]);
-ff('-f', 'lavfi', '-i', 'sine=f=110:d=40', '-f', 'lavfi', '-i', 'sine=f=3000:d=40', '-filter_complex', 'amix=inputs=2', '-i', join(ROOT, 'web/icons/icon-512.png'), '-map', '0', '-map', '2', '-c:a', 'aac', '-c:v', 'png', '-disposition:v', 'attached_pic',
+// Tono Grave lleva un bombo a 120 BPM (55 Hz con caída) para medir el pulso real en el navegador.
+ff('-f', 'lavfi', '-i', 'aevalsrc=0.25*sin(2*PI*110*t)+0.75*exp(-mod(t\\,0.5)*14)*sin(2*PI*55*t):d=40', '-f', 'lavfi', '-i', 'sine=f=3000:d=40', '-filter_complex', 'amix=inputs=2', '-i', join(ROOT, 'web/icons/icon-512.png'), '-map', '0', '-map', '2', '-c:a', 'aac', '-c:v', 'png', '-disposition:v', 'attached_pic',
   '-metadata', 'title=Tono Grave', '-metadata', 'artist=Sintético', '-metadata', 'album=QA V2', join(aud, 'tono-grave.m4a'));
 ff('-f', 'lavfi', '-i', 'sine=f=880:d=40', '-metadata', 'title=Tono Agudo', '-metadata', 'artist=Sintético', join(aud, 'tono-agudo.mp3'));
 ff('-f', 'lavfi', '-i', 'sine=f=440:d=40', '-metadata', 'title=Tono Medio', '-metadata', 'artist=Sintético', join(aud, 'tono-medio.mp3'));
@@ -101,7 +102,31 @@ try {
   await page.click('.row[data-play] >> text=Tono Grave'); await page.waitForFunction(() => { const a = document.querySelector('#audio'); return a.currentTime > 0.3 && !a.paused; }, null, { timeout: 10000 });
   check('reproduce M4A sintético (modo directo)', true, await dbg(() => ISyMusicDebug.engine()));
   await page.click('#mini'); await settle(700); await shot(page, '02-reproductor');
-  check('PWA sin DSP: no hay botón Visualizador en el reproductor', (await page.locator('.orb-toggle').count()) === 0);
+  // Motor visual: el pulso se calcula del audio real (sin Web Audio en vivo) y mueve fondo y bola.
+  await page.waitForFunction(() => ISyMusicDebug.visual().pulse, null, { timeout: 15000 }).catch(() => {});
+  await settle(2500);
+  const VIS = await dbg(() => ({ ...ISyMusicDebug.visual(), dsp: ISyMusicDebug.features().dsp }));
+  check('pulso real calculado (bombo 120 BPM) y el fondo sigue sus golpes sin DSP', VIS.pulse && [60, 120, 240].some((b) => Math.abs(VIS.pulse.bpm - b) < 3) && VIS.pulse.onsets >= 60 && VIS.stageRunning && VIS.stage.beats >= 3 && VIS.dsp === false,
+    JSON.stringify({ pulse: VIS.pulse, stage: VIS.stage, quality: VIS.quality, env: VIS.environment, tag: await page.locator('[data-signal-tag]').textContent() }));
+  const box = await page.locator('#player').boundingBox();
+  await page.mouse.click(box.x + box.width * 0.82, box.y + box.height * 0.2); await settle(260);
+  await shot(page, '02b-toque-fondo');
+  check('tocar el reproductor lanza onda en el fondo', (await dbg(() => ISyMusicDebug.visual().stage.taps)) >= 1);
+  check('botón Visualizador disponible sin DSP (bola con pulso)', (await page.locator('.orb-toggle').count()) === 1 && !(await page.locator('.orb-toggle').evaluate((b) => b.classList.contains('needs-dsp'))));
+  await page.click('.orb-toggle'); await settle(1200);
+  const ORB = await dbg(() => ({ v: ISyMusicDebug.visual(), bass: getComputedStyle(document.querySelector('.orb-ball')).getPropertyValue('--orb-bass'), live: document.querySelector('.p-orb').classList.contains('live'), fluid: document.querySelector('.orb-ball').classList.contains('fluid-ready') }));
+  check('bola bailarina visible, viva y moviéndose con el pulso', ORB.v.orbShowing && ORB.v.orbSource === 'pulse' && ORB.live && ORB.fluid && parseFloat(ORB.bass) > 0, JSON.stringify({ bass: ORB.bass, live: ORB.live, fluid: ORB.fluid }));
+  const ob = await page.locator('.orb-ball').boundingBox();
+  await page.mouse.click(ob.x + ob.width * 0.3, ob.y + ob.height * 0.35); await settle(250);
+  await shot(page, '02c-bola-toque');
+  await page.click('.orb-toggle'); await settle(300); // vuelve a portada para el resto del recorrido
+  check('la bola vuelve a portada', !(await dbg(() => ISyMusicDebug.visual().orbShowing)));
+  // Humo: los golpes del bombo lo empujan y un toque suelta tinta donde cae el dedo.
+  await page.click('[data-vis-env=procedural_smoke]'); await settle(1500);
+  await page.mouse.click(box.x + box.width * 0.78, box.y + box.height * 0.3); await settle(350);
+  await shot(page, '02d-humo-toque');
+  check('ambiente Humo: anima con el pulso y recibe el toque', await dbg(() => { const v = ISyMusicDebug.visual(); return v.environment === 'procedural_smoke' && v.stageRunning && v.stage.taps >= 2; }));
+  await page.click('[data-vis-env=liquid_crystal]'); await settle(200);
   await page.click('#player [data-act=close]'); await settle(500);
   // Fila que suena: con el reproductor abierto, el tiempo se pintaba DENTRO de la fila (bug «0:02»).
   await page.waitForFunction(() => document.querySelector('.row.cur .wave.real'), null, { timeout: 12000 }).catch(() => {});

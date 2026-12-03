@@ -44,5 +44,5 @@ export function createSmokeRenderer(canvas, { size = 80 } = {}) {
     ctx.putImageData(image, 0, 0);
   }
   setPalette(DEFAULT_PALETTE); render();
-  return { step: (dt) => sim.step(dt), kick: (strength) => sim.kick(strength), setAmount: (amount) => sim.setAmount(amount), setPalette, render, simulation: sim };
+  return { step: (dt) => sim.step(dt), kick: (strength, at) => sim.kick(strength, at), splat: (x, y, amount, radius) => sim.splat(x, y, amount, radius), setAmount: (amount) => sim.setAmount(amount), setPalette, render, simulation: sim };
 }

@@ -82,16 +82,24 @@ export function waveMask(peaks) {
   return `url('data:image/svg+xml,${encodeURIComponent(svg)}')`;
 }
 
-/** Decodifica el audio a 8 kHz mono y devuelve los picos, o null si el navegador no puede. */
-export async function computePeaks(blob, { n = WAVE_POINTS, Offline = globalThis.OfflineAudioContext || globalThis.webkitOfflineAudioContext } = {}) {
+export const DECODE_RATE = 8000;
+
+/** Decodifica a 8 kHz (OfflineAudioContext: no suena ni toca la ruta de audio). null si no se puede. */
+export async function decodeLowRate(blob, { Offline = globalThis.OfflineAudioContext || globalThis.webkitOfflineAudioContext } = {}) {
   if (!blob || !Offline || blob.size > WAVE_MAX_BYTES) return null;
   const buf = await blob.arrayBuffer();
-  const ctx = new Offline(1, 8000, 8000);
+  const ctx = new Offline(1, DECODE_RATE, DECODE_RATE);
   const audio = await new Promise((res, rej) => {
     const p = ctx.decodeAudioData(buf, res, rej);
     if (p && typeof p.then === 'function') p.then(res, rej);
   });
   const chans = [];
   for (let c = 0; c < Math.min(2, audio.numberOfChannels); c++) chans.push(audio.getChannelData(c));
-  return peaksFromChannels(chans, n);
+  return { channels: chans, sampleRate: audio.sampleRate || DECODE_RATE };
+}
+
+/** Decodifica a 8 kHz mono y devuelve los picos, o null si el navegador no puede. */
+export async function computePeaks(blob, { n = WAVE_POINTS, Offline } = {}) {
+  const d = await decodeLowRate(blob, Offline ? { Offline } : undefined);
+  return d ? peaksFromChannels(d.channels, n) : null;
 }

@@ -17,7 +17,7 @@ const INTEGRITY = {};
 // @@INTEGRITY_END@@
 const P = 'isymusic-shell-';
 const V = BUILD.cache;
-const SHELL = ['index.html', 'app.css', 'app.js', 'backup.js', 'build-info.js', 'build.json', 'db.js', 'meta.js', 'enrich.js', 'discovery.js', 'orb.js', 'orb-fluid.js', 'orb-fluid.css', 'smoke-sim.js', 'smoke-renderer.js', 'dsp-route.js', 'features.js', 'viewport.js', 'playback.js', 'mb-cache.js', 'itunes.js', 'sources.js', 'wave.js', 'update.js', 'importer.js', 'tag-write.js', 'ipa-link.js', 'longpress.js', 'queue-ops.js', 'dupes.js', 'youtube-official.js', 'youtube-ui.js', 'companion-m0b.js', 'screen-catalog.js', 'manifest.webmanifest', 'guia-discovery.html', 'guide/discovery-conectar.png', 'icons/icon.svg', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
+const SHELL = ['index.html', 'app.css', 'app.js', 'backup.js', 'build-info.js', 'build.json', 'db.js', 'meta.js', 'enrich.js', 'discovery.js', 'orb.js', 'orb-fluid.js', 'orb-fluid.css', 'smoke-sim.js', 'smoke-renderer.js', 'dsp-route.js', 'features.js', 'viewport.js', 'playback.js', 'mb-cache.js', 'itunes.js', 'sources.js', 'wave.js', 'pulse.js', 'update.js', 'importer.js', 'tag-write.js', 'ipa-link.js', 'longpress.js', 'queue-ops.js', 'dupes.js', 'youtube-official.js', 'youtube-ui.js', 'bg-lab.js', 'lab.html', 'lab.js', 'visual-identity.js', 'companion-m0b.js', 'screen-catalog.js', 'manifest.webmanifest', 'guia-discovery.html', 'guide/discovery-conectar.png', 'icons/icon.svg', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 const SCOPE = new URL(self.registration.scope);
 const inScope = (u) => u.origin === SCOPE.origin && u.pathname.startsWith(SCOPE.pathname);
 const LEGACY = /^isymusic-shell-v\d+$/;
@@ -80,8 +80,8 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(req.url);
   if (!inScope(url)) return;
   const rel = url.pathname.slice(SCOPE.pathname.length);
-  // Sondeo explícito del build publicado: siempre red, nunca caché.
-  if (rel === 'build.json' && url.searchParams.has('probe')) return;
+  // Sondeo explícito del build publicado o rutas de API: siempre red, nunca caché.
+  if ((rel === 'build.json' && url.searchParams.has('probe')) || rel.startsWith('api/')) return;
   if (req.mode === 'navigate' && (rel === '' || rel === 'index.html')) {
     e.respondWith(caches.open(V).then(async (c) => (await c.match('index.html')) || fetch(req)));
     return;
