@@ -18,6 +18,7 @@ import { installViewportFix } from './viewport.js';
 import { placeholderPeaks, waveMask, computePeaks } from './wave.js';
 import { writeTags, applyLibraryEdit, remapIds, rehashTrack, resumeRehash } from './tag-write.js';
 import { validateCatalogBackup } from './backup.js';
+import { createYoutubeUI } from './youtube-ui.js';
 
 installViewportFix(); // alto real de la PWA en iPhone (ver viewport.js)
 setDbBlockedHandler((msg) => toast(msg));
@@ -358,11 +359,15 @@ function renderSub() {
 }
 
 function renderSearch() {
-  let h = `<h1>Buscar</h1><div class="searchbox"><label>${'<svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>'}<input id="q" type="search" placeholder="Canciones, artistas, álbumes" value="${esc(S.q)}" autocomplete="off" autocorrect="off" spellcheck="false"></label></div><div id="results"></div>`;
+  const isYt = YT.state.mode === 'youtube';
+  const ph = isYt ? 'Buscar en YouTube o pegar enlace' : 'Canciones, artistas, álbumes';
+  const val = isYt ? YT.state.query : S.q;
+  let h = `<h1>Buscar</h1><div class="chips" role="tablist" aria-label="Origen de búsqueda"><button type="button" class="chip${!isYt ? ' on' : ''}" role="tab" aria-selected="${!isYt}" data-search-src="local">Local</button><button type="button" class="chip${isYt ? ' on' : ''}" role="tab" aria-selected="${isYt}" data-search-src="youtube">YouTube</button></div><div class="searchbox"><form id="qform"><label>${'<svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>'}<input id="q" type="search" placeholder="${ph}" value="${esc(val)}" autocomplete="off" autocorrect="off" spellcheck="false">${isYt ? `<button type="submit" class="yt-go">Ir</button>` : ''}</label></form></div><div id="results"></div>`;
   return h;
 }
 function renderResults() {
   const box = $('#results'); if (!box) return;
+  if (YT.state.mode === 'youtube') { box.innerHTML = YT.renderPanel(); return; }
   const q = norm(S.q);
   if (!q) {
     const g = groupBy('artist').slice(0, 30);
@@ -424,6 +429,7 @@ async function renderSettings() {
     <div class="it"><b>Sincronización directa</b><span>Próximamente</span></div>
     <div class="it" style="display:block;color:var(--tx2);font-size:13px">Por ahora: iLoader Music deja la carpeta <b style="color:var(--tx)">Música</b> en tu iPhone; aquí la importas con «Importar música» (seleccionar todo). Reimportar sólo añade canciones nuevas.</div>
   </div>
+  ${YT.renderSettingsGroup()}
   <div class="gtitle">Respaldo</div>
   <div class="group">
     <button class="it" data-act="export"><b>Exportar catálogo</b><span>Favoritos, playlists, historial</span></button>
@@ -943,6 +949,17 @@ document.addEventListener('click', async (e) => {
   }
   const op = e.target.closest('[data-open]'); if (op) { S.sub = { kind: op.dataset.open, key: op.dataset.key }; S.tab = S.tab === 'home' || S.tab === 'search' ? 'library' : S.tab; return render(); }
   const ep = e.target.closest('[data-eqp]'); if (ep && PRESETS[ep.dataset.eqp]) { EQS.preset = ep.dataset.eqp; EQS.gains = PRESETS[EQS.preset].slice(); EQS.preamp = Math.min(0, -Math.max(...EQS.gains)); applyEQ(); saveEQ(); return render(true); }
+  const ssrc = e.target.closest('[data-search-src]');
+  if (ssrc) {
+    const nextMode = ssrc.dataset.searchSrc;
+    if (YT.state.mode !== nextMode) {
+      if (nextMode === 'local') YT.destroyPlayer();
+      YT.state.mode = nextMode;
+      render();
+    }
+    return;
+  }
+  if (YT.handleClick(e, { goSettings: () => { S.tab = 'settings'; render(); } })) return;
   const sg = e.target.closest('[data-seg]'); if (sg) { S.libSeg = sg.dataset.seg; return render(); }
   if (e.target.closest('#mini') && !e.target.closest('[data-act]')) return openPlayer();
   const a = e.target.closest('[data-act]'); if (!a) return;
@@ -1069,7 +1086,18 @@ async function applyUpdate() {
   if (!r.ok) toast(r.reason === 'none' ? 'No hay actualización pendiente' : r.reason === 'persistence' ? 'No se pudo guardar el estado; vuelve a intentarlo' : BUSY_TEXT[r.reason] || 'No se pudo aplicar');
 }
 document.addEventListener('change', (e) => { if (e.target.matches('[data-sort]')) { S.sort = e.target.value; saveSort(S.sort); render(true); } });
-let qT; document.addEventListener('input', (e) => { if (e.target.id === 'q') { S.q = e.target.value; clearTimeout(qT); qT = setTimeout(renderResults, 80); } });
+let qT; document.addEventListener('input', (e) => {
+  if (e.target.id === 'q') {
+    if (YT.state.mode === 'youtube') { YT.state.query = e.target.value; return; }
+    S.q = e.target.value; clearTimeout(qT); qT = setTimeout(renderResults, 80);
+  }
+});
+document.addEventListener('submit', (e) => {
+  if (e.target.id === 'qform') {
+    e.preventDefault();
+    if (YT.state.mode === 'youtube') YT.runSearch($('#q')?.value || '');
+  }
+});
 $('#picker').addEventListener('change', (e) => { importFiles(e.target.files); e.target.value = ''; });
 $('#restore').addEventListener('change', async (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) restoreCatalog(await f.text()); });
 
@@ -1158,7 +1186,12 @@ async function removeDuplicate(t, keep) {
 }
 
 // ---------------- eventos de audio ----------------
-audio.addEventListener('play', () => { updateUI(); navigator.mediaSession && (navigator.mediaSession.playbackState = 'playing'); });
+const YT = createYoutubeUI({
+  onBeforePlay: () => { if (!audio.paused) audio.pause(); },
+  onRender: () => { if (S.tab === 'search') renderResults(); else if (S.tab === 'settings') render(true); },
+  onToast: toast,
+});
+audio.addEventListener('play', () => { YT.pause(); updateUI(); navigator.mediaSession && (navigator.mediaSession.playbackState = 'playing'); });
 audio.addEventListener('pause', () => { updateUI(); navigator.mediaSession && (navigator.mediaSession.playbackState = 'paused'); saveSoon(); });
 audio.addEventListener('timeupdate', () => { tick(); if (Math.floor(audio.currentTime) % 5 === 0) saveSoon(); });
 audio.addEventListener('loadedmetadata', async () => {
@@ -1677,5 +1710,5 @@ Object.assign(ACTIONS_EXTRA, {
 Object.defineProperty(window, 'ISyMusicDebug', { value: Object.freeze({
   build: BUILD, orbStats: () => orb.stats(), orbReset: () => orb.resetStats(), orbRunning: () => orb.running,
   loaded: () => ({ id: loader.loadedId, gen: loader.gen, cur: cur()?.id || null, title: cur()?.title || null }),
-  update: () => ({ ...updater.st }), errors: () => ERRLOG.slice(), tracks: () => S.tracks.size, engine: () => engineText(), dspRoute: () => dsp.state(), features: () => ({ ...FEATURES }), eqSaved: () => ({ ...EQS }), queue: () => ({ ids: S.queue.slice(), qi: S.qi }),
+  update: () => ({ ...updater.st }), errors: () => ERRLOG.slice(), tracks: () => S.tracks.size, engine: () => engineText(), dspRoute: () => dsp.state(), features: () => ({ ...FEATURES }), eqSaved: () => ({ ...EQS }), queue: () => ({ ids: S.queue.slice(), qi: S.qi }), ytState: () => ({ mode: YT.state.mode, playing: YT.state.playing, playerState: YT.state.playerState, selected: YT.state.selected?.videoId || null, channel: YT.state.channel?.id || null }),
 }) });

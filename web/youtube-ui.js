@@ -1,0 +1,360 @@
+// UI de YouTubeOfficialProvider (M1 · Compose rev.2).
+// - Solo interfaces oficiales: YouTube Data API v3 (clave opcional) + IFrame Player API visible.
+// - Sin bloqueo de anuncios, sin player oculto, sin segundo plano de YouTube, sin scraping DOM.
+// - Modo portada = ficha previa/posterior fuera de reproducción; al reproducir, el player oficial
+//   ocupa un contenedor visible (>= 200×200 CSS px) con controles y anuncios intactos.
+import {
+  IFRAME_API_SRC, parseVideoId, toTrack, createDataApi, createPlayer, officialUrl, isChannelId,
+} from './youtube-official.js';
+
+const KEY_STORAGE = 'isy.yt.key';
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmtDur = (s) => (!s || !Number.isFinite(s) ? '' : `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`);
+
+let apiPromise = null;
+/** Carga el script oficial de YouTube IFrame API una sola vez. Inyectable en tests vía window.__YT_LOAD_API. */
+export function loadIframeApi() {
+  if (typeof window !== 'undefined' && typeof window.__YT_LOAD_API === 'function') return window.__YT_LOAD_API();
+  if (typeof window !== 'undefined' && window.YT?.Player) return Promise.resolve(window.YT);
+  if (apiPromise) return apiPromise;
+  apiPromise = new Promise((resolve, reject) => {
+    const prev = window.onYouTubeIframeAPIReady;
+    window.onYouTubeIframeAPIReady = () => { prev?.(); resolve(window.YT); };
+    const s = document.createElement('script');
+    s.src = IFRAME_API_SRC;
+    s.async = true;
+    s.onerror = () => { apiPromise = null; reject(new Error('No se pudo cargar YouTube IFrame API')); };
+    document.head.appendChild(s);
+  });
+  return apiPromise;
+}
+
+export function getYtKey() {
+  try { return (localStorage.getItem(KEY_STORAGE) || '').trim() || null; } catch { return null; }
+}
+export function setYtKey(k) {
+  const v = String(k || '').trim();
+  try { v ? localStorage.setItem(KEY_STORAGE, v) : localStorage.removeItem(KEY_STORAGE); } catch {}
+}
+
+export function createYoutubeUI({ onBeforePlay = () => {}, onRender = () => {}, onToast = () => {}, fetchFn } = {}) {
+  const api = createDataApi({ getKey: getYtKey, fetchFn });
+  const state = {
+    mode: 'local',          // 'local' | 'youtube' dentro de Buscar
+    query: '',
+    loading: false,
+    error: null,            // { code, message }
+    items: [],
+    selected: null,         // pista seleccionada (ficha o en reproducción)
+    playing: false,         // true solo cuando el player oficial visible está montado
+    playerState: 'idle',    // idle | loading | playing | paused | buffering | ended | cued
+    playerError: null,
+    channel: null,          // { id, title, description, thumbnail, officialUrl, loading, error, items }
+  };
+  let player = null;
+  let searchCtrl = null;
+  let channelCtrl = null;
+
+  function destroyPlayer() {
+    if (player) { player.destroy(); player = null; }
+    state.playing = false;
+    state.playerState = 'idle';
+    state.playerError = null;
+  }
+
+  function pause() {
+    if (player && state.playing) player.pause();
+  }
+
+  async function runSearch(raw) {
+    const q = String(raw ?? state.query).trim();
+    state.query = q;
+    state.error = null;
+    state.channel = null;
+    if (!q) { state.items = []; state.loading = false; onRender(); return; }
+
+    // Permite pegar un enlace o ID de YouTube sin necesitar API key.
+    const directId = parseVideoId(q);
+    if (directId) {
+      let track = toTrack({ videoId: directId, title: `Video de YouTube (${directId})`, channelTitle: 'YouTube' });
+      if (api.available && navigator.onLine !== false) {
+        state.loading = true; onRender();
+        try {
+          const [meta] = await api.videos([directId]);
+          if (meta) track = meta;
+        } catch { /* degradación limpia: queda el id directo */ }
+        state.loading = false;
+      }
+      state.items = [track];
+      state.selected = track;
+      destroyPlayer();
+      onRender();
+      return;
+    }
+
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      state.error = { code: 'OFFLINE', message: 'Sin conexión. Tu biblioteca local sigue disponible.' };
+      onRender(); return;
+    }
+    if (!api.available) {
+      state.error = { code: 'NO_KEY', message: 'Configura tu clave de YouTube Data API en Ajustes para buscar por texto, o pega un enlace de YouTube.' };
+      onRender(); return;
+    }
+
+    searchCtrl?.abort();
+    searchCtrl = new AbortController();
+    state.loading = true;
+    onRender();
+    try {
+      const r = await api.search(q, { maxResults: 15 }, searchCtrl.signal);
+      let items = r.items;
+      if (items.length) {
+        try {
+          const full = await api.videos(items.map((x) => x.videoId), searchCtrl.signal);
+          const byId = new Map(full.map((x) => [x.videoId, x]));
+          items = items.map((x) => byId.get(x.videoId) || x);
+        } catch { /* snippets siguen siendo útiles */ }
+      }
+      state.items = items;
+      state.loading = false;
+      onRender();
+    } catch (e) {
+      if (e?.name === 'AbortError') return;
+      state.loading = false;
+      state.error = { code: e.code || 'ERROR', message: e.message || 'No se pudo buscar en YouTube' };
+      onRender();
+    }
+  }
+
+  function selectTrack(videoId) {
+    const found = state.items.find((t) => t.videoId === videoId)
+      || state.channel?.items?.find((t) => t.videoId === videoId)
+      || (state.selected?.videoId === videoId ? state.selected : null);
+    if (!found) return;
+    if (state.selected?.videoId !== found.videoId) destroyPlayer();
+    state.selected = found;
+    state.channel = null;
+    onRender();
+  }
+
+  async function startPlayback(mountEl) {
+    if (!state.selected) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      state.playerError = { code: 'OFFLINE', message: 'Sin conexión para reproducir YouTube.' };
+      onRender(); return;
+    }
+    onBeforePlay(); // pausa audio local antes de arrancar YouTube (sin doble audio)
+    state.playing = true;
+    state.playerState = 'loading';
+    state.playerError = null;
+    onRender();
+
+    const host = mountEl || document.getElementById('yt-player-host');
+    if (!host) return;
+    if (player) { player.destroy(); player = null; }
+    player = createPlayer({
+      loadApi: loadIframeApi,
+      container: host,
+      onReady: () => {
+        state.playerState = 'cued';
+        onBeforePlay();
+        player?.play();
+        paintStatus();
+      },
+      onState: (st) => {
+        state.playerState = st;
+        if (st === 'playing') onBeforePlay();
+        paintStatus();
+      },
+      onError: (err) => {
+        state.playerError = { code: err.code, message: err.message };
+        state.playerState = 'error';
+        onRender();
+      },
+    });
+    try {
+      await player.load(state.selected.videoId);
+    } catch (e) {
+      state.playerError = { code: e.code || 'LOAD', message: e.message || 'No se pudo iniciar el reproductor oficial' };
+      state.playerState = 'error';
+      onRender();
+    }
+  }
+
+  function paintStatus() {
+    const el = document.querySelector('[data-yt-status]');
+    if (!el) return;
+    const labels = {
+      idle: 'Listo', loading: 'Cargando reproductor oficial…', playing: 'Reproduciendo en YouTube',
+      paused: 'En pausa', buffering: 'Cargando…', ended: 'Finalizado', cued: 'Listo', error: 'Error de reproducción',
+    };
+    el.textContent = labels[state.playerState] || 'YouTube (oficial)';
+  }
+
+  async function openChannel(channelId, fallbackTitle = '') {
+    const validId = isChannelId(channelId) ? channelId : null;
+    state.channel = {
+      id: validId,
+      title: fallbackTitle || 'Canal de YouTube',
+      description: '',
+      thumbnail: null,
+      officialUrl: validId ? `https://www.youtube.com/channel/${validId}` : null,
+      loading: !!(validId && api.available),
+      error: null,
+      items: state.items.filter((t) => (validId ? t.channel?.id === validId : t.channel?.title === fallbackTitle)),
+    };
+    onRender();
+    if (!validId || !api.available) return;
+    channelCtrl?.abort();
+    channelCtrl = new AbortController();
+    try {
+      const info = await api.channel(validId, channelCtrl.signal);
+      if (!state.channel || state.channel.id !== validId) return;
+      Object.assign(state.channel, info, { loading: false });
+      onRender();
+    } catch (e) {
+      if (e?.name === 'AbortError') return;
+      if (!state.channel || state.channel.id !== validId) return;
+      state.channel.loading = false;
+      state.channel.error = e.message || 'No se pudo cargar el canal';
+      onRender();
+    }
+  }
+
+  function renderPanel() {
+    const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+    let h = `<div class="yt-note">Origen: <b>YouTube (oficial)</b> · Reproductor oficial visible con controles y anuncios del proveedor. Sin reproducción en segundo plano.</div>`;
+
+    if (state.channel) {
+      const c = state.channel;
+      h += `<div class="yt-card">
+        <div class="yt-head">
+          <button type="button" class="yt-back" data-yt="closeChannel" aria-label="Volver a YouTube">← Volver</button>
+          <span class="yt-badge">Canal · YouTube</span>
+        </div>
+        <div class="yt-ch-head">
+          ${c.thumbnail ? `<img class="yt-ch-img" src="${esc(c.thumbnail)}" alt="">` : ''}
+          <div class="yt-ch-meta">
+            <h2>${esc(c.title)}</h2>
+            ${c.description ? `<p class="sub">${esc(c.description.slice(0, 180))}${c.description.length > 180 ? '…' : ''}</p>` : ''}
+          </div>
+        </div>
+        ${c.loading ? `<p class="sub">Cargando datos del canal…</p>` : ''}
+        ${c.error ? `<p class="yt-err" role="alert">${esc(c.error)}</p>` : ''}
+        <div class="yt-actions">
+          ${c.officialUrl ? `<a class="btn ghost" href="${esc(c.officialUrl)}" target="_blank" rel="noopener">Abrir canal en YouTube</a>` : ''}
+        </div>
+      </div>`;
+      if (c.items.length) {
+        h += `<h3>Videos en esta sesión</h3><div class="rows">${c.items.map(renderRow).join('')}</div>`;
+      }
+      return h;
+    }
+
+    if (state.selected) {
+      const t = state.selected;
+      const url = officialUrl(t.videoId);
+      const chBtn = t.channel?.title
+        ? `<button type="button" class="yt-ch-link" data-yt="channel" data-cid="${esc(t.channel.id || '')}" data-ctitle="${esc(t.channel.title)}">${esc(t.channel.title)}</button>`
+        : `<span class="sub">YouTube</span>`;
+      h += `<section class="yt-card" aria-label="Ficha de video de YouTube">
+        <div class="yt-head">
+          <span class="yt-badge">YouTube (oficial)</span>
+          <span class="sub" data-yt-status>${state.playing ? 'Reproductor oficial activo' : 'Ficha previa'}</span>
+        </div>
+        ${state.playing
+          ? `<div class="yt-player-wrap"><div id="yt-player-host"></div></div>`
+          : `<div class="yt-cover-card">${t.artworkUrl ? `<img src="${esc(t.artworkUrl)}" alt="${esc(t.title)}">` : `<div class="yt-cover-ph">YouTube</div>`}</div>`}
+        <div class="yt-meta">
+          <h2 class="yt-title">${esc(t.title)}</h2>
+          <div class="yt-channel">Canal: ${chBtn}${t.duration ? ` · <span>${fmtDur(t.duration)}</span>` : ''}</div>
+        </div>
+        ${state.playerError ? `<div class="yt-err" role="alert">${esc(state.playerError.message)}</div>` : ''}
+        <div class="yt-actions">
+          ${state.playing
+            ? `<button type="button" class="btn ghost" data-yt="closePlayer">Cerrar reproductor</button>`
+            : `<button type="button" class="btn" data-yt="play">Reproducir video</button>`}
+          ${url ? `<a class="btn ghost" href="${esc(url)}" target="_blank" rel="noopener">Abrir en YouTube</a>` : ''}
+        </div>
+      </section>`;
+    }
+
+    if (offline) {
+      return h + `<div class="empty"><b>Sin conexión</b>YouTube necesita internet. Cambia a «Local» para escuchar tu biblioteca sin conexión.</div>`;
+    }
+    if (state.loading) {
+      return h + `<div class="empty"><b>Buscando en YouTube…</b>Consultando la API oficial.</div>`;
+    }
+    if (state.error) {
+      return h + `<div class="empty" role="alert"><b>No se pudo completar</b>${esc(state.error.message)}<div class="yt-actions" style="justify-content:center">${state.error.code === 'NO_KEY' ? `<button type="button" class="btn" data-yt="goSettings">Configurar clave en Ajustes</button>` : `<button type="button" class="btn" data-yt="retry">Reintentar</button>`}</div></div>`;
+    }
+    if (state.items.length) {
+      return h + `<h3>Resultados en YouTube</h3><div class="rows">${state.items.map(renderRow).join('')}</div>`;
+    }
+    return h + `<div class="empty"><b>YouTube oficial</b>${api.available
+      ? 'Escribe para buscar canciones o pega un enlace de YouTube.'
+      : 'Pega un enlace o ID de YouTube para reproducirlo aquí, o añade tu clave de YouTube Data API en Ajustes para buscar por texto.'}</div>`;
+  }
+
+  function renderRow(t) {
+    const active = state.selected?.videoId === t.videoId;
+    return `<button type="button" class="row${active ? ' cur' : ''}" data-yt="select" data-vid="${esc(t.videoId)}">
+      <div class="cover">${t.artworkUrl ? `<img src="${esc(t.artworkUrl)}" alt="" loading="lazy">` : ''}</div>
+      <div class="tx"><b>${esc(t.title)}</b><span>${esc(t.channel?.title || 'YouTube')}</span></div>
+      ${t.duration ? `<span class="dur">${fmtDur(t.duration)}</span>` : ''}
+    </button>`;
+  }
+
+  function renderSettingsGroup() {
+    const hasKey = !!getYtKey();
+    return `<div class="gtitle">YouTube (oficial)</div>
+    <div class="group">
+      <div class="it"><b>Clave de Data API v3</b><span>${hasKey ? 'Configurada en este dispositivo' : 'Sin clave (solo enlaces)'}</span></div>
+      <div class="btnrow">
+        <button type="button" class="btn ghost" data-yt="setKey">${hasKey ? 'Cambiar clave' : 'Añadir clave'}</button>
+        ${hasKey ? `<button type="button" class="btn ghost" data-yt="clearKey">Borrar clave</button>` : ''}
+      </div>
+      <div class="it" style="display:block;color:var(--tx2);font-size:.8125rem">Opcional. Se guarda únicamente en este dispositivo y nunca se sube ni se registra en diagnósticos. La reproducción usa el reproductor oficial visible de YouTube.</div>
+    </div>`;
+  }
+
+  function handleClick(e, { goSettings } = {}) {
+    const el = e.target.closest('[data-yt]');
+    if (!el) return false;
+    const act = el.dataset.yt;
+    if (act === 'select') { selectTrack(el.dataset.vid); return true; }
+    if (act === 'play') { startPlayback(); return true; }
+    if (act === 'closePlayer') { destroyPlayer(); onRender(); return true; }
+    if (act === 'channel') { openChannel(el.dataset.cid, el.dataset.ctitle); return true; }
+    if (act === 'closeChannel') { state.channel = null; onRender(); return true; }
+    if (act === 'retry') { runSearch(state.query); return true; }
+    if (act === 'goSettings') { goSettings?.(); return true; }
+    if (act === 'setKey') {
+      const val = prompt('Pega tu clave de YouTube Data API v3 (se guarda solo en este dispositivo):', getYtKey() || '');
+      if (val === null) return true;
+      setYtKey(val);
+      onToast(getYtKey() ? 'Clave de YouTube guardada' : 'Clave eliminada');
+      onRender(); return true;
+    }
+    if (act === 'clearKey') {
+      if (confirm('¿Borrar la clave de YouTube Data API guardada en este dispositivo?')) {
+        setYtKey(''); onToast('Clave de YouTube eliminada'); onRender();
+      }
+      return true;
+    }
+    return false;
+  }
+
+  return {
+    state,
+    runSearch,
+    selectTrack,
+    startPlayback,
+    openChannel,
+    pause,
+    destroyPlayer,
+    renderPanel,
+    renderSettingsGroup,
+    handleClick,
+  };
+}

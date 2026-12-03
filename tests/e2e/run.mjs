@@ -360,6 +360,51 @@ try {
     await zctx.close();
   }
 
+  // ---------- 11c. YouTube oficial M1 (sin red real: IFrame API inyectado, player visible >= 200x200, sin doble audio) ----------
+  {
+    await tab('library');
+    await page.click('.row[data-play] >> text=Tono Grave');
+    await page.waitForFunction(() => !document.querySelector('#audio').paused, null, { timeout: 10000 });
+    await tab('search');
+    await page.click('[data-search-src=youtube]'); await settle(250);
+    await page.fill('#q', 'https://youtu.be/dQw4w9WgXcQ');
+    await page.click('.yt-go'); await settle(250);
+    const cardOk = await dbg(() => ({
+      badge: document.querySelector('.yt-badge')?.textContent || '',
+      hasChannel: !!document.querySelector('[data-yt=channel]'),
+      officialHref: document.querySelector('.yt-actions a')?.getAttribute('href') || '',
+      localStillPlaying: !document.querySelector('#audio').paused,
+    }));
+    check('YouTube M1: pegar enlace sin API key abre ficha oficial con enlace a canal y a YouTube', /YouTube \(oficial\)/.test(cardOk.badge) && cardOk.hasChannel && /youtube\.com\/watch\?v=dQw4w9WgXcQ/.test(cardOk.officialHref), JSON.stringify(cardOk));
+    await page.click('[data-yt=channel]'); await settle(200);
+    const chOk = await dbg(() => /Canal · YouTube/.test(document.querySelector('.yt-badge')?.textContent || ''));
+    check('YouTube M1: enlace de canal abre vista interna de canal', chOk);
+    await page.click('[data-yt=closeChannel]'); await settle(200);
+    await page.evaluate(() => {
+      window.__YT_LOAD_API = async () => ({
+        Player: class FakeYT {
+          constructor(el, opts) {
+            this.el = el; this.opts = opts;
+            el.textContent = 'YouTube Official Player (stub E2E)';
+            setTimeout(() => { opts.events?.onReady?.(); opts.events?.onStateChange?.({ data: 1 }); }, 30);
+          }
+          playVideo() { this.opts.events?.onStateChange?.({ data: 1 }); }
+          pauseVideo() { this.opts.events?.onStateChange?.({ data: 2 }); }
+          destroy() { this.el.textContent = ''; }
+        },
+      });
+    });
+    await page.click('[data-yt=play]'); await settle(300);
+    await shot(page, '10-youtube-m1');
+    const playBox = await page.locator('.yt-player-wrap').boundingBox();
+    const afterPlay = await dbg(() => ({ localPaused: document.querySelector('#audio').paused, yt: ISyMusicDebug.ytState() }));
+    check('YouTube M1: player oficial visible (>=200x200) y pausa audio local (sin doble audio)', !!playBox && playBox.width >= 200 && playBox.height >= 200 && afterPlay.localPaused && afterPlay.yt.playing && afterPlay.yt.playerState === 'playing', JSON.stringify({ playBox, afterPlay }));
+    await page.click('[data-yt=closePlayer]'); await settle(200);
+    const closedOk = await dbg(() => !ISyMusicDebug.ytState().playing && !!document.querySelector('.yt-cover-card'));
+    check('YouTube M1: cerrar reproductor vuelve a ficha de portada sin reproducción oculta', closedOk);
+    await page.click('[data-search-src=local]'); await settle(200);
+  }
+
   // ---------- 12. safe areas ----------
   const css = readFileSync(join(ROOT, 'web/app.css'), 'utf8'), html = readFileSync(join(ROOT, 'web/index.html'), 'utf8');
   check('safe areas: viewport-fit=cover y env(safe-area-inset-*) en vista, nav, reproductor y banner', /viewport-fit=cover/.test(html) && /safe-area-inset-top/.test(css) && /safe-area-inset-bottom/.test(css) && /#upd\{[^}]*--st/.test(css));
