@@ -19,6 +19,7 @@ import { placeholderPeaks, waveMask, computePeaks } from './wave.js';
 import { writeTags, applyLibraryEdit, remapIds, rehashTrack, resumeRehash } from './tag-write.js';
 import { validateCatalogBackup } from './backup.js';
 import { createYoutubeUI } from './youtube-ui.js';
+import { createCompanionM0b, COMPANION_SCHEME_HELLO } from './companion-m0b.js';
 
 installViewportFix(); // alto real de la PWA en iPhone (ver viewport.js)
 setDbBlockedHandler((msg) => toast(msg));
@@ -426,8 +427,15 @@ async function renderSettings() {
   </div>
   <div class="gtitle">Motores e iLoader</div>
   <div class="group">
-    <div class="it"><b>Sincronización directa</b><span>Próximamente</span></div>
-    <div class="it" style="display:block;color:var(--tx2);font-size:13px">Por ahora: iLoader Music deja la carpeta <b style="color:var(--tx)">Música</b> en tu iPhone; aquí la importas con «Importar música» (seleccionar todo). Reimportar sólo añade canciones nuevas.</div>
+    <div class="it"><b>Túnel Companion M0b (AppLoader)</b><span>${M0B.state.paired ? 'Emparejado' : 'Sin emparejar'}</span></div>
+    ${M0B.state.lastResult ? `<div class="it"><b>Resultado</b><span>${esc(M0B.state.lastResult)}</span></div>` : ''}
+    ${M0B.state.lastError ? `<div class="it danger"><b>Error</b><span>${esc(M0B.state.lastError)}</span></div>` : ''}
+    <div class="btnrow">
+      <button type="button" class="btn ghost" data-m0b="pair">${M0B.state.paired ? 'Reemparejar' : 'Emparejar con AppLoader'}</button>
+      ${M0B.state.paired ? `<button type="button" class="btn ghost" data-m0b="ping">Probar ping sintético</button><button type="button" class="btn ghost" data-m0b="revoke">Revocar</button>` : ''}
+      <a class="btn ghost" href="${COMPANION_SCHEME_HELLO}">Probar URL scheme</a>
+    </div>
+    <div class="it" style="display:block;color:var(--tx2);font-size:.8125rem">Prueba de transporte M0b contra <code>127.0.0.1:47831</code> (datos sintéticos, token efímero solo en memoria). Para biblioteca local: iLoader Music deja la carpeta <b style="color:var(--tx)">Música</b> en tu iPhone y la importas con «Importar música».</div>
   </div>
   ${YT.renderSettingsGroup()}
   <div class="gtitle">Respaldo</div>
@@ -959,6 +967,19 @@ document.addEventListener('click', async (e) => {
     }
     return;
   }
+  const m0bEl = e.target.closest('[data-m0b]');
+  if (m0bEl) {
+    const op = m0bEl.dataset.m0b;
+    if (op === 'pair') {
+      const code = prompt('Código de 6 caracteres generado en AppLoader → Ajustes → Túnel Companion M0b:');
+      if (code) M0B.pair(code).then(() => toast('Emparejado con AppLoader')).catch((err) => toast(err.message)).finally(() => render(true));
+    } else if (op === 'ping') {
+      M0B.ping().then((st) => toast(st.lastResult)).catch((err) => toast(err.message)).finally(() => render(true));
+    } else if (op === 'revoke') {
+      M0B.revoke().then(() => toast('Sesión Companion revocada')).finally(() => render(true));
+    }
+    return;
+  }
   if (YT.handleClick(e, { goSettings: () => { S.tab = 'settings'; render(); } })) return;
   const sg = e.target.closest('[data-seg]'); if (sg) { S.libSeg = sg.dataset.seg; return render(); }
   if (e.target.closest('#mini') && !e.target.closest('[data-act]')) return openPlayer();
@@ -1186,6 +1207,7 @@ async function removeDuplicate(t, keep) {
 }
 
 // ---------------- eventos de audio ----------------
+const M0B = createCompanionM0b();
 const YT = createYoutubeUI({
   onBeforePlay: () => { if (!audio.paused) audio.pause(); },
   onRender: () => { if (S.tab === 'search') renderResults(); else if (S.tab === 'settings') render(true); },
