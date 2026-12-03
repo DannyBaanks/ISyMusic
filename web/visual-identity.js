@@ -689,10 +689,11 @@ export function createStageVisualizer({
     const tier = QUALITY_TIERS[qualityId] || QUALITY_TIERS.dynamic;
     return !(reducedMotion || !visible || !open || tier.maxFps <= 0);
   }
-  // Movimiento reducido: un fotograma fijo (el ambiente se ve, pero no se mueve).
+  // Movimiento reducido o calidad Minimalista: un único fotograma fijo (el ambiente se ve, pero no se
+  // mueve ni deja bucle). En Minimalista sale del motor 2D, sin compilar shaders.
   function still() {
     const tier = QUALITY_TIERS[qualityId] || QUALITY_TIERS.dynamic;
-    if (reducedMotion && open && visible && tier.maxFps > 0) drawFrame(typeof performance !== 'undefined' ? performance.now() : Date.now(), true);
+    if ((reducedMotion || tier.maxFps <= 0) && open && visible) drawFrame(typeof performance !== 'undefined' ? performance.now() : Date.now(), true);
   }
 
   function loop(nowMs) {

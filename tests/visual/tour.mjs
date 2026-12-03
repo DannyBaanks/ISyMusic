@@ -34,7 +34,7 @@ const server = http.createServer((q, r) => {
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 const iphone = devices['iPhone 13'];
-const ctx = await browser.newContext({ viewport: iphone.viewport, deviceScaleFactor: 2, isMobile: true, hasTouch: true, userAgent: iphone.userAgent, locale: 'es-ES' });
+const ctx = await browser.newContext({ viewport: iphone.viewport, deviceScaleFactor: 2, isMobile: true, hasTouch: true, userAgent: iphone.userAgent, locale: 'es-ES', reducedMotion: process.env.REDUCED ? 'reduce' : 'no-preference' });
 const page = await ctx.newPage(); const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
 page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
@@ -49,6 +49,7 @@ try {
   await page.click('.row[data-play]'); await page.waitForFunction(() => !document.querySelector('#audio').paused);
   await page.click('#mini'); await page.waitForFunction(() => ISyMusicDebug.visual().pulse, null, { timeout: 15000 }).catch(() => {});
   await wait(1200); await shot('03-reproductor');
+  if (process.env.REDUCED) console.log('movimiento reducido:', JSON.stringify(await page.evaluate(() => { const v = ISyMusicDebug.visual(); return { running: v.stageRunning, frames: v.stage.frames, renderer: v.stage.renderer }; })));
   const envs = await page.evaluate(() => [...new Set([...document.querySelectorAll('#player [data-vis-env]')].map((b) => b.dataset.visEnv))]);
   for (const env of envs) {
     await page.evaluate((e) => document.querySelector(`#player [data-vis-env=${e}]`).click(), env); await wait(900);

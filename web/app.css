@@ -596,3 +596,4 @@ body.c3d-lock #tabs,body.c3d-lock #mini{visibility:hidden}
   .p-env-dock,.c3d-card{animation:none}
   .p-mode-flash.show{animation:none;opacity:1}
 }
+.chip.env-chip{display:inline-flex;align-items:center;gap:6px}.chip.env-chip svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}

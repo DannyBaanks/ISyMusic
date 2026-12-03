@@ -507,9 +507,9 @@ async function renderSettings() {
     <div class="it" style="display:block">
       <div class="vis-sec-head"><b>Ambiente del reproductor</b><span>${esc(curEnv.name)}</span></div>
       <div class="chips" style="margin:8px 0 6px;padding:0">
-        ${PLAYER_ENVIRONMENTS.map((e) => `<button type="button" class="chip ${S.vis.environment === e.id ? 'on' : ''}" data-vis-env="${e.id}">${esc(e.name)}</button>`).join('')}
+        ${PLAYER_ENVIRONMENTS.map((e) => `<button type="button" class="chip env-chip ${S.vis.environment === e.id ? 'on' : ''}" data-vis-env="${e.id}">${envGlyphSVG(e.id)}${esc(e.name)}</button>`).join('')}
       </div>
-      <div class="sub">${esc(curEnv.description)}</div>
+      <div class="sub">${esc(curEnv.description)}<br><span style="color:var(--tx3)">Toque: ${esc(curEnv.touch)} · Audio: ${esc(curEnv.audio)}</span></div>
     </div>
     <div class="it" style="display:block">
       <div class="vis-sec-head"><b>Calidad visual y consumo</b><span>${esc(curQual.name)}${S.vis.qualityAuto ? ' · Auto' : ''}</span></div>
