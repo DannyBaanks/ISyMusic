@@ -36,6 +36,15 @@ test('stamp-build: SHA, fecha y caché por build coherentes en sw.js, build-info
   assert.equal(bj.cache, `isymusic-shell-${bj.version}-abcdef1`);
   assert.ok(readFileSync(join(d, 'web/sw.js'), 'utf8').includes(`const BUILD = ${JSON.stringify(bj)};`));
   assert.ok(readFileSync(join(d, 'web/build-info.js'), 'utf8').includes(`export const BUILD = ${JSON.stringify(bj)};`));
+  // Simula un checkout de Windows: ambos marcadores deben funcionar con CRLF.
+  for (const name of ['sw.js', 'build-info.js']) {
+    const path = join(d, 'web', name);
+    writeFileSync(path, readFileSync(path, 'utf8').replace(/\r?\n/g, '\r\n'));
+  }
+  execFileSync('node', [join(process.cwd(), 'scripts/stamp-build.mjs'), '--sha', 'ABCDEF1234567890abcdef1234567890abcdef12', '--date', '2026-11-30T00:00:00.000Z'], { cwd: d });
+  assert.ok(readFileSync(join(d, 'web/sw.js'), 'utf8').includes(`const BUILD = ${JSON.stringify(bj)};`));
+  assert.ok(readFileSync(join(d, 'web/sw.js'), 'utf8').includes('const INTEGRITY = {'));
+  assert.ok(readFileSync(join(d, 'web/build-info.js'), 'utf8').includes(`export const BUILD = ${JSON.stringify(bj)};`));
   assert.throws(() => execFileSync('node', [join(process.cwd(), 'scripts/stamp-build.mjs'), '--sha', 'nope'], { cwd: d, stdio: 'pipe' }));
 });
 

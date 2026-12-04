@@ -1,6 +1,6 @@
-﻿// Estampa la identidad del build en web/ (build-info.js, build.json, sw.js).
+// Estampa la identidad del build en web/ (build-info.js, build.json, sw.js).
 // Uso: node scripts/stamp-build.mjs [--sha <sha>] [--date <iso>] [--dir web]
-// En GitHub Actions toma GITHUB_SHA. Falla si falta algÃºn archivo del precache.
+// En GitHub Actions toma GITHUB_SHA. Falla si falta algún archivo del precache.
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 const arg = (k) => { const i = process.argv.indexOf(k); return i > -1 ? process.argv[i + 1] : undefined; };
 const dir = arg('--dir') || 'web';
 const sha = (arg('--sha') || process.env.GITHUB_SHA || '').trim();
-if (!/^[0-9a-f]{7,40}$/i.test(sha)) { console.error('stamp-build: SHA invÃ¡lido o ausente:', JSON.stringify(sha)); process.exit(1); }
+if (!/^[0-9a-f]{7,40}$/i.test(sha)) { console.error('stamp-build: SHA inválido o ausente:', JSON.stringify(sha)); process.exit(1); }
 const version = JSON.parse(readFileSync('package.json', 'utf8')).version;
 const builtAt = arg('--date') || new Date().toISOString();
 const short = sha.slice(0, 7).toLowerCase();
@@ -36,4 +36,3 @@ const marker = /\/\/ @@INTEGRITY_START@@\r?\n[\s\S]*?\/\/ @@INTEGRITY_END@@/;
 if (!marker.test(source)) throw new Error('marcador @@INTEGRITY_START@@ no encontrado');
 writeFileSync(sw, source.replace(marker, `// @@INTEGRITY_START@@\nconst INTEGRITY = ${JSON.stringify(hashes)};\n// @@INTEGRITY_END@@`));
 console.log('stamp-build:', lit);
-
