@@ -163,7 +163,9 @@ try {
   // absoluta medida antes puede quedar obsoleta (el toque caía fuera de la onda).
   await waveL.click({ position: { x: Math.round(wb.width * 0.75), y: Math.round(wb.height / 2) } }); await settle(300);
   const tAfter = await dbg(() => ({ t: document.querySelector('#audio').currentTime, paused: document.querySelector('#audio').paused, d: document.querySelector('#audio').duration }));
-  check('tocar la onda salta a ese punto (sin pausar)', Math.abs(tAfter.t / tAfter.d - 0.75) < 0.08 && !tAfter.paused && tAfter.t > tBefore, JSON.stringify({ tBefore, ...tAfter }));
+  // Salta a la fracción tocada, no "hacia delante": en un runner lento la pista ya puede ir
+  // más allá del 75 % y el salto es hacia atrás, igual de válido.
+  check('tocar la onda salta a ese punto (sin pausar)', Math.abs(tAfter.t / tAfter.d - 0.75) < 0.08 && !tAfter.paused && Math.abs(tAfter.t - tBefore) > 0.5, JSON.stringify({ tBefore, ...tAfter }));
 
   // ---------- 4. concurrencia real: ráfaga de selecciones ----------
   const titles = ['Tono Agudo', 'Tono Medio', 'Tono Grave', 'Tono Agudo', 'Tono Medio'];
