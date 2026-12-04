@@ -348,8 +348,9 @@ function emptyLib() {
     </div>
     <pre class="sr">${EMPTY_ART}</pre>
     <b>Tu cámara acústica está en silencio</b>
-    Importa tus canciones desde Archivos (por ejemplo, las que iLoader Music dejó en tu iPhone).<br>Se copian dentro de la app; tus archivos originales no se tocan.<br><br><span style="font-size:13px;color:var(--tx3)">Consejo: pon toda tu música en <b>una sola carpeta</b> y selecciónala completa. ISyMusic extrae la atmósfera cromática de cada portada y la ordena por artista y álbum.</span>
-    <br><button class="btn" data-act="import">${I.importI} Importar música</button></div>`;
+    Importa tus canciones desde Archivos (por ejemplo, las que iLoader Music dejó en tu iPhone).<br>Se copian dentro de la app; tus archivos originales no se tocan.
+    <p class="empty-tip">Consejo: pon toda tu música en <b>una sola carpeta</b> y selecciónala completa. ISyMusic extrae la atmósfera cromática de cada portada y la ordena por artista y álbum.</p>
+    <button class="btn" data-act="import">${I.importI} Importar música</button></div>`;
 }
 function importBanner() {
   if (!S.importing) return '';

@@ -176,7 +176,9 @@ h3 button{font-size:12.5px;font-family:var(--mono);text-transform:uppercase;lett
 /* estados vacíos */
 .empty{text-align:center;padding:44px 18px;color:var(--tx2);background:linear-gradient(180deg,color-mix(in srgb,var(--bg2) 65%,transparent),transparent);border:1px solid var(--line);border-radius:calc(var(--r) + 4px);margin:10px 0}
 .empty pre{font-family:var(--mono);color:var(--tx3);font-size:12px;line-height:1.2;margin:0 0 18px}
-.empty b{display:block;color:var(--tx);font-size:19px;letter-spacing:-.01em;margin-bottom:8px}
+.empty>b{display:block;color:var(--tx);font-size:19px;letter-spacing:-.01em;margin-bottom:8px}
+.empty-tip{max-width:36ch;margin:16px auto 18px;font-size:13px;line-height:1.55;color:var(--tx3);text-wrap:pretty}
+.empty-tip b{color:var(--tx2);font-weight:600}
 .empty-sculpture{display:flex;justify-content:center;margin-bottom:14px}
 .empty-svg{width:136px;height:102px;overflow:visible}
 .btn{display:inline-flex;align-items:center;gap:8px;background:linear-gradient(135deg,var(--ac),color-mix(in srgb,var(--ac) 75%,var(--ac2)));color:#120806;font-weight:700;border-radius:99px;padding:12px 22px;margin-top:18px;box-shadow:0 8px 24px color-mix(in srgb,var(--ac) 32%,transparent)}
@@ -437,7 +439,7 @@ html.ios-gap #tabs{background:var(--bg)}
 .edit-f label.chk b{display:block;color:var(--tx);font-size:14px;font-weight:600}
 .edit-f .btnrow{display:flex;justify-content:flex-end;gap:10px;margin:18px 4px 4px}
 /* Artista y álbum del reproductor: enlaces a su vista en la biblioteca */
-.p-meta p .lk{color:inherit;font:inherit;padding:6px 0;display:inline-flex;align-items:center;min-height:28px;text-decoration:underline;text-decoration-color:rgba(255,255,255,.25);text-underline-offset:3px}
+.p-meta p .lk{color:inherit;font:inherit;padding:6px 0;display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom;min-height:28px;text-decoration:underline;text-decoration-color:rgba(255,255,255,.25);text-underline-offset:3px}
 .p-meta p .lk:active{color:var(--tx)}
 
 /* Sin selección de texto en toda la app: un toque largo sobre una canción seleccionaba su título
