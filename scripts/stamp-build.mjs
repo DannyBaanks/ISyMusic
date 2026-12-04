@@ -15,7 +15,7 @@ const short = sha.slice(0, 7).toLowerCase();
 const build = { version, sha: sha.toLowerCase(), short, builtAt, cache: `isymusic-shell-${version}-${short}` };
 
 export function replaceBlock(src, json) {
-  const re = /\/\/ @@BUILD_START@@\n[\s\S]*?\/\/ @@BUILD_END@@/;
+  const re = /\/\/ @@BUILD_START@@\r?\n[\s\S]*?\/\/ @@BUILD_END@@/;
   if (!re.test(src)) throw new Error('marcador @@BUILD_START@@ no encontrado');
   return src.replace(re, `// @@BUILD_START@@\n${json}\n// @@BUILD_END@@`);
 }
@@ -32,7 +32,7 @@ if (missing.length) { console.error('stamp-build: faltan archivos del precache:'
 // Hashes live in the worker, not build.json, avoiding a circular dependency.
 const hashes = Object.fromEntries(shell.map((p) => [p, createHash('sha256').update(readFileSync(join(dir, p))).digest('hex')]));
 const source = readFileSync(sw, 'utf8');
-const marker = /\/\/ @@INTEGRITY_START@@\n[\s\S]*?\/\/ @@INTEGRITY_END@@/;
+const marker = /\/\/ @@INTEGRITY_START@@\r?\n[\s\S]*?\/\/ @@INTEGRITY_END@@/;
 if (!marker.test(source)) throw new Error('marcador @@INTEGRITY_START@@ no encontrado');
 writeFileSync(sw, source.replace(marker, `// @@INTEGRITY_START@@\nconst INTEGRITY = ${JSON.stringify(hashes)};\n// @@INTEGRITY_END@@`));
 console.log('stamp-build:', lit);

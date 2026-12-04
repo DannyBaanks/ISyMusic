@@ -7,7 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, openAsBlob, readFileSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { readMeta } from '../web/meta.js';
 import { sniffContainer } from '../web/playback.js';
 import { writeTags, applyLibraryEdit, remapIds, rehashTrack, resumeRehash } from '../web/tag-write.js';
@@ -15,7 +15,7 @@ import { mergeMatch } from '../web/enrich.js';
 
 const dir = mkdtempSync(join(tmpdir(), 'isymusic-tags-'));
 const ff = (...a) => execFileSync('ffmpeg', ['-v', 'error', '-y', ...a]);
-const file = async (p, n) => new File([await openAsBlob(p)], n || p.split('/').pop());
+const file = async (p, n) => new File([await openAsBlob(p)], n || basename(p));
 const container = async (f) => sniffContainer(new Uint8Array(await f.slice(0, 16).arrayBuffer()));
 const save = async (blob, name) => { const p = join(dir, name); writeFileSync(p, new Uint8Array(await blob.arrayBuffer())); return p; };
 const probe = (p) => JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format_tags:format=duration', '-of', 'json', p])).format;
@@ -95,7 +95,7 @@ test('M4A (moov al final) y M4A sin udta/meta: se crea la estructura', async () 
   ff('-f', 'lavfi', '-i', 'sine=d=2', '-c:a', 'aac', '-metadata', 'title=X', p);
   ff('-f', 'lavfi', '-i', 'sine=d=2', '-c:a', 'aac', '-map_metadata', '-1', '-fflags', '+bitexact', '-movflags', '+faststart', q);
   for (const src of [p, q]) {
-    const { out } = await roundTrip(src, src.split('/').pop());
+    const { out } = await roundTrip(src, basename(src));
     const m = await readMeta(await file(out)); assert.equal(m.title, NEW.title); assert.equal(m.artist, NEW.artist);
     assert.equal(pcm(out), pcm(src));
   }

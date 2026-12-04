@@ -36,6 +36,15 @@ test('stamp-build: SHA, fecha y caché por build coherentes en sw.js, build-info
   assert.equal(bj.cache, `isymusic-shell-${bj.version}-abcdef1`);
   assert.ok(readFileSync(join(d, 'web/sw.js'), 'utf8').includes(`const BUILD = ${JSON.stringify(bj)};`));
   assert.ok(readFileSync(join(d, 'web/build-info.js'), 'utf8').includes(`export const BUILD = ${JSON.stringify(bj)};`));
+  // Simula un checkout de Windows: ambos marcadores deben funcionar con CRLF.
+  for (const name of ['sw.js', 'build-info.js']) {
+    const path = join(d, 'web', name);
+    writeFileSync(path, readFileSync(path, 'utf8').replace(/\r?\n/g, '\r\n'));
+  }
+  execFileSync('node', [join(process.cwd(), 'scripts/stamp-build.mjs'), '--sha', 'ABCDEF1234567890abcdef1234567890abcdef12', '--date', '2026-11-30T00:00:00.000Z'], { cwd: d });
+  assert.ok(readFileSync(join(d, 'web/sw.js'), 'utf8').includes(`const BUILD = ${JSON.stringify(bj)};`));
+  assert.ok(readFileSync(join(d, 'web/sw.js'), 'utf8').includes('const INTEGRITY = {'));
+  assert.ok(readFileSync(join(d, 'web/build-info.js'), 'utf8').includes(`export const BUILD = ${JSON.stringify(bj)};`));
   assert.throws(() => execFileSync('node', [join(process.cwd(), 'scripts/stamp-build.mjs'), '--sha', 'nope'], { cwd: d, stdio: 'pipe' }));
 });
 
@@ -98,7 +107,7 @@ function loadSW({ build, served, keys = [], broken = null }) {
       const content = broken?.asset === name ? 'altered' : files[name];
       return { ok: broken?.missing !== name, status: 404, clone() { return this; }, json: async () => JSON.parse(content), arrayBuffer: async () => new TextEncoder().encode(content).buffer, name }; },
   };
-  vm.runInNewContext(sw.replace(/\/\/ @@BUILD_START@@\n[\s\S]*?\/\/ @@BUILD_END@@/, `const BUILD = ${JSON.stringify(build)};`).replace(/\/\/ @@INTEGRITY_START@@\n[\s\S]*?\/\/ @@INTEGRITY_END@@/, `const INTEGRITY = ${JSON.stringify(hashes)};`), ctx);
+  vm.runInNewContext(sw.replace(/\/\/ @@BUILD_START@@\r?\n[\s\S]*?\/\/ @@BUILD_END@@/, `const BUILD = ${JSON.stringify(build)};`).replace(/\/\/ @@INTEGRITY_START@@\r?\n[\s\S]*?\/\/ @@INTEGRITY_END@@/, `const INTEGRITY = ${JSON.stringify(hashes)};`), ctx);
   const run = async (k) => { let p; listeners[k]({ waitUntil: (x) => (p = x) }); await p; };
   return { run, caches, deleted, get skipped() { return skipped; }, get claimed() { return claimed; } };
 }
