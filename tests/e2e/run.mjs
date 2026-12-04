@@ -156,14 +156,19 @@ try {
   check('fila que suena: portada + onda real + tiempo + ···, sin pisar el tiempo del reproductor', NOW && NOW.wave && NOW.real && NOW.cover && NOW.more && /^\d+:\d\d$/.test(NOW.live) && /Tono Grave/.test(NOW.sr) && parseFloat(NOW.p) > 0 && /^\d+:\d\d$/.test(NOW.player), JSON.stringify(NOW));
   await shot(page, '03-fila-onda');
   const tBefore = await dbg(() => document.querySelector('#audio').currentTime);
-  const wb = await page.locator('.row.cur .wave').boundingBox();
-  await page.mouse.click(wb.x + wb.width * 0.75, wb.y + wb.height / 2); await settle(300);
+  const waveL = page.locator('.row.cur .wave');
+  await waveL.scrollIntoViewIfNeeded();
+  const wb = await waveL.boundingBox();
+  // Posición relativa resuelta por el locator: la fila que suena se repinta sola y una coordenada
+  // absoluta medida antes puede quedar obsoleta (el toque caía fuera de la onda).
+  await waveL.click({ position: { x: Math.round(wb.width * 0.75), y: Math.round(wb.height / 2) } }); await settle(300);
   const tAfter = await dbg(() => ({ t: document.querySelector('#audio').currentTime, paused: document.querySelector('#audio').paused, d: document.querySelector('#audio').duration }));
   check('tocar la onda salta a ese punto (sin pausar)', Math.abs(tAfter.t / tAfter.d - 0.75) < 0.08 && !tAfter.paused && tAfter.t > tBefore, JSON.stringify({ tBefore, ...tAfter }));
 
   // ---------- 4. concurrencia real: ráfaga de selecciones ----------
   const titles = ['Tono Agudo', 'Tono Medio', 'Tono Grave', 'Tono Agudo', 'Tono Medio'];
-  for (const t of titles) await page.click(`.row[data-play] >> text=${t}`, { delay: 0, noWaitAfter: true });
+  // La fila que suena ya no muestra el título en texto visible: se pulsa por su nombre accesible.
+  for (const t of titles) await page.locator(`.row[data-play] .rowhit[aria-label*="${t}"]`).first().click({ delay: 0, noWaitAfter: true });
   await settle(1500);
   const L = await dbg(() => ({ ...ISyMusicDebug.loaded(), mini: document.querySelector('#mini .t').textContent, ms: navigator.mediaSession?.metadata?.title, playing: !document.querySelector('#audio').paused }));
   check('ráfaga de 5 selecciones: gana la última y audio/UI/Media Session coinciden', L.title === 'Tono Medio' && L.id === L.cur && L.mini === 'Tono Medio' && (L.ms === undefined || L.ms === 'Tono Medio'), JSON.stringify(L));
