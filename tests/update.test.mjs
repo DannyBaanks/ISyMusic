@@ -98,7 +98,7 @@ function loadSW({ build, served, keys = [], broken = null }) {
       const content = broken?.asset === name ? 'altered' : files[name];
       return { ok: broken?.missing !== name, status: 404, clone() { return this; }, json: async () => JSON.parse(content), arrayBuffer: async () => new TextEncoder().encode(content).buffer, name }; },
   };
-  vm.runInNewContext(sw.replace(/\/\/ @@BUILD_START@@\n[\s\S]*?\/\/ @@BUILD_END@@/, `const BUILD = ${JSON.stringify(build)};`).replace(/\/\/ @@INTEGRITY_START@@\n[\s\S]*?\/\/ @@INTEGRITY_END@@/, `const INTEGRITY = ${JSON.stringify(hashes)};`), ctx);
+  vm.runInNewContext(sw.replace(/\/\/ @@BUILD_START@@\r?\n[\s\S]*?\/\/ @@BUILD_END@@/, `const BUILD = ${JSON.stringify(build)};`).replace(/\/\/ @@INTEGRITY_START@@\r?\n[\s\S]*?\/\/ @@INTEGRITY_END@@/, `const INTEGRITY = ${JSON.stringify(hashes)};`), ctx);
   const run = async (k) => { let p; listeners[k]({ waitUntil: (x) => (p = x) }); await p; };
   return { run, caches, deleted, get skipped() { return skipped; }, get claimed() { return claimed; } };
 }
