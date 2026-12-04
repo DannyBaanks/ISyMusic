@@ -192,11 +192,11 @@ function row(t, ctx) {
   if (isCur) return nowRow(t, ctx);
   const modeCls = rowModeClass(ctx);
   const weight = ctx === 'lib' && S.vis.libView === 'mosaic' && (t.fav || (t.plays || 0) >= 3) ? ' data-featured="1"' : '';
-  return `<div class="row${modeCls}"${weight} data-play="${esc(t.id)}" data-ctx="${esc(ctx)}" role="button">
-    ${coverHTML(t)}${rowExtraHTML(t, ctx)}
+  return `<div class="row${modeCls}"${weight} data-play="${esc(t.id)}" data-ctx="${esc(ctx)}">
+    <button type="button" class="rowhit" aria-label="Reproducir ${esc(t.title)}${t.artist ? ' de ' + esc(t.artist) : ''}">${coverHTML(t)}${rowExtraHTML(t, ctx)}
     <div class="tx"><b>${esc(t.title)}</b><span>${t.fav ? '<span class="fav-dot" style="display:inline">&#9829;</span> ' : ''}${esc(t.artist || 'Artista desconocido')}${ctx === 'lib' && S.vis.libView === 'vinyl' && t.album ? ` · <em>${esc(t.album)}</em>` : ''}</span></div>
-    <span class="dur">${t.duration ? fmt(t.duration) : ''}</span>
-    <button class="ic more" data-menu="${esc(t.id)}" aria-label="Más">${I.more}</button>
+    <span class="dur">${t.duration ? fmt(t.duration) : ''}</span></button>
+    <button type="button" class="ic more" data-menu="${esc(t.id)}" aria-label="Más opciones de ${esc(t.title)}">${I.more}</button>
   </div>`;
 }
 // La fila que suena: portada, la onda de la canción (se llena al avanzar; tocarla salta ahí) y el tiempo.
@@ -207,11 +207,11 @@ function progressNow() { const d = audio.duration || cur()?.duration || 0; retur
 function nowRow(t, ctx) {
   const w = WAVES.get(t.id), real = Array.isArray(w);
   const modeCls = rowModeClass(ctx);
-  return `<div class="row cur ${audio.paused ? 'paused' : ''}${modeCls}" data-play="${esc(t.id)}" data-ctx="${esc(ctx)}" role="button">
-    ${coverHTML(t)}${rowExtraHTML(t, ctx)}<span class="sr">Sonando: ${esc(t.title)} — ${esc(t.artist || 'Artista desconocido')}</span>
+  return `<div class="row cur ${audio.paused ? 'paused' : ''}${modeCls}" data-play="${esc(t.id)}" data-ctx="${esc(ctx)}">
+    <button type="button" class="rowhit" aria-label="${audio.paused ? 'Reanudar' : 'Pausar'} ${esc(t.title)}${t.artist ? ' de ' + esc(t.artist) : ''}">${coverHTML(t)}${rowExtraHTML(t, ctx)}<span class="sr">Sonando: ${esc(t.title)} — ${esc(t.artist || 'Artista desconocido')}</span>
     <div class="wave ${real ? 'real' : ''}" data-wave="${esc(t.id)}" style="--p:${progressNow().toFixed(2)}%;--wm:${waveMask(real ? w : placeholderPeaks(t.id))}"><i class="w-base"></i><i class="w-fill"></i><i class="w-head"></i></div>
-    <span class="dur live">${fmt(audio.currentTime || 0)}</span>
-    <button class="ic more" data-menu="${esc(t.id)}" aria-label="Más">${I.more}</button>
+    <span class="dur live">${fmt(audio.currentTime || 0)}</span></button>
+    <button type="button" class="ic more" data-menu="${esc(t.id)}" aria-label="Más opciones de ${esc(t.title)}">${I.more}</button>
   </div>`;
 }
 let waveJob = null;
@@ -409,7 +409,7 @@ function renderLibrary() {
     h += `<div class="tools lib-tools">
       <span>${arr.length} canciones</span>
       <div class="lib-view-modes" role="group" aria-label="Modo visual de biblioteca">
-        ${LIBRARY_VIEW_MODES.map((m) => `<button type="button" class="lib-mode-btn ${S.vis.libView === m.id ? 'on' : ''}" data-lib-view="${m.id}" title="${esc(m.description)}">${esc(m.name)}</button>`).join('')}
+        ${LIBRARY_VIEW_MODES.map((m) => `<button type="button" class="lib-mode-btn ${S.vis.libView === m.id ? 'on' : ''}" aria-pressed="${S.vis.libView === m.id}" data-lib-view="${m.id}" title="${esc(m.description)}">${esc(m.name)}</button>`).join('')}
       </div>
       <select data-sort aria-label="Ordenar canciones">${[['added', 'Recientes'], ['title', 'Título'], ['artist', 'Artista'], ['duration', 'Duración']].map(([k, l]) => `<option value="${k}" ${S.sort === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
     </div>`;
@@ -454,7 +454,7 @@ function renderSearch() {
   const isYt = YT.state.mode === 'youtube';
   const ph = isYt ? 'Buscar en YouTube o pegar enlace' : 'Canciones, artistas, álbumes';
   const val = isYt ? YT.state.query : S.q;
-  let h = `<h1>Buscar</h1><div class="chips" role="tablist" aria-label="Origen de búsqueda"><button type="button" class="chip${!isYt ? ' on' : ''}" role="tab" aria-selected="${!isYt}" data-search-src="local">Local</button><button type="button" class="chip${isYt ? ' on' : ''}" role="tab" aria-selected="${isYt}" data-search-src="youtube">YouTube</button></div><div class="searchbox"><form id="qform"><label>${'<svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>'}<input id="q" type="search" placeholder="${ph}" value="${esc(val)}" autocomplete="off" autocorrect="off" spellcheck="false">${isYt ? `<button type="submit" class="yt-go">Ir</button>` : ''}</label></form></div><div id="results"></div>`;
+  let h = `<h1>Buscar</h1><div class="chips" role="tablist" aria-label="Origen de búsqueda"><button type="button" class="chip${!isYt ? ' on' : ''}" role="tab" aria-selected="${!isYt}" data-search-src="local">Local</button><button type="button" class="chip${isYt ? ' on' : ''}" role="tab" aria-selected="${isYt}" data-search-src="youtube">YouTube</button></div><div class="searchbox"><form id="qform"><label>${'<svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>'}<input id="q" type="search" aria-label="${isYt ? 'Buscar en YouTube' : 'Buscar en tu biblioteca'}" placeholder="${ph}" value="${esc(val)}" autocomplete="off" autocorrect="off" spellcheck="false">${isYt ? `<button type="submit" class="yt-go">Ir</button>` : ''}</label></form></div><div id="results"></div>`;
   return h;
 }
 function renderResults() {
@@ -508,7 +508,7 @@ async function renderSettings() {
     <div class="it" style="display:block">
       <div class="vis-sec-head"><b>Ambiente del reproductor</b><span>${esc(curEnv.name)}</span></div>
       <div class="chips" style="margin:8px 0 6px;padding:0">
-        ${PLAYER_ENVIRONMENTS.map((e) => `<button type="button" class="chip env-chip ${S.vis.environment === e.id ? 'on' : ''}" data-vis-env="${e.id}">${envGlyphSVG(e.id)}${esc(e.name)}</button>`).join('')}
+        ${PLAYER_ENVIRONMENTS.map((e) => `<button type="button" class="chip env-chip ${S.vis.environment === e.id ? 'on' : ''}" aria-pressed="${S.vis.environment === e.id}" data-vis-env="${e.id}">${envGlyphSVG(e.id)}${esc(e.name)}</button>`).join('')}
       </div>
       <div class="sub">${esc(curEnv.description)}<br><span style="color:var(--tx3)">Toque: ${esc(curEnv.touch)} · Audio: ${esc(curEnv.audio)}</span></div>
     </div>
@@ -601,7 +601,7 @@ async function render(keepScroll) {
   hydrate(view);
   mountConstellation();
   azRail.update();
-  document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === S.tab));
+  document.querySelectorAll('#tabs button').forEach((b) => { const on = b.dataset.tab === S.tab; b.classList.toggle('on', on); if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
   view.scrollTop = keepScroll ? y : 0;
 }
 // refresco ligero: sólo marcas de "sonando" en filas
@@ -1033,9 +1033,9 @@ async function updateUI() {
   paintPlayerMeta(t);
   player.querySelector('.play').innerHTML = playing ? I.pause : I.play;
   player.classList.toggle('playing', playing);
-  const fav = player.querySelector('.fav'); fav.innerHTML = I.heart; fav.classList.toggle('on', !!t.fav);
-  player.querySelector('[data-act=shuffle]').classList.toggle('on', S.shuffle);
-  const rb = player.querySelector('[data-act=repeat]'); rb.innerHTML = S.repeat === 'one' ? I.rep1 : I.rep; rb.classList.toggle('on', S.repeat !== 'off');
+  const fav = player.querySelector('.fav'); fav.innerHTML = I.heart; fav.classList.toggle('on', !!t.fav); fav.setAttribute('aria-pressed', String(!!t.fav));
+  const sh = player.querySelector('[data-act=shuffle]'); sh.classList.toggle('on', S.shuffle); sh.setAttribute('aria-pressed', String(!!S.shuffle));
+  const rb = player.querySelector('[data-act=repeat]'); rb.innerHTML = S.repeat === 'one' ? I.rep1 : I.rep; rb.classList.toggle('on', S.repeat !== 'off'); rb.setAttribute('aria-pressed', String(S.repeat !== 'off')); rb.setAttribute('aria-label', S.repeat === 'one' ? 'Repetir: esta canción' : S.repeat === 'all' ? 'Repetir: toda la cola' : 'Repetir: desactivado');
   if (playErr && playErr.trackId !== t.id) clearPlayError();
   if (mini.dataset.id !== t.id) {
     mini.dataset.id = t.id;
@@ -1128,13 +1128,13 @@ setInterval(() => {
 }, 1000);
 
 function openPlayer() {
-  if (!cur()) return; player.scrollTop = 0; $('.p-main', player).scrollTop = 0; player.classList.add('open'); player.setAttribute('aria-hidden', 'false'); tick(); stageVis.setOpen(true); ribbon.setOpen(true); coverFx.setOpen(true);
+  if (!cur()) return; player.scrollTop = 0; $('.p-main', player).scrollTop = 0; player.inert = false; player.classList.add('open'); player.setAttribute('aria-hidden', 'false'); tick(); stageVis.setOpen(true); ribbon.setOpen(true); coverFx.setOpen(true);
   requestAnimationFrame(syncStageOrigin); setTimeout(syncStageOrigin, 480); // tras la transición de entrada
   player.classList.toggle('stage-live', stageVis.running);
   let seen = false; try { seen = !!localStorage.getItem('isy.vis.dockSeen'); } catch {}
   player.classList.toggle('mode-hint', !seen);
 }
-function closePlayer() { player.classList.remove('open'); player.setAttribute('aria-hidden', 'true'); $('.p-sheet').hidden = true; setEnvDock(false); stageVis.setOpen(false); ribbon.setOpen(false); coverFx.setOpen(false); }
+function closePlayer() { player.classList.remove('open'); player.inert = true; player.setAttribute('aria-hidden', 'true'); $('.p-sheet').hidden = true; setEnvDock(false); stageVis.setOpen(false); ribbon.setOpen(false); coverFx.setOpen(false); }
 
 function showQueue() {
   const sheet = $('.p-sheet'); sheet.hidden = false; sheet.dataset.kind = 'queue';
@@ -1160,6 +1160,28 @@ function showInfo() {
 }
 
 // ---------------- menús ----------------
+// El menú se abre sobre la pantalla: el foco entra en su primer ítem y vuelve al abridor al cerrar,
+// para que un usuario de teclado o lector no quede detrás de la capa.
+let menuReturnFocus = null;
+function focusMenu(m) {
+  const back = document.activeElement;
+  menuReturnFocus = back instanceof HTMLElement && back !== document.body ? back : menuReturnFocus;
+  const first = m.querySelector('button.mi, button');
+  if (first) requestAnimationFrame(() => { if (m.isConnected) first.focus({ preventScroll: true }); });
+}
+function closeMenus() {
+  const ms = document.querySelectorAll('.menu');
+  if (!ms.length) return false;
+  ms.forEach((x) => x.remove());
+  const back = menuReturnFocus; menuReturnFocus = null;
+  if (back && back.isConnected) back.focus({ preventScroll: true });
+  return true;
+}
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  if (closeMenus()) { e.preventDefault(); return; }
+  if (player.classList.contains('open')) { e.preventDefault(); closePlayer(); }
+});
 function menu(t, opts = {}) {
   if (!t) return;
   const m = document.createElement('div'); m.className = 'menu';
@@ -1180,7 +1202,7 @@ function menu(t, opts = {}) {
     <button class="mi" data-m="mb">${I.info} Buscar metadatos y portada</button>
     ${t.orig ? `<button class="mi" data-m="orig">${I.info} Restaurar información original</button>` : ''}
     <button class="mi" data-m="del" style="color:var(--eq1)">${I.trash} Quitar de la biblioteca</button></div>`;
-  document.body.append(m); hydrate(m);
+  document.body.append(m); hydrate(m); focusMenu(m);
   m.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-m]'); if (!b && e.target !== m) return; m.remove(); if (!b) return;
     const k = b.dataset.m;
@@ -1249,7 +1271,7 @@ function groupMenu(kind, key) {
     <button class="mi" data-m="open">${kind === 'artist' ? I.user : I.disc} Abrir ${label.toLowerCase()}</button>
     ${artist ? `<button class="mi" data-m="artist">${I.user} Ir al artista</button>` : ''}
     ${kind === 'playlist' ? `<button class="mi" data-m="delpl" style="color:var(--eq1)">${I.trash} Borrar playlist</button>` : ''}</div>`;
-  document.body.append(m); hydrate(m);
+  document.body.append(m); hydrate(m); focusMenu(m);
   m.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-m]'); if (!b && e.target !== m) return; m.remove(); if (!b) return;
     const k = b.dataset.m;
@@ -1582,7 +1604,7 @@ function showDupes() {
   const info = (t) => `${esc(t.format.toUpperCase())} · ${bytes(t.size)} · ${fmt(t.duration)} · ${esc(t.fileName)}`;
   m.innerHTML = `<div style="max-height:75vh;overflow:auto"><div class="mh"><div><b>Posibles duplicados</b><span>Toca la copia que quieras quitar. Mismo título y artista, archivo distinto.</span></div></div>
   ${g.length ? g.map((ts) => ts.map((t) => `<div class="row" data-ddel="${esc(t.id)}" role="button">${coverHTML(t)}<div class="tx"><b>${esc(t.title)}</b><span>${info(t)}</span></div><button class="ic more" data-dmenu="${esc(t.id)}" aria-label="Más">${I.more}</button></div>`).join('') + '<hr style="border:0;border-top:1px solid var(--line)">').join('') : '<div class="empty"><b>Sin duplicados</b>Todo en orden.</div>'}</div>`;
-  document.body.append(m); hydrate(m);
+  document.body.append(m); hydrate(m); focusMenu(m);
   m.addEventListener('click', (e) => {
     const b = e.target.closest('[data-dmenu]'); if (b) { m.remove(); return menu(S.tracks.get(b.dataset.dmenu)); }
     const r = e.target.closest('[data-ddel]'); if (r) { const t = S.tracks.get(r.dataset.ddel); const grp = g.find((ts) => ts.some((x) => x.id === t?.id)); if (t && grp) { m.remove(); confirmDupe(t, grp); } return; }
@@ -1602,7 +1624,7 @@ function confirmDupe(t, grp) {
     <p class="dupe-note">${playing ? 'Esta copia está sonando ahora. Cambia de canción para poder quitarla.' : `${kept.length ? `Pasan a la copia que se conserva: ${kept.join(', ')}. ` : ''}Tu archivo original no se toca.`}</p>
     ${playing ? '' : `<button class="mi" data-m="del" style="color:var(--eq1)">${I.trash} Quitar esta copia</button>`}
     <button class="mi" data-m="cancel" style="color:var(--tx2)">Cancelar</button></div>`;
-  document.body.append(m); hydrate(m);
+  document.body.append(m); hydrate(m); focusMenu(m);
   m.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-m]'); if (!b && e.target !== m) return; m.remove();
     if (b?.dataset.m === 'del') await removeDuplicate(t, keep);
@@ -1788,7 +1810,7 @@ function editTrack(t) {
       ${fileOK ? 'Escribe las etiquetas en la copia de la app y recalcula su SHA-256. El audio no se toca.' : `El formato ${esc((t.format || '').toUpperCase())} solo se edita en la biblioteca.`}</span></label>
     <div class="btnrow"><button type="button" class="btn ghost" data-x>Cancelar</button><button class="btn">Guardar</button></div>
   </form></div>`;
-  document.body.append(m); hydrate(m);
+  document.body.append(m); hydrate(m); focusMenu(m);
   const f = $('form', m);
   m.addEventListener('click', (e) => { if (e.target === m || e.target.closest('[data-x]')) m.remove(); });
   f.addEventListener('submit', async (e) => {
