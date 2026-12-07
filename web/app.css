@@ -616,5 +616,5 @@ body.c3d-lock #tabs,body.c3d-lock #mini{visibility:hidden}
    portada deja de flotar con 22px a cada lado (el margen del reproductor) y llega al borde:
    deja de percibirse como un visualizador dentro de un recuadro. Solo geometría: el motor,
    los shaders, el canvas y la portada no cambian. En pantallas muy bajas manda la altura. */
-#player .p-main>.p-art{width:calc(100% + 44px);max-width:none;margin-inline:-22px}
-#player .p-main>.p-art .p-cover{width:100%;max-width:none;max-height:calc(var(--app-h,100vh) - var(--st) - var(--sb) - 430px)}
+#player .p-main>.p-art{width:calc(100% + 44px);max-width:none;margin-inline:-22px;max-height:max(0px,calc(var(--app-h,100vh) - var(--st) - var(--sb) - 430px))}
+#player .p-main>.p-art .p-cover{width:100%;max-width:none;max-height:max(0px,calc(var(--app-h,100vh) - var(--st) - var(--sb) - 430px))}
