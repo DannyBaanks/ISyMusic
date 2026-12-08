@@ -30,17 +30,17 @@ if (!existsSync(join(OLD, 'sw.js'))) throw new Error('Falta fixture de migració
 const aud = join(tmp, 'audio'); mkdirSync(aud);
 const ff = (...a) => execFileSync('ffmpeg', ['-v', 'error', '-y', ...a]);
 // Tono Grave lleva un bombo a 120 BPM (55 Hz con caída) para medir el pulso real en el navegador.
-ff('-f', 'lavfi', '-i', 'aevalsrc=0.25*sin(2*PI*110*t)+0.75*exp(-mod(t\\,0.5)*14)*sin(2*PI*55*t):d=40', '-f', 'lavfi', '-i', 'sine=f=3000:d=40', '-filter_complex', 'amix=inputs=2', '-i', join(ROOT, 'web/icons/icon-512.png'), '-map', '0', '-map', '2', '-c:a', 'aac', '-c:v', 'png', '-disposition:v', 'attached_pic',
+ff('-f', 'lavfi', '-i', 'aevalsrc=0.25*sin(2*PI*110*t)+0.75*exp(-mod(t\\,0.5)*14)*sin(2*PI*55*t):d=40', '-f', 'lavfi', '-i', 'sine=f=3000:d=40', '-filter_complex', 'amix=inputs=2', '-i', join(ROOT, 'web/icons/icon-192.png'), '-map', '0', '-map', '2', '-c:a', 'aac', '-c:v', 'png', '-disposition:v', 'attached_pic',
   '-metadata', 'title=Tono Grave', '-metadata', 'artist=Sintético', '-metadata', 'album=QA V2', join(aud, 'tono-grave.m4a'));
 ff('-f', 'lavfi', '-i', 'sine=f=880:d=40', '-metadata', 'title=Tono Agudo', '-metadata', 'artist=Sintético', join(aud, 'tono-agudo.mp3'));
 ff('-f', 'lavfi', '-i', 'sine=f=440:d=40', '-metadata', 'title=Tono Medio', '-metadata', 'artist=Sintético', join(aud, 'tono-medio.mp3'));
 ff('-f', 'lavfi', '-i', 'sine=f=450:d=40', '-metadata', 'title=Tono Medio', '-metadata', 'artist=Sintético', join(aud, 'tono-medio-copia.mp3'));
 // Metadatos extremos: los casos de regresión conocidos + 512 caracteres sin espacios + emoji/CJK.
 const W512 = 'W'.repeat(512);
-ff('-f', 'lavfi', '-i', 'sine=f=220:d=12', '-metadata', "title=THE INNER MAN (I'M THE INNER MAN)", '-metadata', 'artist=Kannibals At The Beach', join(aud, 'inner.m4a'));
+ff('-f', 'lavfi', '-i', 'sine=f=220:d=12', '-metadata', "title=THE INNER MAN (I'M THE INNER MAN)", '-metadata', 'artist=Kannibals At The Beach', '-metadata', 'album=MELODY OF CERTAIN DAMAGED LEMONS', join(aud, 'inner.m4a'));
 ff('-f', 'lavfi', '-i', 'sine=f=330:d=12', '-metadata', 'title=KANNIBALS AT THE BEACH (Live at the Very Long Venue Name That Keeps Going)', '-metadata', 'artist=Bizarrap & Duki & Tiago PZK & Lit Killah', join(aud, 'kannibals.m4a'));
 ff('-f', 'lavfi', '-i', 'sine=f=440:d=12', '-metadata', 'title=Tú', '-metadata', 'artist=Tino El Pingüino', join(aud, 'tu.m4a'));
-ff('-f', 'lavfi', '-i', 'sine=f=550:d=12', '-metadata', `title=${W512}`, '-metadata', `artist=${W512}`, join(aud, 'massive.m4a'));
+ff('-f', 'lavfi', '-i', 'sine=f=550:d=12', '-metadata', `title=${W512}`, '-metadata', `artist=${W512}`, '-metadata', `album=${W512}`, join(aud, 'massive.m4a'));
 ff('-f', 'lavfi', '-i', 'sine=f=660:d=12', '-metadata', 'title=🎧 Emoji 🎵 sin espacios NiMayúsculas', '-metadata', 'artist=艺术家名字非常长的一串中文字符用于测试截断行为是否正常', join(aud, 'emoji.m4a'));
 writeFileSync(join(aud, 'Testarudo Y Al Rescate (danado).mp3'), randomBytes(200_000));
 
@@ -131,6 +131,15 @@ try {
   const WALL = await dbg(() => { const bg = getComputedStyle(document.querySelector('#player .p-bg')), v = ISyMusicDebug.visual(); return { env: v.environment, fx: v.coverFx.mode, renderer: v.stage.renderer, filter: bg.filter, op: bg.opacity, img: bg.backgroundImage.slice(0, 12), cover: getComputedStyle(document.querySelector('#player .p-cover')).opacity }; });
   check('Portada por defecto: carátula nítida a pantalla completa, sin recuadro', WALL.env === 'cover_wall' && !WALL.fx && WALL.renderer === 'none' && WALL.filter === 'none' && WALL.op === '1' && WALL.img.startsWith('url(') && WALL.cover === '0', JSON.stringify(WALL));
   await shot(page, '02c-portada-fondo');
+  const REAL_COVER = await dbg(async () => {
+    const storage = await import(new URL('db.js', location.href).href);
+    const id = ISyMusicDebug.loaded().cur, t = await storage.get('tracks', id), stored = await storage.get('covers', id);
+    const displayed = await (await fetch(document.querySelector('.p-cover img').src)).blob();
+    const logo = await (await fetch('icons/icon-512.png')).blob();
+    const hash = async b => [...new Uint8Array(await crypto.subtle.digest('SHA-256', await b.arrayBuffer()))].join(',');
+    return { hasCover: t.hasCover, real: await hash(stored) === await hash(displayed), replacedByLogo: await hash(displayed) === await hash(logo) };
+  });
+  check('portada existente: conserva sus bytes y no se sustituye por el logo', REAL_COVER.hasCover && REAL_COVER.real && !REAL_COVER.replacedByLogo, JSON.stringify(REAL_COVER));
   // Portada-materia: en cada ambiente la carátula está hecha de su física, anima y responde al toque.
   const FXMODES = { liquid_crystal: 'water', obsidian: 'shards', plasma: 'charge', procedural_smoke: 'smoke', deep_space: 'orbit', chrome: 'mercury', sound_spectrum: 'spectrum', editorial_minimal: 'litho' };
   const fxBad = [];
@@ -527,11 +536,20 @@ try {
       const bad = [];
       for (const r of rows) {
         const t = r.querySelector('.tx b'), d = r.querySelector('.dur');
-        if (!t || !d) continue;
-        const rt = t.getBoundingClientRect(), rd = d.getBoundingClientRect(), rr = r.getBoundingClientRect();
+        if (!d) continue;
+        const rt = t?.getBoundingClientRect(), rd = d.getBoundingClientRect(), rr = r.getBoundingClientRect();
         // Invasión real = las cajas se cruzan en los dos ejes (en mosaico la duración vive sobre la portada).
-        if (rt.right > rd.left + 1 && rt.bottom > rd.top + 1 && rt.top < rd.bottom - 1) bad.push({ why: 'título invade duración', right: Math.round(rt.right), durLeft: Math.round(rd.left), ty: Math.round(rt.top), dy: Math.round(rd.top) });
+        if (rt && rt.right > rd.left + 1 && rt.bottom > rd.top + 1 && rt.top < rd.bottom - 1) bad.push({ why: 'título invade duración', right: Math.round(rt.right), durLeft: Math.round(rd.left), ty: Math.round(rt.top), dy: Math.round(rd.top) });
         if (rr.right > document.documentElement.clientWidth + 1) bad.push({ why: 'fila fuera de pantalla', right: Math.round(rr.right) });
+        for (const el of r.querySelectorAll('.tx > b, .tx > span, .mosaic-badge')) {
+          const re = el.getBoundingClientRect();
+          if (re.left < rr.left - 1 || re.right > rr.right + 1) bad.push({ why: 'texto fuera de tarjeta', text: el.textContent.slice(0,40) });
+        }
+        const badge = r.querySelector('.mosaic-badge');
+        if (badge) {
+          const rb = badge.getBoundingClientRect(), cover = r.querySelector('.cover').getBoundingClientRect();
+          if (rb.left < cover.left || rb.right > cover.right || rb.right > rd.left - 2 || rd.right > cover.right) bad.push({ why: 'etiqueta invade duración o portada', text: badge.textContent.slice(0,40) });
+        }
       }
       return { rows: rows.length, bad: bad.slice(0, 4), doc: document.documentElement.scrollWidth - document.documentElement.clientWidth, view: document.getElementById('view').scrollWidth - document.getElementById('view').clientWidth };
     });
@@ -549,7 +567,23 @@ try {
     R.metrics.metadataCases = metadataCases;
     await page.locator('.lib-mode-btn[data-lib-view="compact"]').click();
     await page.setViewportSize({ width: 390, height: 844 });
+    await page.locator('#view .rowhit').filter({ hasText: 'THE INNER MAN' }).first().click(); await settle(900);
     await page.evaluate(() => document.getElementById('mini')?.click()); await settle(700);
+    const fallback = await dbg(async () => {
+      const img = document.querySelector('#player .p-cover img'), src = img?.src;
+      const blob = src ? await (await fetch(src)).blob() : null;
+      const logo = await (await fetch('icons/icon-512.png')).blob();
+      const hash = async b => [...new Uint8Array(await crypto.subtle.digest('SHA-256', await b.arrayBuffer()))].join(',');
+      const storage = await import(new URL('db.js', location.href).href);
+      const track = (await storage.all('tracks')).find((t) => t.id === ISyMusicDebug.loaded().cur);
+      const persistedCover = await storage.get('covers', track.id);
+      return { same: blob && await hash(blob) === await hash(logo), bg: getComputedStyle(document.querySelector('.p-bg')).backgroundImage.includes(src), gen: document.querySelector('.p-cover').classList.contains('gen'), hasCover: track.hasCover, persisted: !!persistedCover };
+
+    });
+    check('sin portada: logo local exacto en reproductor y fondo, sin iniciales', fallback.same && fallback.bg && !fallback.gen && !fallback.hasCover && !fallback.persisted, JSON.stringify(fallback));
+    await page.evaluate(() => document.querySelector('#player .p-env-dock [data-vis-env="sound_spectrum"]').click()); await settle(300);
+    check('sin portada: el logo alimenta el material reactivo', await dbg(() => ISyMusicDebug.visual().coverFx.mode === 'spectrum' && ISyMusicDebug.visual().coverFx.frames > 0));
+    await shot(page, '14-gatito-sin-portada');
     await page.evaluate(() => { document.querySelector('#audio').loop = true; });
     const scenes = [];
     for (const [width, height] of [[390, 844], [390, 797], [320, 568], [844, 390], [1280, 900]]) {

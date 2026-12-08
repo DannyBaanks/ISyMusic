@@ -12,6 +12,12 @@ Con teclado: abre el botón con Enter, recorre la lista con las flechas arriba/a
 
 El círculo luminoso y la cápsula con el nombre del ambiente ya no forman parte del selector. El efecto ocupa la pantalla detrás de los controles. La portada mantiene sus proporciones; la calidad Minimalista sigue mostrando la portada sin material animado.
 
+## Canciones sin portada
+
+En el reproductor aparece el gatito oficial de ISyMusic como respaldo. Los ambientes usan esa misma imagen. La portada real tiene prioridad cuando existe; el respaldo no cambia las etiquetas del archivo ni añade una portada a tu biblioteca.
+
+En el mosaico, el nombre del álbum se abrevia dentro de su etiqueta con puntos suspensivos y deja un espacio separado para la duración.
+
 ## Menú de una canción
 
 Mantén pulsada la fila para abrir sus opciones. Mientras esa fila reproduce, el botón visible de tres puntos se oculta. Con teclado sigue disponible y aparece al recibir foco. Al pausar vuelve a mostrarse.
