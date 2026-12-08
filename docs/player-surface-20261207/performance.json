@@ -1,0 +1,110 @@
+[
+  {
+    "version": "before",
+    "env": "sound_spectrum",
+    "elapsed": 6000.4000000059605,
+    "rafFrames": 359,
+    "meanFrameMs": 16.666295264623955,
+    "maxFrameMs": 16.80000000000109,
+    "longTasks": [],
+    "fxFrames": 360,
+    "stage": {
+      "frames": 421,
+      "beats": 13,
+      "taps": 0,
+      "renderer": "2d",
+      "avgWorkMs": 0.746,
+      "maxWorkMs": 4.2
+    },
+    "surface": null,
+    "audio": {
+      "paused": false,
+      "time": 14.961251
+    }
+  },
+  {
+    "version": "before",
+    "env": "procedural_smoke",
+    "elapsed": 6016.5999999940395,
+    "rafFrames": 358,
+    "meanFrameMs": 16.75921787709497,
+    "maxFrameMs": 33.400000000001455,
+    "longTasks": [],
+    "fxFrames": 359,
+    "stage": {
+      "frames": 840,
+      "beats": 28,
+      "taps": 0,
+      "renderer": "2d",
+      "avgWorkMs": 1.387,
+      "maxWorkMs": 9.5
+    },
+    "surface": null,
+    "audio": {
+      "paused": false,
+      "time": 22.027863
+    }
+  },
+  {
+    "version": "after",
+    "env": "sound_spectrum",
+    "elapsed": 6000.20000000298,
+    "rafFrames": 359,
+    "meanFrameMs": 16.66573816155989,
+    "maxFrameMs": 16.800000000000182,
+    "longTasks": [],
+    "fxFrames": 360,
+    "stage": {
+      "frames": 421,
+      "beats": 13,
+      "taps": 0,
+      "renderer": "2d",
+      "avgWorkMs": 0.847,
+      "maxWorkMs": 4.3
+    },
+    "surface": {
+      "width": 390,
+      "height": 664,
+      "side": 770.2399999999999,
+      "x": -190.11999999999995,
+      "y": -53.11999999999995,
+      "bufferWidth": 486,
+      "bufferHeight": 828
+    },
+    "audio": {
+      "paused": false,
+      "time": 14.943079
+    }
+  },
+  {
+    "version": "after",
+    "env": "procedural_smoke",
+    "elapsed": 6012,
+    "rafFrames": 360,
+    "meanFrameMs": 16.66583333333333,
+    "maxFrameMs": 16.80000000000109,
+    "longTasks": [],
+    "fxFrames": 361,
+    "stage": {
+      "frames": 842,
+      "beats": 27,
+      "taps": 0,
+      "renderer": "2d",
+      "avgWorkMs": 1.495,
+      "maxWorkMs": 7.5
+    },
+    "surface": {
+      "width": 390,
+      "height": 664,
+      "side": 770.2399999999999,
+      "x": -190.11999999999995,
+      "y": -53.11999999999995,
+      "bufferWidth": 486,
+      "bufferHeight": 828
+    },
+    "audio": {
+      "paused": false,
+      "time": 21.987405
+    }
+  }
+]

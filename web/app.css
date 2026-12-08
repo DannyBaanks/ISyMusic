@@ -541,8 +541,7 @@ body::before{content:"";position:fixed;left:0;right:0;top:0;height:var(--st);z-i
 .p-env-swatch svg,.p-env-check{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .p-env-check{margin-left:auto;flex:none;color:var(--ac);visibility:hidden}
 .p-env-chip.on .p-env-check{visibility:visible}
-.p-mode-flash{position:absolute;z-index:5;left:50%;top:calc(var(--st) + 60px);transform:translateX(-50%);padding:7px 12px;border-radius:8px;background:var(--bg2);color:var(--tx);font-size:13px;pointer-events:none;opacity:0;max-width:calc(100% - 32px)}
-.p-mode-flash.show{opacity:1}
+.p-mode-flash{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 
 /* ---------- Constelación sonora 3D ---------- */
 .c3d .c3d-stage{aspect-ratio:auto;height:clamp(330px,58vh,540px);max-height:none;background:radial-gradient(ellipse at 50% 45%,color-mix(in srgb,var(--vis-c3) 28%,#0b0a12),#06060a 78%);border:1px solid rgba(255,255,255,.07)}

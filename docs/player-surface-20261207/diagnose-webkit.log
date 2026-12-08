@@ -1,0 +1,41 @@
+warning import errors [comparacion.m4a: undefined is not an object (evaluating 'navigator.storage.estimate')]
+{
+  debug: true,
+  tracks: 0,
+  text: 'ISYMUSIC ·\n' +
+    'ATELIER CINÉTICO\n' +
+    'PORTADA\n' +
+    'Buenas tardes\n' +
+    '\n' +
+    '┌────────────┐ │ ▁▃▅▂▇▁▄▆▂▅ │ │ ♪ ♪ │ └────────────┘\n' +
+    'Tu cámara acústica está en silencio\n' +
+    'Importa tus canciones desde Archivos (por ejemplo, las que iLoader Music dejó en tu iPhone).\n' +
+    'Se copian dentro de la app; tus archivos originales no se tocan.\n' +
+    'Consejo: pon toda tu música en una sola carpeta y selecciónala completa. ISyMusic extrae la atmósfera cromática de cada portada y la ordena por artista y álbum.\n' +
+    '\n' +
+    'Importar música\n' +
+    '\n' +
+    'Inicio\n' +
+    '\n' +
+    'Biblioteca\n' +
+    '\n' +
+    'Buscar\n' +
+    '\n' +
+    'Discovery\n' +
+    '\n' +
+    'Ajustes\n' +
+    '\n' +
+    'Atmósfera cromática\n' +
+    '\n' +
+    '\n' +
+    '\n' +
+    '\n' +
+    '0:00\n' +
+    '-0:00\n' +
+    '\n' +
+    '\n' +
+    '\n' +
+    '\n' +
+    '■ Disponible sin conexión\n' +
+    'Cola de reproducción\n'
+}

@@ -599,6 +599,8 @@ try {
   R.finishedAt = new Date().toISOString(); R.passed = R.checks.filter((c) => c.ok).length; R.total = R.checks.length;
   writeFileSync(join(OUT, 'results.json'), JSON.stringify(R, null, 2));
   console.log(`\n${R.passed}/${R.total} checks E2E`);
-  await browser.close(); server.close();
+  // Cierra primero las páginas con audio/SW; después el proceso y sus conexiones HTTP.
+  await Promise.all(browser.contexts().map((context) => context.close()));
+  await browser.close(); server.closeAllConnections(); await new Promise((resolve) => server.close(resolve));
   process.exitCode = R.passed === R.total ? 0 : 1;
 }

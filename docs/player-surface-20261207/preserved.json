@@ -1,0 +1,204 @@
+{
+  "files": [
+    {
+      "path": "web/stage-shader.js",
+      "before": "5e1a26152bd24d79b12891fd4b375cd2de491ffbcc12f14565679f484438681b",
+      "after": "5e1a26152bd24d79b12891fd4b375cd2de491ffbcc12f14565679f484438681b",
+      "equal": true
+    },
+    {
+      "path": "web/stage-2d.js",
+      "before": "4a92cbc614796fd63abca6f1345cc3b3950590ed3a6e4822cfc70de38dab20bb",
+      "after": "4a92cbc614796fd63abca6f1345cc3b3950590ed3a6e4822cfc70de38dab20bb",
+      "equal": true
+    },
+    {
+      "path": "web/visual-identity.js",
+      "before": "8627860dd172ab027fa5ef5df382fc81124f59484ca9a04ac4dc98bce6a47024",
+      "after": "8627860dd172ab027fa5ef5df382fc81124f59484ca9a04ac4dc98bce6a47024",
+      "equal": true
+    },
+    {
+      "path": "web/pulse.js",
+      "before": "d22b8b0c42fe6129818b096b77d413e684f87a8e9a12528ca4603f7878e62b2d",
+      "after": "d22b8b0c42fe6129818b096b77d413e684f87a8e9a12528ca4603f7878e62b2d",
+      "equal": true
+    },
+    {
+      "path": "web/photo-smoke.js",
+      "before": "021cafab5959ba1d681f545be1ec7393a884b22933744cdb5e1cbe698513b315",
+      "after": "021cafab5959ba1d681f545be1ec7393a884b22933744cdb5e1cbe698513b315",
+      "equal": true
+    },
+    {
+      "path": "web/playback.js",
+      "before": "6d5e67c74da72add3bf78ca19bf0eb8311b01df4e3ec65548390c28fb9ee5ffc",
+      "after": "6d5e67c74da72add3bf78ca19bf0eb8311b01df4e3ec65548390c28fb9ee5ffc",
+      "equal": true
+    },
+    {
+      "path": "web/sw.js",
+      "before": "0b7397c626162c44f73bdc701543b1452dbaa9b454d2188e92e37e3d6b9c0c80",
+      "after": "0b7397c626162c44f73bdc701543b1452dbaa9b454d2188e92e37e3d6b9c0c80",
+      "equal": true
+    }
+  ],
+  "material_sections": [
+    {
+      "name": "buildAtoms",
+      "equal": true
+    },
+    {
+      "name": "wake",
+      "equal": true
+    },
+    {
+      "name": "emit",
+      "equal": true
+    },
+    {
+      "name": "stepOrbit",
+      "equal": true
+    },
+    {
+      "name": "ensureDisc",
+      "equal": true
+    },
+    {
+      "name": "drawOrbit",
+      "equal": true
+    },
+    {
+      "name": "ensureMesh",
+      "equal": true
+    },
+    {
+      "name": "kickMesh",
+      "equal": true
+    },
+    {
+      "name": "stepMesh",
+      "equal": true
+    },
+    {
+      "name": "ensurePaper",
+      "equal": false
+    },
+    {
+      "name": "drawLitho",
+      "equal": true
+    },
+    {
+      "name": "ensureTile",
+      "equal": true
+    },
+    {
+      "name": "roundRect",
+      "equal": true
+    },
+    {
+      "name": "hotColor",
+      "equal": true
+    },
+    {
+      "name": "halo",
+      "equal": true
+    },
+    {
+      "name": "drop",
+      "equal": true
+    },
+    {
+      "name": "stepWater",
+      "equal": true
+    },
+    {
+      "name": "stepMercury",
+      "equal": true
+    },
+    {
+      "name": "ensureMetal",
+      "equal": true
+    },
+    {
+      "name": "drawHeight",
+      "equal": true
+    },
+    {
+      "name": "frameWater",
+      "equal": true
+    },
+    {
+      "name": "frameMercury",
+      "equal": true
+    },
+    {
+      "name": "buildShards",
+      "equal": true
+    },
+    {
+      "name": "buildSeams",
+      "equal": true
+    },
+    {
+      "name": "kickShards",
+      "equal": true
+    },
+    {
+      "name": "frameShards",
+      "equal": true
+    },
+    {
+      "name": "ensureChannels",
+      "equal": true
+    },
+    {
+      "name": "bolt",
+      "equal": true
+    },
+    {
+      "name": "edgePoint",
+      "equal": true
+    },
+    {
+      "name": "strike",
+      "equal": true
+    },
+    {
+      "name": "frameCharge",
+      "equal": true
+    },
+    {
+      "name": "ensureSmoke",
+      "equal": true
+    },
+    {
+      "name": "frameSmoke",
+      "equal": true
+    },
+    {
+      "name": "kickSmoke",
+      "equal": true
+    },
+    {
+      "name": "frameSpectrum",
+      "equal": true
+    },
+    {
+      "name": "kickSpectrum",
+      "equal": true
+    },
+    {
+      "name": "measure",
+      "equal": false
+    },
+    {
+      "name": "frame",
+      "equal": true
+    },
+    {
+      "name": "sync",
+      "equal": true
+    }
+  ]
+}

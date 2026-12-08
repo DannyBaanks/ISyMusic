@@ -1,0 +1,125 @@
+
+> isymusic@2.0.0 e2e
+> node tests/e2e/run.mjs
+
+PASS build A activo en la página
+PASS caché por build — isymusic-shell-2.0.0-a1a1a1a
+PASS importación de 4 archivos sintéticos
+PASS reimportar no duplica (SHA-256)
+PASS Canciones en orden alfabético por defecto, con barra A–Z (solo letras presentes activas) — {"sort":"title","titles":["Testarudo Y Al Rescate (danado)","Tono Agudo","Tono Grave","Tono Medio"],"rail":true,"on":"T"}
+PASS sin selección de texto en filas (CSS + selectstart bloqueado) — {"css":"none","blocked":true}
+PASS orden «Recientes» oculta la barra A–Z
+PASS reproduce M4A sintético (modo directo) — HTMLAudioElement directo
+PASS pulso real calculado (bombo 120 BPM) y el fondo sigue sus golpes sin DSP — {"pulse":{"bpm":120,"frames":1600,"onsets":79},"stage":{"frames":216,"beats":5,"taps":0,"renderer":"none","avgWorkMs":0.059,"maxWorkMs":0.2},"quality":"immersive","env":"cover_wall","tag":"PULSO REAL · 120 BPM"}
+PASS tocar el reproductor lanza onda en el fondo
+PASS Portada por defecto: carátula nítida a pantalla completa, sin recuadro — {"env":"cover_wall","fx":null,"renderer":"none","filter":"none","op":"1","img":"url(\"blob:ht","cover":"0"}
+PASS portada-materia en los 8 ambientes: su propia física, anima y responde al toque — []
+PASS selector de ambientes recogido por defecto
+PASS el botón de la cabecera abre el panel de 9 ambientes
+PASS elegir un ambiente cierra el panel
+PASS ambiente Humo: anima con el pulso y recibe el toque
+PASS deslizar el fondo pasa al ambiente siguiente — "deep_space"
+PASS el escenario nace de la portada (origen y estadísticas de portada) — {"env":"deep_space","origin":[0.5,0.27122552710843373],"cs":{"lum":0.1276,"contrast":0.4156,"saturation":0.5435,"warmth":0.0774,"edge":0.302,"centroid":[0.5119,0.504]}}
+PASS fila que suena: portada + onda real + tiempo + ···, sin pisar el tiempo del reproductor — {"wave":true,"real":true,"cover":true,"live":"0:23","more":true,"sr":"Sonando: Tono Grave — Sintético","p":"58.89%","player":"0:22"}
+PASS tocar la onda salta a ese punto (sin pausar) — {"tBefore":23.798972,"t":30.362573,"paused":false,"d":40}
+PASS ráfaga de 5 selecciones: gana la última y audio/UI/Media Session coinciden — {"id":"234e38aa38ba8079b08eca119a3156b6c6c467958cdf69cd9ad8d77d42c2672e","gen":6,"cur":"234e38aa38ba8079b08eca119a3156b6c6c467958cdf69cd9ad8d77d42c2672e","title":"Tono Medio","mini":"Tono Medio","ms":"Tono Medio","playing":true}
+PASS archivo dañado -> error tipado (no "formato" genérico) — MEDIA_ERR_SRC_NOT_SUPPORTED native=4 container=unknown mime=audio/mpeg rs=0 ns=3
+PASS un fallo = un registro (play() y evento error no se duplican)
+PASS panel de error con Reintentar y Copiar
+PASS error obsoleto desaparece al cambiar de pista
+PASS hoja de edición: archivo editable por defecto en MP3
+PASS editar: SHA recalculado, la pista sigue siendo la misma en cola/reproductor — 7bdd7528 -> 6f069b65 · Guardado en la biblioteca y en el archivo
+PASS editar: título/artista nuevos en reproductor y Media Session — {"id":"6f069b6588ad543a31835a79c86b0894429240446b841a1f4a91e07350b1622a","gen":9,"cur":"6f069b6588ad543a31835a79c86b0894429240446b841a1f4a91e07350b1622a","title":"Testarudo Y Al Rescate","mini":"Testarudo Y Al Rescate","ms":"Testarudo Y Al Rescate","msA":"Tino El Pingüino","paused":false,"t":4.642516,"n":4,"toast":"Guardado en la biblioteca y en el archivo"}
+PASS editar: la reproducción no se corta — 3.7 -> 4.6
+PASS editar: favorito, historial y SHA anterior migrados; sin migración pendiente — {"fav":true,"prev":["7bdd7528b27a08e54a21c9ea503a3337d048ab242f84a2bacdde3c85f37afbca"],"artist":"Tino El Pingüino","hist":"6f069b6588ad543a31835a79c86b0894429240446b841a1f4a91e07350b1622a","pend":null}
+PASS editar: etiquetas ID3 escritas en el archivo guardado — Testarudo Y Al Rescate / Tino El Pingüino
+PASS editar: audio viejo borrado al cambiar de pista (sin huérfanos) — b11678cf,6f069b65,234e38aa,10593117
+PASS reimportar el archivo original sin editar no lo duplica (alias de SHA)
+PASS editar: agrupado por artista actualizado
+PASS Discovery monta la constelación 3D (lienzo vivo, núcleo + capas reales) — {"frames":105,"picks":0,"nodes":4,"edges":3,"running":true,"selected":null}
+PASS tocar un nodo lo selecciona y abre su tarjeta — {"pk":{"id":"artist:Tino El Pingüino","x":275.8753882198978,"y":120.803833826837,"z":-0.5830781355289001},"sel":"artist:Tino El Pingüino","card":true,"txt":"Tino El Pingüino"}
+PASS ajuste del ecualizador guardado se conserva
+PASS Ajustes sin sección de ecualizador
+PASS con EQ guardado activo: motor directo, sin AudioContext ni audio sombra — {"engine":"HTMLAudioElement directo","route":{"enabled":false,"route":"direct","context":"none","unlocked":false,"blocked":false,"shadowPaused":null,"drift":null,"toDsp":0,"toDirect":0,"lastReason":"","lastError":""},"muted":false,"shadows":1}
+PASS salir y volver a la app: el audio sigue avanzando sin saltos atrás — {"bgT0":0.303886,"t":3.289658,"paused":false,"muted":false}
+PASS toque largo en una canción abre su menú (sin selección de texto) — {"open":true,"text":"TETestarudo Y Al RescateTino El Pingüino\n     Reproducir ahora\n    \n     Aleatorio de Tino El Pingüino\n     Reproducir a","sel":""}
+PASS soltar tras el toque largo no reproduce la canción ni cierra el menú
+PASS «Reproducir a continuación» desde el menú de toque largo — {"qi":2,"next":"6f069b65"}
+PASS arrastrar (scroll) no abre el menú
+PASS toque largo en un artista abre menú de reproductor — TYArtista desconocidoArtista · 1 canción · 0:00
+     Reproducir
+     Reproducir en aleatorio
+     Reproducir a continuación
+     Añadir al f
+PASS artista completo añadido a la cola sin duplicar la que suena — 4 -> 4
+PASS seguimos en Artistas (el soltar no abrió el artista)
+PASS toque largo en el mini player: menú con Abrir reproductor y Ver cola — Tono GraveSintético
+     Pausar
+     Abrir reproductor Ver cola de reproducción
+     Aleatorio de Sintético
+     Reproducir a continuación
+ 
+PASS el mini player no se abrió al soltar
+PASS «Abrir reproductor» abre el reproductor
+PASS tarjetas sin selección de texto; el buscador sigue editable — {"tile":"none","input":"text"}
+PASS escribir en el buscador funciona
+PASS tocar un duplicado muestra qué copia se quita y cuál se conserva — {"gone":"Se quitaMP3 · 0.3 MB · 0:00tono-medio-copia.mp3","stay":"Se conservaMP3 · 0.3 MB · 0:40tono-medio.mp3","btn":true}
+PASS Cancelar no borra nada
+PASS confirmar quita solo esa copia — {"n":4,"menus":0}
+PASS Ajustes muestra SHA, caché, SW, almacenamiento y motor —  Versión2.0.0 Builda1a1a1a Fecha del build7/12/2026, 19:00:29 Caché activaisymusic-shell-2.0.0-a1a1a1a Service WorkerActivo · a1a1a1a ActualizaciónActivo Instalada en inicioNo En Safari: botón Compartir → «Añadir a pantalla de inicio». Así se abre a pantalla completa y conserva tu biblioteca. AlmacenamientoOPFS Motor de audioHTMLAudioElement directo Buscar actualizacionesCopiar diagnóstico Errores
+PASS etiqueta corregida: IndexedDB ya no figura como motor de audio
+PASS SW no intercepta ni cachea /Other/ del mismo origen — {"a":"otro-proyecto-1","b":"otro-proyecto-2","cached":false}
+PASS build B detectado como disponible sin recargar sola mientras suena
+PASS tras aplicar: build B activo — isymusic-shell-2.0.0-b2b2b2b
+PASS biblioteca intacta tras actualizar (IndexedDB) — 4 -> 4
+PASS pista y posición restauradas — 10593117@12.6 -> 10593117@14.2
+PASS caché antigua eliminada, solo la de B
+PASS biblioteca de 5004 pistas: renderizado incremental — {"v2":{"ms":40.6,"rows":240},"previous_2a02dfc":{"ms":657.3,"rows":5004},"note":"tiempo desde el toque en Biblioteca hasta 2 frames; Chromium headless"}
+PASS migración v7 -> V2 sin borrar datos: build V2 activo y biblioteca intacta — {"legacy":{"caches":["isymusic-shell-v7"],"v2":false},"mig":{"v2":true,"sha":"a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1","tracks":2,"caches":["isymusic-shell-2.0.0-a1a1a1a"]},"merr":[]}
+PASS A–Z: mantener pulsado agranda la barra y arrastrar hasta la Z salta a la Z (pinta filas pendientes) — {"rail":520,"railBig":520,"big":{"big":true,"bubble":true},"Z":{"bubble":"Z","first":"Zz canción 0","rows":312},"after":{"big":false,"bubble":false,"sel":""}}
+PASS YouTube M1: pegar enlace sin API key abre ficha oficial con enlace a canal y a YouTube — {"badge":"YouTube (oficial)","hasChannel":true,"officialHref":"https://www.youtube.com/watch?v=dQw4w9WgXcQ","localStillPlaying":true}
+PASS YouTube M1: enlace de canal abre vista interna de canal
+PASS YouTube M1: player oficial visible (>=200x200) y pausa audio local (sin doble audio) — {"playBox":{"x":32,"y":42.5625,"width":326,"height":200},"afterPlay":{"localPaused":true,"yt":{"mode":"youtube","playing":true,"playerState":"playing","selected":"dQw4w9WgXcQ","channel":null}}}
+PASS YouTube M1: cerrar reproductor vuelve a ficha de portada sin reproducción oculta
+PASS FIX-01 ··· oculto en la fila que suena (sigue enfocable, caja intacta) — {"curOp":"0","curPE":"none","otherOp":"1","box":"44x44","focusable":0,"ariaHidden":null,"rowW":370}
+PASS FIX-01 toque largo en la fila que suena sigue abriendo el menú — {"menu":true,"items":11}
+PASS FIX-01 soltar el toque largo no deja menú abierto tras Escape
+PASS FIX-01 al cambiar de pista el ··· reaparece en la anterior — {"op":["1","1","1"],"menu":false}
+PASS FIX-02 compact a 390: modo real, filas y contención — {"rows":9,"bad":[],"doc":0,"view":0}
+PASS FIX-02 mosaic a 390: modo real, filas y contención — {"rows":9,"bad":[],"doc":0,"view":0}
+PASS FIX-02 vinyl a 390: modo real, filas y contención — {"rows":9,"bad":[],"doc":0,"view":0}
+PASS FIX-02 compact a 320: modo real, filas y contención — {"rows":9,"bad":[],"doc":0,"view":0}
+PASS FIX-02 mosaic a 320: modo real, filas y contención — {"rows":9,"bad":[],"doc":0,"view":0}
+PASS FIX-02 vinyl a 320: modo real, filas y contención — {"rows":9,"bad":[],"doc":0,"view":0}
+PASS FIX-03 liquid_crystal 390×844: plano sin recorte y buffer acotado — {"parent":"p-stage","buffer":[382,828],"cover":{"w":346.4603271484375,"h":346.31060791015625}}
+PASS FIX-03 píxeles visibles en ambos extremos 390×844 — {"left":828,"right":828,"height":828}
+PASS FIX-03 sound_spectrum 390×844: plano sin recorte y buffer acotado — {"parent":"p-stage","buffer":[382,828],"cover":{"w":346.602783203125,"h":346.3963623046875}}
+PASS FIX-03 procedural_smoke 390×844: plano sin recorte y buffer acotado — {"parent":"p-stage","buffer":[382,828],"cover":{"w":346.51422119140625,"h":346.3362121582031}}
+PASS FIX-03 editorial_minimal 390×844: plano sin recorte y buffer acotado — {"parent":"p-stage","buffer":[382,828],"cover":{"w":346.51422119140625,"h":346.3362121582031}}
+PASS FIX-03 liquid_crystal 390×797: plano sin recorte y buffer acotado — {"parent":"p-stage","buffer":[405,828],"cover":{"w":335.2430419921875,"h":335.07635498046875}}
+PASS FIX-03 píxeles visibles en ambos extremos 390×797 — {"left":828,"right":828,"height":828}
+PASS FIX-03 sound_spectrum 390×797: plano sin recorte y buffer acotado — {"parent":"p-stage","buffer":[405,828],"cover":{"w":335.11676025390625,"h":334.9883117675781}}
+PASS FIX-03 procedural_smoke 390×797: plano sin recorte y buffer acotado — {"parent":"p-stage","buffer":[405,828],"cover":{"w":335.2242431640625,"h":335.0601501464844}}
+PASS FIX-03 editorial_minimal 390×797: plano sin recorte y buffer acotado — {"parent":"p-stage","buffer":[405,828],"cover":{"w":335.16259765625,"h":335.0180358886719}}
+PASS FIX-03 liquid_crystal 320×568: plano sin recorte y buffer acotado — {"parent":"p-stage","buffer":[466,828],"cover":{"w":138.1417236328125,"h":138.116943359375}}
+PASS FIX-03 píxeles visibles en ambos extremos 320×568 — {"left":828,"right":828,"height":828}
+PASS FIX-03 sound_spectrum 320×568: plano sin recorte y buffer acotado — {"parent":"p-stage","buffer":[466,828],"cover":{"w":138.18289184570312,"h":138.1511993408203}}
+PASS FIX-03 procedural_smoke 320×568: plano sin recorte y buffer acotado — {"parent":"p-stage","buffer":[466,828],"cover":{"w":138.18289184570312,"h":138.1511993408203}}
+PASS FIX-03 editorial_minimal 320×568: plano sin recorte y buffer acotado — {"parent":"p-stage","buffer":[466,828],"cover":{"w":138.16677856445312,"h":138.13804626464844}}
+PASS FIX-03 liquid_crystal 844×390: plano sin recorte y buffer acotado — {"parent":"p-stage","buffer":[828,382],"cover":{"w":2.00201416015625,"h":2.001983642578125}}
+PASS FIX-03 píxeles visibles en ambos extremos 844×390 — {"left":382,"right":382,"height":382}
+PASS FIX-03 sound_spectrum 844×390: plano sin recorte y buffer acotado — {"parent":"p-stage","buffer":[828,382],"cover":{"w":2.0018310546875,"h":2.001842498779297}}
+PASS FIX-03 procedural_smoke 844×390: plano sin recorte y buffer acotado — {"parent":"p-stage","buffer":[828,382],"cover":{"w":2.0018310546875,"h":2.001842498779297}}
+PASS FIX-03 editorial_minimal 844×390: plano sin recorte y buffer acotado — {"parent":"p-stage","buffer":[828,382],"cover":{"w":2.0181884765625,"h":2.017650604248047}}
+PASS FIX-03 liquid_crystal 1280×900: plano sin recorte y buffer acotado — {"parent":"p-stage","buffer":[828,582],"cover":{"w":379.0478515625,"h":378.6855773925781}}
+PASS FIX-03 píxeles visibles en ambos extremos 1280×900 — {"left":582,"right":582,"height":582}
+PASS FIX-03 sound_spectrum 1280×900: plano sin recorte y buffer acotado — {"parent":"p-stage","buffer":[828,582],"cover":{"w":378.6588134765625,"h":378.4238586425781}}
+PASS FIX-03 procedural_smoke 1280×900: plano sin recorte y buffer acotado — {"parent":"p-stage","buffer":[828,582],"cover":{"w":379.2648620605469,"h":378.93609619140625}}
+PASS FIX-03 editorial_minimal 1280×900: plano sin recorte y buffer acotado — {"parent":"p-stage","buffer":[828,582],"cover":{"w":379.001220703125,"h":378.73162841796875}}
+PASS ambientes: foco en seleccionado y lista sobria vertical
+PASS ambientes: teclado elige último y devuelve foco
+PASS ambientes: Escape cierra lista y conserva reproductor
+PASS safe areas: viewport-fit=cover y env(safe-area-inset-*) en vista, nav, reproductor y banner
+PASS sin errores de JavaScript en consola
+
+110/110 checks E2E

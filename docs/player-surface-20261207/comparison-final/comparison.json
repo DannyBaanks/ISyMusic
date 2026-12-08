@@ -1,0 +1,191 @@
+[
+  {
+    "engine": "chromium",
+    "version": "before",
+    "env": "sound_spectrum",
+    "audio": {
+      "paused": true,
+      "time": 8
+    },
+    "fx": {
+      "frames": 211,
+      "awake": 0,
+      "emitted": 0,
+      "bursts": 0,
+      "touches": 0,
+      "mode": "spectrum",
+      "summary": {
+        "figureShare": 0.301,
+        "figureCenter": [
+          0.499,
+          0.494
+        ],
+        "flowAngle": -0.021,
+        "flowCoherence": 0.349,
+        "regions": 4
+      }
+    }
+  },
+  {
+    "engine": "chromium",
+    "version": "before",
+    "env": "procedural_smoke",
+    "audio": {
+      "paused": true,
+      "time": 8
+    },
+    "fx": {
+      "frames": 265,
+      "awake": 0,
+      "emitted": 0,
+      "bursts": 0,
+      "touches": 0,
+      "mode": "smoke",
+      "summary": {
+        "figureShare": 0.301,
+        "figureCenter": [
+          0.499,
+          0.494
+        ],
+        "flowAngle": -0.021,
+        "flowCoherence": 0.349,
+        "regions": 4
+      }
+    }
+  },
+  {
+    "engine": "chromium",
+    "version": "before",
+    "env": "liquid_crystal",
+    "audio": {
+      "paused": true,
+      "time": 8
+    },
+    "fx": {
+      "frames": 298,
+      "awake": 0,
+      "emitted": 0,
+      "bursts": 0,
+      "touches": 0,
+      "mode": "water",
+      "summary": {
+        "figureShare": 0.301,
+        "figureCenter": [
+          0.499,
+          0.494
+        ],
+        "flowAngle": -0.021,
+        "flowCoherence": 0.349,
+        "regions": 4
+      }
+    }
+  },
+  {
+    "engine": "chromium",
+    "version": "after",
+    "env": "sound_spectrum",
+    "audio": {
+      "paused": true,
+      "time": 8
+    },
+    "fx": {
+      "frames": 207,
+      "awake": 0,
+      "emitted": 0,
+      "bursts": 0,
+      "touches": 0,
+      "mode": "spectrum",
+      "surface": {
+        "width": 390,
+        "height": 664,
+        "side": 770.2399999999999,
+        "x": -190.11999999999995,
+        "y": -53.11999999999995,
+        "bufferWidth": 486,
+        "bufferHeight": 828
+      },
+      "summary": {
+        "figureShare": 0.301,
+        "figureCenter": [
+          0.499,
+          0.494
+        ],
+        "flowAngle": -0.021,
+        "flowCoherence": 0.349,
+        "regions": 4
+      }
+    }
+  },
+  {
+    "engine": "chromium",
+    "version": "after",
+    "env": "procedural_smoke",
+    "audio": {
+      "paused": true,
+      "time": 8
+    },
+    "fx": {
+      "frames": 263,
+      "awake": 0,
+      "emitted": 0,
+      "bursts": 0,
+      "touches": 0,
+      "mode": "smoke",
+      "surface": {
+        "width": 390,
+        "height": 664,
+        "side": 770.2399999999999,
+        "x": -190.11999999999995,
+        "y": -53.11999999999995,
+        "bufferWidth": 486,
+        "bufferHeight": 828
+      },
+      "summary": {
+        "figureShare": 0.301,
+        "figureCenter": [
+          0.499,
+          0.494
+        ],
+        "flowAngle": -0.021,
+        "flowCoherence": 0.349,
+        "regions": 4
+      }
+    }
+  },
+  {
+    "engine": "chromium",
+    "version": "after",
+    "env": "liquid_crystal",
+    "audio": {
+      "paused": true,
+      "time": 8
+    },
+    "fx": {
+      "frames": 293,
+      "awake": 0,
+      "emitted": 0,
+      "bursts": 0,
+      "touches": 0,
+      "mode": "water",
+      "surface": {
+        "width": 390,
+        "height": 664,
+        "side": 770.2399999999999,
+        "x": -190.11999999999995,
+        "y": -53.11999999999995,
+        "bufferWidth": 486,
+        "bufferHeight": 828
+      },
+      "summary": {
+        "figureShare": 0.301,
+        "figureCenter": [
+          0.499,
+          0.494
+        ],
+        "flowAngle": -0.021,
+        "flowCoherence": 0.349,
+        "regions": 4
+      }
+    }
+  }
+]

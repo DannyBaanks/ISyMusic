@@ -907,14 +907,9 @@ envDock.addEventListener('focusout', (e) => {
 });
 const toggleEnvDock = () => setEnvDock(envDock.hidden);
 const modeFlash = $('.p-mode-flash', player);
-let modeFlashTimer = 0;
 function flashMode(id) {
   const e = ENV_BY_ID[id];
-  if (!e || !player.classList.contains('open')) return;
-  modeFlash.textContent = e.name;
-  modeFlash.classList.remove('show'); void modeFlash.offsetWidth; modeFlash.classList.add('show');
-  clearTimeout(modeFlashTimer);
-  modeFlashTimer = setTimeout(() => modeFlash.classList.remove("show"), 2200);
+  if (e && player.classList.contains('open')) modeFlash.textContent = `Ambiente: ${e.name}`;
 }
 function selectEnvironment(id, { flash = true } = {}) {
   if (!ENV_BY_ID[id]) return;
