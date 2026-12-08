@@ -14,7 +14,7 @@ const pwPath = require.resolve('playwright');
 const { chromium, devices } = require(pwPath);
 const PW_VERSION = require(join(pwPath, '..', 'package.json')).version;
 const ROOT = resolve('.');
-const OUT = join(ROOT, 'tests/e2e/out'); mkdirSync(OUT, { recursive: true });
+const OUT = resolve(process.env.E2E_OUT || join(ROOT, 'tests/e2e/out')); mkdirSync(OUT, { recursive: true });
 const tmp = mkdtempSync(join(tmpdir(), 'isym-e2e-'));
 const SHA_A = 'a1'.repeat(20), SHA_B = 'b2'.repeat(20);
 function stage(name, sha, src = join(ROOT, 'web')) {
@@ -65,9 +65,14 @@ const ORIGIN = `http://127.0.0.1:${server.address().port}`, APP = ORIGIN + '/ISy
 const R = { startedAt: new Date().toISOString(), browser: 'chromium (Playwright ' + PW_VERSION + ')', checks: [], metrics: {}, consoleErrors: [] };
 const check = (name, ok, detail = '') => { R.checks.push({ name, ok: !!ok, detail }); console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ' — ' + detail : ''}`); };
 const shot = (page, n) => page.screenshot({ path: join(OUT, n + '.png') });
-// Toque largo real: la fila que suena ya no muestra el ··· (FIX-01), así que el menú de la
-// pista actual se abre con el gesto previsto, no con un botón que ya no está a la vista.
-const longPressRow = async (page2, sel, ms = 700) => { const bx = await page2.locator(sel).first().boundingBox(); await page2.mouse.move(bx.x + bx.width / 2, bx.y + bx.height / 2); await page2.mouse.down(); await page2.waitForTimeout(ms); await page2.mouse.up(); await page2.waitForTimeout(400); };
+// Gesto táctil emulado en Chromium. La comprobación física se registra por separado.
+const longPressRow = async (page2, sel, ms = 700) => {
+  const bx = await page2.locator(sel).first().boundingBox(), client = await page2.context().newCDPSession(page2);
+  await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: bx.x + bx.width / 2, y: bx.y + bx.height / 2 }] });
+  await page2.waitForTimeout(ms);
+  await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await client.detach(); await page2.waitForTimeout(400);
+};
 
 const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
 const iphone = devices['iPhone 13'];
@@ -503,8 +508,7 @@ try {
     check('FIX-01 ··· oculto en la fila que suena (sigue enfocable, caja intacta)', MORE.curOp === '0' && MORE.curPE === 'none' && MORE.otherOp === '1' && MORE.box === '44x44' && MORE.focusable === 0 && MORE.ariaHidden === null, JSON.stringify(MORE));
 
     // toque largo abre el menú; toque normal no
-    const cb = await page.locator('#view .row.cur').boundingBox();
-    await page.mouse.move(cb.x + cb.width * 0.5, cb.y + cb.height * 0.5); await page.mouse.down(); await settle(700); await page.mouse.up(); await settle(400);
+    await longPressRow(page, '#view .row.cur');
     const LP = await dbg(() => ({ menu: !!document.querySelector('.menu'), items: document.querySelectorAll('.menu button.mi').length }));
     check('FIX-01 toque largo en la fila que suena sigue abriendo el menú', LP.menu && LP.items > 8, JSON.stringify(LP));
     await page.keyboard.press('Escape'); await settle(300);
@@ -531,28 +535,55 @@ try {
       }
       return { rows: rows.length, bad: bad.slice(0, 4), doc: document.documentElement.scrollWidth - document.documentElement.clientWidth, view: document.getElementById('view').scrollWidth - document.getElementById('view').clientWidth };
     });
-    const C390 = await contain();
-    check('FIX-02 metadatos extremos contenidos a 390 (sin desbordes ni invasión)', C390.rows >= 5 && C390.bad.length === 0 && C390.doc === 0 && C390.view === 0, JSON.stringify(C390));
-    for (const mode of ['mosaic', 'vinyl']) {
-      await page.evaluate((m) => document.querySelector(`.lib-mode-btn[data-lib-view="${m}"]`)?.click(), mode); await settle(600);
-      const C = await contain();
-      check(`FIX-02 rejilla ${mode} contenida con metadatos extremos`, C.bad.length === 0 && C.doc === 0 && C.view === 0, JSON.stringify(C));
+    const metadataCases = [];
+    for (const width of [390, 320]) {
+      await page.setViewportSize({ width, height: 844 }); await settle(200);
+      for (const mode of ['compact', 'mosaic', 'vinyl']) {
+        await page.locator(`.lib-mode-btn[data-lib-view="${mode}"]`).click(); await settle(250);
+        const C = await contain();
+        const selected = await page.locator(`.lib-mode-btn[data-lib-view="${mode}"]`).getAttribute('aria-pressed');
+        metadataCases.push({ width, mode, selected, ...C });
+        check(`FIX-02 ${mode} a ${width}: modo real, filas y contención`, selected === 'true' && C.rows >= 5 && C.bad.length === 0 && C.doc === 0 && C.view === 0, JSON.stringify(C));
+      }
     }
-    await page.evaluate(() => document.querySelector('.lib-mode-btn[data-lib-view="compact"]')?.click()); await settle(500);
-    await page.setViewportSize({ width: 320, height: 844 }); await settle(700);
-    const C320 = await contain();
-    check('FIX-02 metadatos extremos contenidos a 320', C320.bad.length === 0 && C320.doc === 0 && C320.view === 0, JSON.stringify(C320));
-    await page.setViewportSize({ width: 390, height: 844 }); await settle(400);
-
-    // FIX-03: la superficie del escenario llega de borde a borde
-    await page.evaluate(() => document.getElementById('mini')?.click()); await settle(2400);
-    const SC = await dbg(() => {
-      const art = document.querySelector('.p-art'), cover = document.querySelector('.p-cover'), pl = document.getElementById('player');
-      const ra = art.getBoundingClientRect(), rc = cover.getBoundingClientRect();
-      return { vw: document.documentElement.clientWidth, artX: Math.round(ra.x), artW: Math.round(ra.width), coverX: Math.round(rc.x), coverW: Math.round(rc.width), pad: getComputedStyle(pl).paddingLeft, doc: document.documentElement.scrollWidth - document.documentElement.clientWidth };
-    });
-    check('FIX-03 escenario a todo el ancho (sin márgenes laterales)', SC.artX === 0 && SC.coverX === 0 && Math.abs(SC.artW - SC.vw) <= 1 && Math.abs(SC.coverW - SC.vw) <= 2 && SC.doc === 0, JSON.stringify(SC));
-    await shot(page, '13-escenario-ancho');
+    R.metrics.metadataCases = metadataCases;
+    await page.locator('.lib-mode-btn[data-lib-view="compact"]').click();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.evaluate(() => document.getElementById('mini')?.click()); await settle(700);
+    await page.evaluate(() => { document.querySelector('#audio').loop = true; });
+    const scenes = [];
+    for (const [width, height] of [[390, 844], [390, 797], [320, 568], [844, 390], [1280, 900]]) {
+      await page.setViewportSize({ width, height });
+      for (const env of ['liquid_crystal', 'sound_spectrum', 'procedural_smoke', 'editorial_minimal']) {
+        await page.evaluate((id) => document.querySelector(`#player .p-env-dock [data-vis-env="${id}"]`).click(), env);
+        await settle(350);
+        const S = await dbg(() => {
+          const c = document.querySelector('.p-cover-fx'), r = c.getBoundingClientRect(), cover = document.querySelector('.p-cover').getBoundingClientRect();
+          const pixels = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+          // Une sonde en píxeles del lienzo, no solamente su caja CSS: el agua debe pintar ambos bordes.
+          let left = 0, right = 0;
+          for (let y = 0; y < c.height; y++) { if (pixels[(y * c.width) * 4 + 3]) left++; if (pixels[(y * c.width + c.width - 1) * 4 + 3]) right++; }
+          const ancestors = []; for (let p = c.parentElement; p; p = p.parentElement) ancestors.push(p.className || p.id || p.tagName);
+          return { x: r.x, w: r.width, h: r.height, buffer: [c.width, c.height], parent: c.parentElement.className, ancestors, left, right, cover: { w: cover.width, h: cover.height }, fx: ISyMusicDebug.visual().coverFx };
+        });
+        scenes.push({ width, height, env, ...S });
+        const coverSquare = height < 480 || Math.abs(S.cover.w - S.cover.h) < 4;
+        check(`FIX-03 ${env} ${width}×${height}: plano sin recorte y buffer acotado`, S.parent === 'p-stage' && !S.ancestors.includes('p-main') && S.x === 0 && Math.abs(S.w - width) < 1 && Math.abs(S.h - height) < 1 && Math.max(...S.buffer) <= 960 && coverSquare, JSON.stringify({ parent: S.parent, buffer: S.buffer, cover: S.cover }));
+        if (env === 'liquid_crystal') check(`FIX-03 píxeles visibles en ambos extremos ${width}×${height}`, S.left > S.buffer[1] * 0.85 && S.right > S.buffer[1] * 0.85, JSON.stringify({ left: S.left, right: S.right, height: S.buffer[1] }));
+      }
+      await shot(page, `13-superficie-${width}x${height}`);
+    }
+    R.metrics.playerScenes = scenes;
+    await page.setViewportSize({ width: 390, height: 844 }); await settle(200);
+    // El menú no desaparece mientras alguien lo lee; teclado y lector comparten la selección.
+    await page.click('#player .p-mode');
+    await settle(100);
+    check('ambientes: foco en seleccionado y lista sobria vertical', await dbg(() => document.activeElement.getAttribute('aria-checked') === 'true' && getComputedStyle(document.querySelector('.p-env-dock')).flexDirection === 'column' && !document.querySelector('.p-mode-glyph')));
+    await page.keyboard.press('End'); await page.keyboard.press('Enter');
+    check('ambientes: teclado elige último y devuelve foco', await dbg(() => ISyMusicDebug.visual().environment === 'editorial_minimal' && document.querySelector('.p-env-dock').hidden && document.activeElement.matches('.p-mode')));
+    await page.click('#player .p-mode'); await page.keyboard.press('Escape');
+    check('ambientes: Escape cierra lista y conserva reproductor', await dbg(() => document.querySelector('.p-env-dock').hidden && document.querySelector('#player').classList.contains('open') && document.activeElement.matches('.p-mode')));
+    await page.click('#player .p-mode'); await shot(page, '13-lista-ambientes'); await page.keyboard.press('Escape');
     await page.click('#player [data-act=close]'); await settle(400);
   }
 
@@ -568,6 +599,8 @@ try {
   R.finishedAt = new Date().toISOString(); R.passed = R.checks.filter((c) => c.ok).length; R.total = R.checks.length;
   writeFileSync(join(OUT, 'results.json'), JSON.stringify(R, null, 2));
   console.log(`\n${R.passed}/${R.total} checks E2E`);
-  await browser.close(); server.close();
+  // Cierra primero las páginas con audio/SW; después el proceso y sus conexiones HTTP.
+  await Promise.all(browser.contexts().map((context) => context.close()));
+  await browser.close(); server.closeAllConnections(); await new Promise((resolve) => server.close(resolve));
   process.exitCode = R.passed === R.total ? 0 : 1;
 }

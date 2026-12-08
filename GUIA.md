@@ -1,0 +1,41 @@
+# ISyMusic — usar el reproductor
+
+Abre una canción y toca el minirreproductor. Para cambiar el ambiente, toca el **icono de dos deslizadores de arriba a la derecha**, junto a los tres puntos.
+
+La biblioteca se conserva al cambiar de ambiente. No uses «Quitar de la biblioteca» para cerrar un menú.
+
+## Elegir un ambiente
+
+La lista muestra los nueve ambientes con su nombre. Una marca identifica el actual. Toca otro nombre para aplicarlo y cerrar la lista. Toca fuera para cancelarla; la lista no desaparece sola mientras la lees.
+
+Con teclado: abre el botón con Enter, recorre la lista con las flechas arriba/abajo, usa Inicio/Fin para ir a los extremos y Enter para elegir. Escape cierra la lista y devuelve el foco al botón; el reproductor sigue abierto.
+
+El círculo luminoso y la cápsula con el nombre del ambiente ya no forman parte del selector. El efecto ocupa la pantalla detrás de los controles. La portada mantiene sus proporciones; la calidad Minimalista sigue mostrando la portada sin material animado.
+
+## Menú de una canción
+
+Mantén pulsada la fila para abrir sus opciones. Mientras esa fila reproduce, el botón visible de tres puntos se oculta. Con teclado sigue disponible y aparece al recibir foco. Al pausar vuelve a mostrarse.
+
+## Comprobar un cambio de código
+
+Desde la carpeta de ISyMusic:
+
+```bash
+npm test
+```
+
+Salida comprobada el 2026-12-07:
+
+```text
+ℹ tests 253
+ℹ pass 253
+ℹ fail 0
+```
+
+La batería del navegador debe escribir en una carpeta nueva para conservar las capturas anteriores:
+
+```bash
+E2E_OUT=docs/player-surface-20261207/chromium-verified node tests/e2e/run.mjs
+```
+
+Las comprobaciones de geometría no sustituyen mirar las capturas ni probar el iPhone. Un build de vista previa tampoco significa que la PWA instalada se haya actualizado. En Ajustes consulta «Build», «Caché activa» y «Service Worker».

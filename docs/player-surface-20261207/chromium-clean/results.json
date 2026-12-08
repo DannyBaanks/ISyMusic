@@ -1,0 +1,1671 @@
+{
+  "startedAt": "2026-12-08T01:07:52.091Z",
+  "browser": "chromium (Playwright 1.57.0)",
+  "checks": [
+    {
+      "name": "build A activo en la página",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "caché por build",
+      "ok": true,
+      "detail": "isymusic-shell-2.0.0-a1a1a1a"
+    },
+    {
+      "name": "importación de 4 archivos sintéticos",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "reimportar no duplica (SHA-256)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Canciones en orden alfabético por defecto, con barra A–Z (solo letras presentes activas)",
+      "ok": true,
+      "detail": "{\"sort\":\"title\",\"titles\":[\"Testarudo Y Al Rescate (danado)\",\"Tono Agudo\",\"Tono Grave\",\"Tono Medio\"],\"rail\":true,\"on\":\"T\"}"
+    },
+    {
+      "name": "sin selección de texto en filas (CSS + selectstart bloqueado)",
+      "ok": true,
+      "detail": "{\"css\":\"none\",\"blocked\":true}"
+    },
+    {
+      "name": "orden «Recientes» oculta la barra A–Z",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "reproduce M4A sintético (modo directo)",
+      "ok": true,
+      "detail": "HTMLAudioElement directo"
+    },
+    {
+      "name": "pulso real calculado (bombo 120 BPM) y el fondo sigue sus golpes sin DSP",
+      "ok": true,
+      "detail": "{\"pulse\":{\"bpm\":120,\"frames\":1600,\"onsets\":79},\"stage\":{\"frames\":217,\"beats\":5,\"taps\":0,\"renderer\":\"none\",\"avgWorkMs\":0.062,\"maxWorkMs\":0.3},\"quality\":\"immersive\",\"env\":\"cover_wall\",\"tag\":\"PULSO REAL · 120 BPM\"}"
+    },
+    {
+      "name": "tocar el reproductor lanza onda en el fondo",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Portada por defecto: carátula nítida a pantalla completa, sin recuadro",
+      "ok": true,
+      "detail": "{\"env\":\"cover_wall\",\"fx\":null,\"renderer\":\"none\",\"filter\":\"none\",\"op\":\"1\",\"img\":\"url(\\\"blob:ht\",\"cover\":\"0\"}"
+    },
+    {
+      "name": "portada-materia en los 8 ambientes: su propia física, anima y responde al toque",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "name": "selector de ambientes recogido por defecto",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "el botón de la cabecera abre el panel de 9 ambientes",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "elegir un ambiente cierra el panel",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "ambiente Humo: anima con el pulso y recibe el toque",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "deslizar el fondo pasa al ambiente siguiente",
+      "ok": true,
+      "detail": "\"deep_space\""
+    },
+    {
+      "name": "el escenario nace de la portada (origen y estadísticas de portada)",
+      "ok": true,
+      "detail": "{\"env\":\"deep_space\",\"origin\":[0.5,0.27122552710843373],\"cs\":{\"lum\":0.1276,\"contrast\":0.4156,\"saturation\":0.5435,\"warmth\":0.0774,\"edge\":0.302,\"centroid\":[0.5119,0.504]}}"
+    },
+    {
+      "name": "fila que suena: portada + onda real + tiempo + ···, sin pisar el tiempo del reproductor",
+      "ok": true,
+      "detail": "{\"wave\":true,\"real\":true,\"cover\":true,\"live\":\"0:23\",\"more\":true,\"sr\":\"Sonando: Tono Grave — Sintético\",\"p\":\"58.33%\",\"player\":\"0:22\"}"
+    },
+    {
+      "name": "tocar la onda salta a ese punto (sin pausar)",
+      "ok": true,
+      "detail": "{\"tBefore\":23.59341,\"t\":30.348281,\"paused\":false,\"d\":40}"
+    },
+    {
+      "name": "ráfaga de 5 selecciones: gana la última y audio/UI/Media Session coinciden",
+      "ok": true,
+      "detail": "{\"id\":\"234e38aa38ba8079b08eca119a3156b6c6c467958cdf69cd9ad8d77d42c2672e\",\"gen\":6,\"cur\":\"234e38aa38ba8079b08eca119a3156b6c6c467958cdf69cd9ad8d77d42c2672e\",\"title\":\"Tono Medio\",\"mini\":\"Tono Medio\",\"ms\":\"Tono Medio\",\"playing\":true}"
+    },
+    {
+      "name": "archivo dañado -> error tipado (no \"formato\" genérico)",
+      "ok": true,
+      "detail": "MEDIA_ERR_SRC_NOT_SUPPORTED native=4 container=unknown mime=audio/mpeg rs=0 ns=3"
+    },
+    {
+      "name": "un fallo = un registro (play() y evento error no se duplican)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "panel de error con Reintentar y Copiar",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "error obsoleto desaparece al cambiar de pista",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "hoja de edición: archivo editable por defecto en MP3",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "editar: SHA recalculado, la pista sigue siendo la misma en cola/reproductor",
+      "ok": true,
+      "detail": "7bdd7528 -> 6f069b65 · Guardado en la biblioteca y en el archivo"
+    },
+    {
+      "name": "editar: título/artista nuevos en reproductor y Media Session",
+      "ok": true,
+      "detail": "{\"id\":\"6f069b6588ad543a31835a79c86b0894429240446b841a1f4a91e07350b1622a\",\"gen\":9,\"cur\":\"6f069b6588ad543a31835a79c86b0894429240446b841a1f4a91e07350b1622a\",\"title\":\"Testarudo Y Al Rescate\",\"mini\":\"Testarudo Y Al Rescate\",\"ms\":\"Testarudo Y Al Rescate\",\"msA\":\"Tino El Pingüino\",\"paused\":false,\"t\":4.636134,\"n\":4,\"toast\":\"Guardado en la biblioteca y en el archivo\"}"
+    },
+    {
+      "name": "editar: la reproducción no se corta",
+      "ok": true,
+      "detail": "3.7 -> 4.6"
+    },
+    {
+      "name": "editar: favorito, historial y SHA anterior migrados; sin migración pendiente",
+      "ok": true,
+      "detail": "{\"fav\":true,\"prev\":[\"7bdd7528b27a08e54a21c9ea503a3337d048ab242f84a2bacdde3c85f37afbca\"],\"artist\":\"Tino El Pingüino\",\"hist\":\"6f069b6588ad543a31835a79c86b0894429240446b841a1f4a91e07350b1622a\",\"pend\":null}"
+    },
+    {
+      "name": "editar: etiquetas ID3 escritas en el archivo guardado",
+      "ok": true,
+      "detail": "Testarudo Y Al Rescate / Tino El Pingüino"
+    },
+    {
+      "name": "editar: audio viejo borrado al cambiar de pista (sin huérfanos)",
+      "ok": true,
+      "detail": "f55e76db,6f069b65,234e38aa,10593117"
+    },
+    {
+      "name": "reimportar el archivo original sin editar no lo duplica (alias de SHA)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "editar: agrupado por artista actualizado",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Discovery monta la constelación 3D (lienzo vivo, núcleo + capas reales)",
+      "ok": true,
+      "detail": "{\"frames\":105,\"picks\":0,\"nodes\":4,\"edges\":3,\"running\":true,\"selected\":null}"
+    },
+    {
+      "name": "tocar un nodo lo selecciona y abre su tarjeta",
+      "ok": true,
+      "detail": "{\"pk\":{\"id\":\"artist:Tino El Pingüino\",\"x\":275.9112596345386,\"y\":120.86741748963013,\"z\":-0.5838124067375167},\"sel\":\"artist:Tino El Pingüino\",\"card\":true,\"txt\":\"Tino El Pingüino\"}"
+    },
+    {
+      "name": "ajuste del ecualizador guardado se conserva",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Ajustes sin sección de ecualizador",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "con EQ guardado activo: motor directo, sin AudioContext ni audio sombra",
+      "ok": true,
+      "detail": "{\"engine\":\"HTMLAudioElement directo\",\"route\":{\"enabled\":false,\"route\":\"direct\",\"context\":\"none\",\"unlocked\":false,\"blocked\":false,\"shadowPaused\":null,\"drift\":null,\"toDsp\":0,\"toDirect\":0,\"lastReason\":\"\",\"lastError\":\"\"},\"muted\":false,\"shadows\":1}"
+    },
+    {
+      "name": "salir y volver a la app: el audio sigue avanzando sin saltos atrás",
+      "ok": true,
+      "detail": "{\"bgT0\":0.315445,\"t\":3.303028,\"paused\":false,\"muted\":false}"
+    },
+    {
+      "name": "toque largo en una canción abre su menú (sin selección de texto)",
+      "ok": true,
+      "detail": "{\"open\":true,\"text\":\"TETestarudo Y Al RescateTino El Pingüino\\n     Reproducir ahora\\n    \\n     Aleatorio de Tino El Pingüino\\n     Reproducir a\",\"sel\":\"\"}"
+    },
+    {
+      "name": "soltar tras el toque largo no reproduce la canción ni cierra el menú",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "«Reproducir a continuación» desde el menú de toque largo",
+      "ok": true,
+      "detail": "{\"qi\":2,\"next\":\"6f069b65\"}"
+    },
+    {
+      "name": "arrastrar (scroll) no abre el menú",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "toque largo en un artista abre menú de reproductor",
+      "ok": true,
+      "detail": "TYArtista desconocidoArtista · 1 canción · 0:00\n     Reproducir\n     Reproducir en aleatorio\n     Reproducir a continuación\n     Añadir al f"
+    },
+    {
+      "name": "artista completo añadido a la cola sin duplicar la que suena",
+      "ok": true,
+      "detail": "4 -> 4"
+    },
+    {
+      "name": "seguimos en Artistas (el soltar no abrió el artista)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "toque largo en el mini player: menú con Abrir reproductor y Ver cola",
+      "ok": true,
+      "detail": "Tono GraveSintético\n     Pausar\n     Abrir reproductor Ver cola de reproducción\n     Aleatorio de Sintético\n     Reproducir a continuación\n "
+    },
+    {
+      "name": "el mini player no se abrió al soltar",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "«Abrir reproductor» abre el reproductor",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "tarjetas sin selección de texto; el buscador sigue editable",
+      "ok": true,
+      "detail": "{\"tile\":\"none\",\"input\":\"text\"}"
+    },
+    {
+      "name": "escribir en el buscador funciona",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "tocar un duplicado muestra qué copia se quita y cuál se conserva",
+      "ok": true,
+      "detail": "{\"gone\":\"Se quitaMP3 · 0.3 MB · 0:00tono-medio-copia.mp3\",\"stay\":\"Se conservaMP3 · 0.3 MB · 0:40tono-medio.mp3\",\"btn\":true}"
+    },
+    {
+      "name": "Cancelar no borra nada",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "confirmar quita solo esa copia",
+      "ok": true,
+      "detail": "{\"n\":4,\"menus\":0}"
+    },
+    {
+      "name": "Ajustes muestra SHA, caché, SW, almacenamiento y motor",
+      "ok": true,
+      "detail": " Versión2.0.0 Builda1a1a1a Fecha del build7/12/2026, 19:07:49 Caché activaisymusic-shell-2.0.0-a1a1a1a Service WorkerActivo · a1a1a1a ActualizaciónActivo Instalada en inicioNo En Safari: botón Compartir → «Añadir a pantalla de inicio». Así se abre a pantalla completa y conserva tu biblioteca. AlmacenamientoOPFS Motor de audioHTMLAudioElement directo Buscar actualizacionesCopiar diagnóstico Errores"
+    },
+    {
+      "name": "etiqueta corregida: IndexedDB ya no figura como motor de audio",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "SW no intercepta ni cachea /Other/ del mismo origen",
+      "ok": true,
+      "detail": "{\"a\":\"otro-proyecto-1\",\"b\":\"otro-proyecto-2\",\"cached\":false}"
+    },
+    {
+      "name": "build B detectado como disponible sin recargar sola mientras suena",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "tras aplicar: build B activo",
+      "ok": true,
+      "detail": "isymusic-shell-2.0.0-b2b2b2b"
+    },
+    {
+      "name": "biblioteca intacta tras actualizar (IndexedDB)",
+      "ok": true,
+      "detail": "4 -> 4"
+    },
+    {
+      "name": "pista y posición restauradas",
+      "ok": true,
+      "detail": "10593117@12.6 -> 10593117@14.2"
+    },
+    {
+      "name": "caché antigua eliminada, solo la de B",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "biblioteca de 5004 pistas: renderizado incremental",
+      "ok": true,
+      "detail": "{\"v2\":{\"ms\":46.5,\"rows\":240},\"previous_2a02dfc\":{\"ms\":706.1,\"rows\":5004},\"note\":\"tiempo desde el toque en Biblioteca hasta 2 frames; Chromium headless\"}"
+    },
+    {
+      "name": "migración v7 -> V2 sin borrar datos: build V2 activo y biblioteca intacta",
+      "ok": true,
+      "detail": "{\"legacy\":{\"caches\":[\"isymusic-shell-v7\"],\"v2\":false},\"mig\":{\"v2\":true,\"sha\":\"a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\"tracks\":2,\"caches\":[\"isymusic-shell-2.0.0-a1a1a1a\"]},\"merr\":[]}"
+    },
+    {
+      "name": "A–Z: mantener pulsado agranda la barra y arrastrar hasta la Z salta a la Z (pinta filas pendientes)",
+      "ok": true,
+      "detail": "{\"rail\":520,\"railBig\":520,\"big\":{\"big\":true,\"bubble\":true},\"Z\":{\"bubble\":\"Z\",\"first\":\"Zz canción 0\",\"rows\":312},\"after\":{\"big\":false,\"bubble\":false,\"sel\":\"\"}}"
+    },
+    {
+      "name": "YouTube M1: pegar enlace sin API key abre ficha oficial con enlace a canal y a YouTube",
+      "ok": true,
+      "detail": "{\"badge\":\"YouTube (oficial)\",\"hasChannel\":true,\"officialHref\":\"https://www.youtube.com/watch?v=dQw4w9WgXcQ\",\"localStillPlaying\":true}"
+    },
+    {
+      "name": "YouTube M1: enlace de canal abre vista interna de canal",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "YouTube M1: player oficial visible (>=200x200) y pausa audio local (sin doble audio)",
+      "ok": true,
+      "detail": "{\"playBox\":{\"x\":32,\"y\":42.5625,\"width\":326,\"height\":200},\"afterPlay\":{\"localPaused\":true,\"yt\":{\"mode\":\"youtube\",\"playing\":true,\"playerState\":\"playing\",\"selected\":\"dQw4w9WgXcQ\",\"channel\":null}}}"
+    },
+    {
+      "name": "YouTube M1: cerrar reproductor vuelve a ficha de portada sin reproducción oculta",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "FIX-01 ··· oculto en la fila que suena (sigue enfocable, caja intacta)",
+      "ok": true,
+      "detail": "{\"curOp\":\"0\",\"curPE\":\"none\",\"otherOp\":\"1\",\"box\":\"44x44\",\"focusable\":0,\"ariaHidden\":null,\"rowW\":370}"
+    },
+    {
+      "name": "FIX-01 toque largo en la fila que suena sigue abriendo el menú",
+      "ok": true,
+      "detail": "{\"menu\":true,\"items\":11}"
+    },
+    {
+      "name": "FIX-01 soltar el toque largo no deja menú abierto tras Escape",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "FIX-01 al cambiar de pista el ··· reaparece en la anterior",
+      "ok": true,
+      "detail": "{\"op\":[\"1\",\"1\",\"1\"],\"menu\":false}"
+    },
+    {
+      "name": "FIX-02 compact a 390: modo real, filas y contención",
+      "ok": true,
+      "detail": "{\"rows\":9,\"bad\":[],\"doc\":0,\"view\":0}"
+    },
+    {
+      "name": "FIX-02 mosaic a 390: modo real, filas y contención",
+      "ok": true,
+      "detail": "{\"rows\":9,\"bad\":[],\"doc\":0,\"view\":0}"
+    },
+    {
+      "name": "FIX-02 vinyl a 390: modo real, filas y contención",
+      "ok": true,
+      "detail": "{\"rows\":9,\"bad\":[],\"doc\":0,\"view\":0}"
+    },
+    {
+      "name": "FIX-02 compact a 320: modo real, filas y contención",
+      "ok": true,
+      "detail": "{\"rows\":9,\"bad\":[],\"doc\":0,\"view\":0}"
+    },
+    {
+      "name": "FIX-02 mosaic a 320: modo real, filas y contención",
+      "ok": true,
+      "detail": "{\"rows\":9,\"bad\":[],\"doc\":0,\"view\":0}"
+    },
+    {
+      "name": "FIX-02 vinyl a 320: modo real, filas y contención",
+      "ok": true,
+      "detail": "{\"rows\":9,\"bad\":[],\"doc\":0,\"view\":0}"
+    },
+    {
+      "name": "FIX-03 liquid_crystal 390×844: plano sin recorte y buffer acotado",
+      "ok": true,
+      "detail": "{\"parent\":\"p-stage\",\"buffer\":[382,828],\"cover\":{\"w\":346.4849853515625,\"h\":346.3232727050781}}"
+    },
+    {
+      "name": "FIX-03 píxeles visibles en ambos extremos 390×844",
+      "ok": true,
+      "detail": "{\"left\":828,\"right\":828,\"height\":828}"
+    },
+    {
+      "name": "FIX-03 sound_spectrum 390×844: plano sin recorte y buffer acotado",
+      "ok": true,
+      "detail": "{\"parent\":\"p-stage\",\"buffer\":[382,828],\"cover\":{\"w\":346.556640625,\"h\":346.36663818359375}}"
+    },
+    {
+      "name": "FIX-03 procedural_smoke 390×844: plano sin recorte y buffer acotado",
+      "ok": true,
+      "detail": "{\"parent\":\"p-stage\",\"buffer\":[382,828],\"cover\":{\"w\":346.3944091796875,\"h\":346.2588195800781}}"
+    },
+    {
+      "name": "FIX-03 editorial_minimal 390×844: plano sin recorte y buffer acotado",
+      "ok": true,
+      "detail": "{\"parent\":\"p-stage\",\"buffer\":[382,828],\"cover\":{\"w\":346.50616455078125,\"h\":346.3310241699219}}"
+    },
+    {
+      "name": "FIX-03 liquid_crystal 390×797: plano sin recorte y buffer acotado",
+      "ok": true,
+      "detail": "{\"parent\":\"p-stage\",\"buffer\":[405,828],\"cover\":{\"w\":335.29400634765625,\"h\":335.109619140625}}"
+    },
+    {
+      "name": "FIX-03 píxeles visibles en ambos extremos 390×797",
+      "ok": true,
+      "detail": "{\"left\":828,\"right\":828,\"height\":828}"
+    },
+    {
+      "name": "FIX-03 sound_spectrum 390×797: plano sin recorte y buffer acotado",
+      "ok": true,
+      "detail": "{\"parent\":\"p-stage\",\"buffer\":[405,828],\"cover\":{\"w\":335.26849365234375,\"h\":335.093017578125}}"
+    },
+    {
+      "name": "FIX-03 procedural_smoke 390×797: plano sin recorte y buffer acotado",
+      "ok": true,
+      "detail": "{\"parent\":\"p-stage\",\"buffer\":[405,828],\"cover\":{\"w\":335.16259765625,\"h\":335.0180358886719}}"
+    },
+    {
+      "name": "FIX-03 editorial_minimal 390×797: plano sin recorte y buffer acotado",
+      "ok": true,
+      "detail": "{\"parent\":\"p-stage\",\"buffer\":[405,828],\"cover\":{\"w\":335.19866943359375,\"h\":335.0426940917969}}"
+    },
+    {
+      "name": "FIX-03 liquid_crystal 320×568: plano sin recorte y buffer acotado",
+      "ok": true,
+      "detail": "{\"parent\":\"p-stage\",\"buffer\":[466,828],\"cover\":{\"w\":138.19888305664062,\"h\":138.16488647460938}}"
+    },
+    {
+      "name": "FIX-03 píxeles visibles en ambos extremos 320×568",
+      "ok": true,
+      "detail": "{\"left\":828,\"right\":828,\"height\":828}"
+    },
+    {
+      "name": "FIX-03 sound_spectrum 320×568: plano sin recorte y buffer acotado",
+      "ok": true,
+      "detail": "{\"parent\":\"p-stage\",\"buffer\":[466,828],\"cover\":{\"w\":138.1668701171875,\"h\":138.1374969482422}}"
+    },
+    {
+      "name": "FIX-03 procedural_smoke 320×568: plano sin recorte y buffer acotado",
+      "ok": true,
+      "detail": "{\"parent\":\"p-stage\",\"buffer\":[466,828],\"cover\":{\"w\":138.16592407226562,\"h\":138.13717651367188}}"
+    },
+    {
+      "name": "FIX-03 editorial_minimal 320×568: plano sin recorte y buffer acotado",
+      "ok": true,
+      "detail": "{\"parent\":\"p-stage\",\"buffer\":[466,828],\"cover\":{\"w\":138.17236328125,\"h\":138.14198303222656}}"
+    },
+    {
+      "name": "FIX-03 liquid_crystal 844×390: plano sin recorte y buffer acotado",
+      "ok": true,
+      "detail": "{\"parent\":\"p-stage\",\"buffer\":[828,382],\"cover\":{\"w\":2.001708984375,\"h\":2.0016937255859375}}"
+    },
+    {
+      "name": "FIX-03 píxeles visibles en ambos extremos 844×390",
+      "ok": true,
+      "detail": "{\"left\":382,\"right\":382,\"height\":382}"
+    },
+    {
+      "name": "FIX-03 sound_spectrum 844×390: plano sin recorte y buffer acotado",
+      "ok": true,
+      "detail": "{\"parent\":\"p-stage\",\"buffer\":[828,382],\"cover\":{\"w\":2.00201416015625,\"h\":2.0020179748535156}}"
+    },
+    {
+      "name": "FIX-03 procedural_smoke 844×390: plano sin recorte y buffer acotado",
+      "ok": true,
+      "detail": "{\"parent\":\"p-stage\",\"buffer\":[828,382],\"cover\":{\"w\":2.01885986328125,\"h\":2.0183067321777344}}"
+    },
+    {
+      "name": "FIX-03 editorial_minimal 844×390: plano sin recorte y buffer acotado",
+      "ok": true,
+      "detail": "{\"parent\":\"p-stage\",\"buffer\":[828,382],\"cover\":{\"w\":2.007568359375,\"h\":2.0074806213378906}}"
+    },
+    {
+      "name": "FIX-03 liquid_crystal 1280×900: plano sin recorte y buffer acotado",
+      "ok": true,
+      "detail": "{\"parent\":\"p-stage\",\"buffer\":[828,582],\"cover\":{\"w\":378.7133483886719,\"h\":378.46142578125}}"
+    },
+    {
+      "name": "FIX-03 píxeles visibles en ambos extremos 1280×900",
+      "ok": true,
+      "detail": "{\"left\":582,\"right\":582,\"height\":582}"
+    },
+    {
+      "name": "FIX-03 sound_spectrum 1280×900: plano sin recorte y buffer acotado",
+      "ok": true,
+      "detail": "{\"parent\":\"p-stage\",\"buffer\":[828,582],\"cover\":{\"w\":378.7265625,\"h\":378.5413513183594}}"
+    },
+    {
+      "name": "FIX-03 procedural_smoke 1280×900: plano sin recorte y buffer acotado",
+      "ok": true,
+      "detail": "{\"parent\":\"p-stage\",\"buffer\":[828,582],\"cover\":{\"w\":378.9224853515625,\"h\":378.69036865234375}}"
+    },
+    {
+      "name": "FIX-03 editorial_minimal 1280×900: plano sin recorte y buffer acotado",
+      "ok": true,
+      "detail": "{\"parent\":\"p-stage\",\"buffer\":[828,582],\"cover\":{\"w\":378.86376953125,\"h\":378.5625305175781}}"
+    },
+    {
+      "name": "ambientes: foco en seleccionado y lista sobria vertical",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "ambientes: teclado elige último y devuelve foco",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "ambientes: Escape cierra lista y conserva reproductor",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "safe areas: viewport-fit=cover y env(safe-area-inset-*) en vista, nav, reproductor y banner",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "sin errores de JavaScript en consola",
+      "ok": true,
+      "detail": ""
+    }
+  ],
+  "metrics": {
+    "library5000": {
+      "v2": {
+        "ms": 46.5,
+        "rows": 240
+      },
+      "previous_2a02dfc": {
+        "ms": 706.1,
+        "rows": 5004
+      },
+      "note": "tiempo desde el toque en Biblioteca hasta 2 frames; Chromium headless"
+    },
+    "metadataCases": [
+      {
+        "width": 390,
+        "mode": "compact",
+        "selected": "true",
+        "rows": 9,
+        "bad": [],
+        "doc": 0,
+        "view": 0
+      },
+      {
+        "width": 390,
+        "mode": "mosaic",
+        "selected": "true",
+        "rows": 9,
+        "bad": [],
+        "doc": 0,
+        "view": 0
+      },
+      {
+        "width": 390,
+        "mode": "vinyl",
+        "selected": "true",
+        "rows": 9,
+        "bad": [],
+        "doc": 0,
+        "view": 0
+      },
+      {
+        "width": 320,
+        "mode": "compact",
+        "selected": "true",
+        "rows": 9,
+        "bad": [],
+        "doc": 0,
+        "view": 0
+      },
+      {
+        "width": 320,
+        "mode": "mosaic",
+        "selected": "true",
+        "rows": 9,
+        "bad": [],
+        "doc": 0,
+        "view": 0
+      },
+      {
+        "width": 320,
+        "mode": "vinyl",
+        "selected": "true",
+        "rows": 9,
+        "bad": [],
+        "doc": 0,
+        "view": 0
+      }
+    ],
+    "playerScenes": [
+      {
+        "width": 390,
+        "height": 844,
+        "env": "liquid_crystal",
+        "x": 0,
+        "w": 390,
+        "h": 844,
+        "buffer": [
+          382,
+          828
+        ],
+        "parent": "p-stage",
+        "ancestors": [
+          "p-stage",
+          "playing open stage-live",
+          "has-mini",
+          "HTML"
+        ],
+        "left": 828,
+        "right": 828,
+        "cover": {
+          "w": 346.4849853515625,
+          "h": 346.3232727050781
+        },
+        "fx": {
+          "frames": 17,
+          "awake": 0,
+          "emitted": 0,
+          "bursts": 0,
+          "touches": 0,
+          "mode": "water",
+          "surface": {
+            "width": 390,
+            "height": 844,
+            "side": 979.04,
+            "x": -294.52,
+            "y": -67.51999999999998,
+            "bufferWidth": 382,
+            "bufferHeight": 828
+          },
+          "summary": {
+            "figureShare": 0.358,
+            "figureCenter": [
+              0.491,
+              0.493
+            ],
+            "flowAngle": -0.803,
+            "flowCoherence": 0.627,
+            "regions": 6
+          }
+        }
+      },
+      {
+        "width": 390,
+        "height": 844,
+        "env": "sound_spectrum",
+        "x": 0,
+        "w": 390,
+        "h": 844,
+        "buffer": [
+          382,
+          828
+        ],
+        "parent": "p-stage",
+        "ancestors": [
+          "p-stage",
+          "playing open stage-live",
+          "has-mini",
+          "HTML"
+        ],
+        "left": 828,
+        "right": 828,
+        "cover": {
+          "w": 346.556640625,
+          "h": 346.36663818359375
+        },
+        "fx": {
+          "frames": 39,
+          "awake": 0,
+          "emitted": 0,
+          "bursts": 0,
+          "touches": 0,
+          "mode": "spectrum",
+          "surface": {
+            "width": 390,
+            "height": 844,
+            "side": 979.04,
+            "x": -294.52,
+            "y": -67.51999999999998,
+            "bufferWidth": 382,
+            "bufferHeight": 828
+          },
+          "summary": {
+            "figureShare": 0.358,
+            "figureCenter": [
+              0.491,
+              0.493
+            ],
+            "flowAngle": -0.803,
+            "flowCoherence": 0.627,
+            "regions": 6
+          }
+        }
+      },
+      {
+        "width": 390,
+        "height": 844,
+        "env": "procedural_smoke",
+        "x": 0,
+        "w": 390,
+        "h": 844,
+        "buffer": [
+          382,
+          828
+        ],
+        "parent": "p-stage",
+        "ancestors": [
+          "p-stage",
+          "playing open stage-live",
+          "has-mini",
+          "HTML"
+        ],
+        "left": 828,
+        "right": 828,
+        "cover": {
+          "w": 346.3944091796875,
+          "h": 346.2588195800781
+        },
+        "fx": {
+          "frames": 53,
+          "awake": 0,
+          "emitted": 0,
+          "bursts": 0,
+          "touches": 0,
+          "mode": "smoke",
+          "surface": {
+            "width": 390,
+            "height": 844,
+            "side": 979.04,
+            "x": -294.52,
+            "y": -67.51999999999998,
+            "bufferWidth": 382,
+            "bufferHeight": 828
+          },
+          "summary": {
+            "figureShare": 0.358,
+            "figureCenter": [
+              0.491,
+              0.493
+            ],
+            "flowAngle": -0.803,
+            "flowCoherence": 0.627,
+            "regions": 6
+          }
+        }
+      },
+      {
+        "width": 390,
+        "height": 844,
+        "env": "editorial_minimal",
+        "x": 0,
+        "w": 390,
+        "h": 844,
+        "buffer": [
+          382,
+          828
+        ],
+        "parent": "p-stage",
+        "ancestors": [
+          "p-stage",
+          "playing open stage-live",
+          "has-mini",
+          "HTML"
+        ],
+        "left": 828,
+        "right": 828,
+        "cover": {
+          "w": 346.50616455078125,
+          "h": 346.3310241699219
+        },
+        "fx": {
+          "frames": 75,
+          "awake": 0,
+          "emitted": 0,
+          "bursts": 0,
+          "touches": 0,
+          "mode": "litho",
+          "surface": {
+            "width": 390,
+            "height": 844,
+            "side": 979.04,
+            "x": -294.52,
+            "y": -67.51999999999998,
+            "bufferWidth": 382,
+            "bufferHeight": 828
+          },
+          "summary": {
+            "figureShare": 0.358,
+            "figureCenter": [
+              0.491,
+              0.493
+            ],
+            "flowAngle": -0.803,
+            "flowCoherence": 0.627,
+            "regions": 6
+          }
+        }
+      },
+      {
+        "width": 390,
+        "height": 797,
+        "env": "liquid_crystal",
+        "x": 0,
+        "w": 390,
+        "h": 797,
+        "buffer": [
+          405,
+          828
+        ],
+        "parent": "p-stage",
+        "ancestors": [
+          "p-stage",
+          "playing open stage-live",
+          "has-mini",
+          "HTML"
+        ],
+        "left": 828,
+        "right": 828,
+        "cover": {
+          "w": 335.29400634765625,
+          "h": 335.109619140625
+        },
+        "fx": {
+          "frames": 98,
+          "awake": 0,
+          "emitted": 0,
+          "bursts": 0,
+          "touches": 0,
+          "mode": "water",
+          "surface": {
+            "width": 390,
+            "height": 797,
+            "side": 924.52,
+            "x": -267.26,
+            "y": -63.75999999999999,
+            "bufferWidth": 405,
+            "bufferHeight": 828
+          },
+          "summary": {
+            "figureShare": 0.358,
+            "figureCenter": [
+              0.491,
+              0.493
+            ],
+            "flowAngle": -0.803,
+            "flowCoherence": 0.627,
+            "regions": 6
+          }
+        }
+      },
+      {
+        "width": 390,
+        "height": 797,
+        "env": "sound_spectrum",
+        "x": 0,
+        "w": 390,
+        "h": 797,
+        "buffer": [
+          405,
+          828
+        ],
+        "parent": "p-stage",
+        "ancestors": [
+          "p-stage",
+          "playing open stage-live",
+          "has-mini",
+          "HTML"
+        ],
+        "left": 828,
+        "right": 828,
+        "cover": {
+          "w": 335.26849365234375,
+          "h": 335.093017578125
+        },
+        "fx": {
+          "frames": 121,
+          "awake": 0,
+          "emitted": 0,
+          "bursts": 0,
+          "touches": 0,
+          "mode": "spectrum",
+          "surface": {
+            "width": 390,
+            "height": 797,
+            "side": 924.52,
+            "x": -267.26,
+            "y": -63.75999999999999,
+            "bufferWidth": 405,
+            "bufferHeight": 828
+          },
+          "summary": {
+            "figureShare": 0.358,
+            "figureCenter": [
+              0.491,
+              0.493
+            ],
+            "flowAngle": -0.803,
+            "flowCoherence": 0.627,
+            "regions": 6
+          }
+        }
+      },
+      {
+        "width": 390,
+        "height": 797,
+        "env": "procedural_smoke",
+        "x": 0,
+        "w": 390,
+        "h": 797,
+        "buffer": [
+          405,
+          828
+        ],
+        "parent": "p-stage",
+        "ancestors": [
+          "p-stage",
+          "playing open stage-live",
+          "has-mini",
+          "HTML"
+        ],
+        "left": 828,
+        "right": 828,
+        "cover": {
+          "w": 335.16259765625,
+          "h": 335.0180358886719
+        },
+        "fx": {
+          "frames": 142,
+          "awake": 0,
+          "emitted": 0,
+          "bursts": 0,
+          "touches": 0,
+          "mode": "smoke",
+          "surface": {
+            "width": 390,
+            "height": 797,
+            "side": 924.52,
+            "x": -267.26,
+            "y": -63.75999999999999,
+            "bufferWidth": 405,
+            "bufferHeight": 828
+          },
+          "summary": {
+            "figureShare": 0.358,
+            "figureCenter": [
+              0.491,
+              0.493
+            ],
+            "flowAngle": -0.803,
+            "flowCoherence": 0.627,
+            "regions": 6
+          }
+        }
+      },
+      {
+        "width": 390,
+        "height": 797,
+        "env": "editorial_minimal",
+        "x": 0,
+        "w": 390,
+        "h": 797,
+        "buffer": [
+          405,
+          828
+        ],
+        "parent": "p-stage",
+        "ancestors": [
+          "p-stage",
+          "playing open stage-live",
+          "has-mini",
+          "HTML"
+        ],
+        "left": 828,
+        "right": 828,
+        "cover": {
+          "w": 335.19866943359375,
+          "h": 335.0426940917969
+        },
+        "fx": {
+          "frames": 165,
+          "awake": 0,
+          "emitted": 0,
+          "bursts": 0,
+          "touches": 0,
+          "mode": "litho",
+          "surface": {
+            "width": 390,
+            "height": 797,
+            "side": 924.52,
+            "x": -267.26,
+            "y": -63.75999999999999,
+            "bufferWidth": 405,
+            "bufferHeight": 828
+          },
+          "summary": {
+            "figureShare": 0.358,
+            "figureCenter": [
+              0.491,
+              0.493
+            ],
+            "flowAngle": -0.803,
+            "flowCoherence": 0.627,
+            "regions": 6
+          }
+        }
+      },
+      {
+        "width": 320,
+        "height": 568,
+        "env": "liquid_crystal",
+        "x": 0,
+        "w": 320,
+        "h": 568,
+        "buffer": [
+          466,
+          828
+        ],
+        "parent": "p-stage",
+        "ancestors": [
+          "p-stage",
+          "playing open stage-live",
+          "has-mini",
+          "HTML"
+        ],
+        "left": 828,
+        "right": 828,
+        "cover": {
+          "w": 138.19888305664062,
+          "h": 138.16488647460938
+        },
+        "fx": {
+          "frames": 188,
+          "awake": 0,
+          "emitted": 0,
+          "bursts": 0,
+          "touches": 0,
+          "mode": "water",
+          "surface": {
+            "width": 320,
+            "height": 568,
+            "side": 658.88,
+            "x": -169.44,
+            "y": -45.44,
+            "bufferWidth": 466,
+            "bufferHeight": 828
+          },
+          "summary": {
+            "figureShare": 0.358,
+            "figureCenter": [
+              0.491,
+              0.493
+            ],
+            "flowAngle": -0.803,
+            "flowCoherence": 0.627,
+            "regions": 6
+          }
+        }
+      },
+      {
+        "width": 320,
+        "height": 568,
+        "env": "sound_spectrum",
+        "x": 0,
+        "w": 320,
+        "h": 568,
+        "buffer": [
+          466,
+          828
+        ],
+        "parent": "p-stage",
+        "ancestors": [
+          "p-stage",
+          "playing open stage-live",
+          "has-mini",
+          "HTML"
+        ],
+        "left": 828,
+        "right": 828,
+        "cover": {
+          "w": 138.1668701171875,
+          "h": 138.1374969482422
+        },
+        "fx": {
+          "frames": 211,
+          "awake": 0,
+          "emitted": 0,
+          "bursts": 0,
+          "touches": 0,
+          "mode": "spectrum",
+          "surface": {
+            "width": 320,
+            "height": 568,
+            "side": 658.88,
+            "x": -169.44,
+            "y": -45.44,
+            "bufferWidth": 466,
+            "bufferHeight": 828
+          },
+          "summary": {
+            "figureShare": 0.358,
+            "figureCenter": [
+              0.491,
+              0.493
+            ],
+            "flowAngle": -0.803,
+            "flowCoherence": 0.627,
+            "regions": 6
+          }
+        }
+      },
+      {
+        "width": 320,
+        "height": 568,
+        "env": "procedural_smoke",
+        "x": 0,
+        "w": 320,
+        "h": 568,
+        "buffer": [
+          466,
+          828
+        ],
+        "parent": "p-stage",
+        "ancestors": [
+          "p-stage",
+          "playing open stage-live",
+          "has-mini",
+          "HTML"
+        ],
+        "left": 828,
+        "right": 828,
+        "cover": {
+          "w": 138.16592407226562,
+          "h": 138.13717651367188
+        },
+        "fx": {
+          "frames": 233,
+          "awake": 0,
+          "emitted": 0,
+          "bursts": 0,
+          "touches": 0,
+          "mode": "smoke",
+          "surface": {
+            "width": 320,
+            "height": 568,
+            "side": 658.88,
+            "x": -169.44,
+            "y": -45.44,
+            "bufferWidth": 466,
+            "bufferHeight": 828
+          },
+          "summary": {
+            "figureShare": 0.358,
+            "figureCenter": [
+              0.491,
+              0.493
+            ],
+            "flowAngle": -0.803,
+            "flowCoherence": 0.627,
+            "regions": 6
+          }
+        }
+      },
+      {
+        "width": 320,
+        "height": 568,
+        "env": "editorial_minimal",
+        "x": 0,
+        "w": 320,
+        "h": 568,
+        "buffer": [
+          466,
+          828
+        ],
+        "parent": "p-stage",
+        "ancestors": [
+          "p-stage",
+          "playing open stage-live",
+          "has-mini",
+          "HTML"
+        ],
+        "left": 828,
+        "right": 828,
+        "cover": {
+          "w": 138.17236328125,
+          "h": 138.14198303222656
+        },
+        "fx": {
+          "frames": 256,
+          "awake": 0,
+          "emitted": 0,
+          "bursts": 0,
+          "touches": 0,
+          "mode": "litho",
+          "surface": {
+            "width": 320,
+            "height": 568,
+            "side": 658.88,
+            "x": -169.44,
+            "y": -45.44,
+            "bufferWidth": 466,
+            "bufferHeight": 828
+          },
+          "summary": {
+            "figureShare": 0.358,
+            "figureCenter": [
+              0.491,
+              0.493
+            ],
+            "flowAngle": -0.803,
+            "flowCoherence": 0.627,
+            "regions": 6
+          }
+        }
+      },
+      {
+        "width": 844,
+        "height": 390,
+        "env": "liquid_crystal",
+        "x": 0,
+        "w": 844,
+        "h": 390,
+        "buffer": [
+          828,
+          382
+        ],
+        "parent": "p-stage",
+        "ancestors": [
+          "p-stage",
+          "playing open stage-live",
+          "has-mini",
+          "HTML"
+        ],
+        "left": 382,
+        "right": 382,
+        "cover": {
+          "w": 2.001708984375,
+          "h": 2.0016937255859375
+        },
+        "fx": {
+          "frames": 279,
+          "awake": 0,
+          "emitted": 0,
+          "bursts": 0,
+          "touches": 0,
+          "mode": "water",
+          "surface": {
+            "width": 844,
+            "height": 390,
+            "side": 979.04,
+            "x": -67.51999999999998,
+            "y": -294.52,
+            "bufferWidth": 828,
+            "bufferHeight": 382
+          },
+          "summary": {
+            "figureShare": 0.358,
+            "figureCenter": [
+              0.491,
+              0.493
+            ],
+            "flowAngle": -0.803,
+            "flowCoherence": 0.627,
+            "regions": 6
+          }
+        }
+      },
+      {
+        "width": 844,
+        "height": 390,
+        "env": "sound_spectrum",
+        "x": 0,
+        "w": 844,
+        "h": 390,
+        "buffer": [
+          828,
+          382
+        ],
+        "parent": "p-stage",
+        "ancestors": [
+          "p-stage",
+          "playing open stage-live",
+          "has-mini",
+          "HTML"
+        ],
+        "left": 382,
+        "right": 382,
+        "cover": {
+          "w": 2.00201416015625,
+          "h": 2.0020179748535156
+        },
+        "fx": {
+          "frames": 302,
+          "awake": 0,
+          "emitted": 0,
+          "bursts": 0,
+          "touches": 0,
+          "mode": "spectrum",
+          "surface": {
+            "width": 844,
+            "height": 390,
+            "side": 979.04,
+            "x": -67.51999999999998,
+            "y": -294.52,
+            "bufferWidth": 828,
+            "bufferHeight": 382
+          },
+          "summary": {
+            "figureShare": 0.358,
+            "figureCenter": [
+              0.491,
+              0.493
+            ],
+            "flowAngle": -0.803,
+            "flowCoherence": 0.627,
+            "regions": 6
+          }
+        }
+      },
+      {
+        "width": 844,
+        "height": 390,
+        "env": "procedural_smoke",
+        "x": 0,
+        "w": 844,
+        "h": 390,
+        "buffer": [
+          828,
+          382
+        ],
+        "parent": "p-stage",
+        "ancestors": [
+          "p-stage",
+          "playing open stage-live",
+          "has-mini",
+          "HTML"
+        ],
+        "left": 382,
+        "right": 382,
+        "cover": {
+          "w": 2.01885986328125,
+          "h": 2.0183067321777344
+        },
+        "fx": {
+          "frames": 323,
+          "awake": 0,
+          "emitted": 0,
+          "bursts": 0,
+          "touches": 0,
+          "mode": "smoke",
+          "surface": {
+            "width": 844,
+            "height": 390,
+            "side": 979.04,
+            "x": -67.51999999999998,
+            "y": -294.52,
+            "bufferWidth": 828,
+            "bufferHeight": 382
+          },
+          "summary": {
+            "figureShare": 0.358,
+            "figureCenter": [
+              0.491,
+              0.493
+            ],
+            "flowAngle": -0.803,
+            "flowCoherence": 0.627,
+            "regions": 6
+          }
+        }
+      },
+      {
+        "width": 844,
+        "height": 390,
+        "env": "editorial_minimal",
+        "x": 0,
+        "w": 844,
+        "h": 390,
+        "buffer": [
+          828,
+          382
+        ],
+        "parent": "p-stage",
+        "ancestors": [
+          "p-stage",
+          "playing open stage-live",
+          "has-mini",
+          "HTML"
+        ],
+        "left": 382,
+        "right": 382,
+        "cover": {
+          "w": 2.007568359375,
+          "h": 2.0074806213378906
+        },
+        "fx": {
+          "frames": 346,
+          "awake": 0,
+          "emitted": 0,
+          "bursts": 0,
+          "touches": 0,
+          "mode": "litho",
+          "surface": {
+            "width": 844,
+            "height": 390,
+            "side": 979.04,
+            "x": -67.51999999999998,
+            "y": -294.52,
+            "bufferWidth": 828,
+            "bufferHeight": 382
+          },
+          "summary": {
+            "figureShare": 0.358,
+            "figureCenter": [
+              0.491,
+              0.493
+            ],
+            "flowAngle": -0.803,
+            "flowCoherence": 0.627,
+            "regions": 6
+          }
+        }
+      },
+      {
+        "width": 1280,
+        "height": 900,
+        "env": "liquid_crystal",
+        "x": 0,
+        "w": 1280,
+        "h": 900,
+        "buffer": [
+          828,
+          582
+        ],
+        "parent": "p-stage",
+        "ancestors": [
+          "p-stage",
+          "playing open stage-live",
+          "has-mini",
+          "HTML"
+        ],
+        "left": 582,
+        "right": 582,
+        "cover": {
+          "w": 378.7133483886719,
+          "h": 378.46142578125
+        },
+        "fx": {
+          "frames": 369,
+          "awake": 0,
+          "emitted": 0,
+          "bursts": 0,
+          "touches": 0,
+          "mode": "water",
+          "surface": {
+            "width": 1280,
+            "height": 900,
+            "side": 1484.8,
+            "x": -102.39999999999998,
+            "y": -292.4,
+            "bufferWidth": 828,
+            "bufferHeight": 582
+          },
+          "summary": {
+            "figureShare": 0.358,
+            "figureCenter": [
+              0.491,
+              0.493
+            ],
+            "flowAngle": -0.803,
+            "flowCoherence": 0.627,
+            "regions": 6
+          }
+        }
+      },
+      {
+        "width": 1280,
+        "height": 900,
+        "env": "sound_spectrum",
+        "x": 0,
+        "w": 1280,
+        "h": 900,
+        "buffer": [
+          828,
+          582
+        ],
+        "parent": "p-stage",
+        "ancestors": [
+          "p-stage",
+          "playing open stage-live",
+          "has-mini",
+          "HTML"
+        ],
+        "left": 582,
+        "right": 582,
+        "cover": {
+          "w": 378.7265625,
+          "h": 378.5413513183594
+        },
+        "fx": {
+          "frames": 392,
+          "awake": 0,
+          "emitted": 0,
+          "bursts": 0,
+          "touches": 0,
+          "mode": "spectrum",
+          "surface": {
+            "width": 1280,
+            "height": 900,
+            "side": 1484.8,
+            "x": -102.39999999999998,
+            "y": -292.4,
+            "bufferWidth": 828,
+            "bufferHeight": 582
+          },
+          "summary": {
+            "figureShare": 0.358,
+            "figureCenter": [
+              0.491,
+              0.493
+            ],
+            "flowAngle": -0.803,
+            "flowCoherence": 0.627,
+            "regions": 6
+          }
+        }
+      },
+      {
+        "width": 1280,
+        "height": 900,
+        "env": "procedural_smoke",
+        "x": 0,
+        "w": 1280,
+        "h": 900,
+        "buffer": [
+          828,
+          582
+        ],
+        "parent": "p-stage",
+        "ancestors": [
+          "p-stage",
+          "playing open stage-live",
+          "has-mini",
+          "HTML"
+        ],
+        "left": 582,
+        "right": 582,
+        "cover": {
+          "w": 378.9224853515625,
+          "h": 378.69036865234375
+        },
+        "fx": {
+          "frames": 414,
+          "awake": 0,
+          "emitted": 0,
+          "bursts": 0,
+          "touches": 0,
+          "mode": "smoke",
+          "surface": {
+            "width": 1280,
+            "height": 900,
+            "side": 1484.8,
+            "x": -102.39999999999998,
+            "y": -292.4,
+            "bufferWidth": 828,
+            "bufferHeight": 582
+          },
+          "summary": {
+            "figureShare": 0.358,
+            "figureCenter": [
+              0.491,
+              0.493
+            ],
+            "flowAngle": -0.803,
+            "flowCoherence": 0.627,
+            "regions": 6
+          }
+        }
+      },
+      {
+        "width": 1280,
+        "height": 900,
+        "env": "editorial_minimal",
+        "x": 0,
+        "w": 1280,
+        "h": 900,
+        "buffer": [
+          828,
+          582
+        ],
+        "parent": "p-stage",
+        "ancestors": [
+          "p-stage",
+          "playing open stage-live",
+          "has-mini",
+          "HTML"
+        ],
+        "left": 582,
+        "right": 582,
+        "cover": {
+          "w": 378.86376953125,
+          "h": 378.5625305175781
+        },
+        "fx": {
+          "frames": 437,
+          "awake": 0,
+          "emitted": 0,
+          "bursts": 0,
+          "touches": 0,
+          "mode": "litho",
+          "surface": {
+            "width": 1280,
+            "height": 900,
+            "side": 1484.8,
+            "x": -102.39999999999998,
+            "y": -292.4,
+            "bufferWidth": 828,
+            "bufferHeight": 582
+          },
+          "summary": {
+            "figureShare": 0.358,
+            "figureCenter": [
+              0.491,
+              0.493
+            ],
+            "flowAngle": -0.803,
+            "flowCoherence": 0.627,
+            "regions": 6
+          }
+        }
+      }
+    ]
+  },
+  "consoleErrors": [],
+  "finishedAt": "2026-12-08T01:09:38.188Z",
+  "passed": 110,
+  "total": 110
+}

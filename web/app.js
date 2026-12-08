@@ -855,6 +855,7 @@ const stageVis = createStageVisualizer({
 // La portada hecha del sistema en Órbita y Malla (cover-fx.js): la foto como materia y como grabado.
 const coverFx = createCoverFx({
   art: $('.p-art', player),
+  surface: $('.p-stage', player),
   cover: $('.p-cover', player),
   getSignal: () => livePulse() || currentSignal,
   getQuality: () => S.vis.quality,
@@ -874,39 +875,41 @@ function applyVisualIdentity() {
   stageVis.setQuality(S.vis.quality);
   coverFx.setEnvironment(S.vis.environment);
   const envObj = ENV_BY_ID[S.vis.environment];
-  const hSmall = $('#player header small');
-  if (hSmall && envObj) hSmall.textContent = envObj.name.toUpperCase();
   const modeBtn = $('.p-mode', player);
   if (modeBtn && envObj) {
-    $('.p-mode-glyph', modeBtn).innerHTML = envGlyphSVG(envObj.id);
-    modeBtn.setAttribute('aria-label', `Ambiente: ${envObj.name}. Cambiar ambiente visual`);
+    modeBtn.setAttribute('aria-label', `Ambientes. Actual: ${envObj.name}`);
   }
 }
 // ---------- Selector de ambientes: botón en la cabecera + panel flotante + deslizar el fondo ----------
 const envDock = $('.p-env-dock', player);
-envDock.innerHTML = PLAYER_ENVIRONMENTS.map((e) => `<button type="button" class="p-env-chip" role="radio" data-vis-env="${e.id}" aria-checked="false">
-  <span class="p-env-swatch">${envGlyphSVG(e.id)}</span><b>${esc(e.short)}</b><small>${esc(e.family)}</small></button>`).join('')
-  + '<p class="p-env-hint"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 7 3 12l5 5M16 7l5 5-5 5"/></svg>Desliza el fondo para cambiar · toca fuera de la portada para jugar</p>';
-let envDockTimer = 0;
+envDock.innerHTML = PLAYER_ENVIRONMENTS.map((e) => `<button type="button" class="p-env-chip" role="menuitemradio" tabindex="-1" data-vis-env="${e.id}" aria-checked="false">
+  <span class="p-env-swatch" aria-hidden="true">${envGlyphSVG(e.id)}</span><span>${esc(e.name)}</span><svg class="p-env-check" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4 10-10"/></svg></button>`).join('');
 function setEnvDock(openIt) {
-  const btn = $('.p-mode', player);
+  const btn = $('.p-mode', player), hadFocus = envDock.contains(document.activeElement);
   envDock.hidden = !openIt;
   btn.setAttribute('aria-expanded', String(openIt));
   player.classList.toggle('dock-open', openIt);
-  clearTimeout(envDockTimer);
-  // Auto-ocultación: si no se elige nada, el panel se retira solo.
-  if (openIt) envDockTimer = setTimeout(() => setEnvDock(false), 7000);
+  if (openIt) {
+    const selected = envDock.querySelector('[aria-checked="true"]') || envDock.querySelector('button');
+    selected?.focus({ preventScroll: true });
+  } else if (hadFocus) btn.focus({ preventScroll: true });
 }
+envDock.addEventListener('keydown', (e) => {
+  const keys = ['ArrowDown', 'ArrowUp', 'Home', 'End'];
+  if (!keys.includes(e.key)) return;
+  e.preventDefault();
+  const items = [...envDock.querySelectorAll('button')], i = items.indexOf(document.activeElement);
+  const next = e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 : (i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+  items[next].focus();
+});
+envDock.addEventListener('focusout', (e) => {
+  if (e.relatedTarget && !envDock.contains(e.relatedTarget)) setEnvDock(false);
+});
 const toggleEnvDock = () => setEnvDock(envDock.hidden);
 const modeFlash = $('.p-mode-flash', player);
-let modeFlashTimer = 0;
 function flashMode(id) {
   const e = ENV_BY_ID[id];
-  if (!e || !player.classList.contains('open')) return;
-  modeFlash.innerHTML = `${envGlyphSVG(e.id)}<b>${esc(e.name)}</b><span>${esc(e.touch)}</span>`;
-  modeFlash.classList.remove('show'); void modeFlash.offsetWidth; modeFlash.classList.add('show');
-  clearTimeout(modeFlashTimer);
-  modeFlashTimer = setTimeout(() => modeFlash.classList.remove("show"), 2200);
+  if (e && player.classList.contains('open')) modeFlash.textContent = `Ambiente: ${e.name}`;
 }
 function selectEnvironment(id, { flash = true } = {}) {
   if (!ENV_BY_ID[id]) return;
@@ -1132,8 +1135,7 @@ function openPlayer() {
   if (!cur()) return; player.scrollTop = 0; $('.p-main', player).scrollTop = 0; player.inert = false; player.classList.add('open'); player.setAttribute('aria-hidden', 'false'); tick(); stageVis.setOpen(true); ribbon.setOpen(true); coverFx.setOpen(true);
   requestAnimationFrame(syncStageOrigin); setTimeout(syncStageOrigin, 480); // tras la transición de entrada
   player.classList.toggle('stage-live', stageVis.running);
-  let seen = false; try { seen = !!localStorage.getItem('isy.vis.dockSeen'); } catch {}
-  player.classList.toggle('mode-hint', !seen);
+
 }
 function closePlayer() { player.classList.remove('open'); player.inert = true; player.setAttribute('aria-hidden', 'true'); $('.p-sheet').hidden = true; setEnvDock(false); stageVis.setOpen(false); ribbon.setOpen(false); coverFx.setOpen(false); }
 
@@ -1180,6 +1182,7 @@ function closeMenus() {
 }
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
+  if (!envDock.hidden) { e.preventDefault(); setEnvDock(false); return; }
   if (closeMenus()) { e.preventDefault(); return; }
   if (player.classList.contains('open')) { e.preventDefault(); closePlayer(); }
 });

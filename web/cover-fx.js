@@ -37,7 +37,7 @@ const MODES = {
   obsidian: 'shards', plasma: 'charge', procedural_smoke: 'smoke', sound_spectrum: 'spectrum',
 };
 export const FX_MODES = Object.freeze({ ...MODES });
-const MARGIN = 0.22; // el lienzo sobresale este tanto (fracción de la portada) por cada lado
+const MARGIN = 0.22; // alcance de interacción fuera del material
 
 export const SPECTRUM_MAX_LIFT = 0.06;
 
@@ -85,11 +85,22 @@ function gridFrom(img, n) {
   return { size: n, rgb, lum };
 }
 
-export function createCoverFx({ art, cover, getSignal = () => null, getQuality = () => 'dynamic', getMaxFps = () => 30 }) {
+// Superficie de presentación independiente de la carátula y del presupuesto de controles.
+// El cuadrado se recorta como object-fit:cover; sus bordes quedan fuera del viewport.
+export function coverSurface(width, height) {
+  if (!(width > 0 && height > 0 && Number.isFinite(width) && Number.isFinite(height))) return null;
+  const side = Math.max(width, height) * 1.16;
+  const pixelRatio = Math.min(2, 960 / side);
+  return { x: (width - side) / 2, y: (height - side) / 2, side, pixelRatio,
+    bufferWidth: Math.max(1, Math.round(width * pixelRatio)),
+    bufferHeight: Math.max(1, Math.round(height * pixelRatio)) };
+}
+
+export function createCoverFx({ art, cover, surface, getSignal = () => null, getQuality = () => 'dynamic', getMaxFps = () => 30 }) {
   const canvas = document.createElement('canvas');
   canvas.className = 'p-cover-fx';
   canvas.setAttribute('aria-hidden', 'true');
-  art.append(canvas);
+  surface.insertBefore(canvas, surface.querySelector('.p-stage-vignette'));
   const ctx = canvas.getContext('2d');
   const follow = createBeatFollower();
   const reducedQ = matchMedia('(prefers-reduced-motion: reduce)');
@@ -247,11 +258,12 @@ export function createCoverFx({ art, cover, getSignal = () => null, getQuality =
     }
   }
   function ensurePaper() {
-    const key = `${Math.round(W)}x${Math.round(H)}|${field?.version}`;
+    const key = `${Math.round(W * dpr)}x${Math.round(H * dpr)}|${field?.version}`;
     if (key === paperKey) return paper;
     paperKey = key;
-    paper = document.createElement('canvas'); paper.width = Math.max(2, Math.round(W)); paper.height = Math.max(2, Math.round(H));
+    paper = document.createElement('canvas'); paper.width = Math.max(2, Math.round(W * dpr)); paper.height = Math.max(2, Math.round(H * dpr));
     const p = paper.getContext('2d');
+    p.setTransform(dpr, 0, 0, dpr, 0, 0);
     // Papel oscuro teñido con la región más grande de la foto; bordes que se funden con el fondo.
     const base = prog.regions[0]?.rgb || [20, 20, 30];
     p.fillStyle = `rgb(${Math.round(base[0] * 0.12 + 8)},${Math.round(base[1] * 0.12 + 8)},${Math.round(base[2] * 0.14 + 10)})`;
@@ -696,14 +708,15 @@ export function createCoverFx({ art, cover, getSignal = () => null, getQuality =
 
   // ---------------- bucle ----------------
   function measure() {
-    const r = canvas.getBoundingClientRect(), c = cover.getBoundingClientRect();
-    if (!r.width || !c.width) return false;
-    dpr = Math.min(2, devicePixelRatio || 1);
-    const w = Math.round(r.width * dpr), h = Math.round(r.height * dpr);
+    const r = canvas.getBoundingClientRect(), layout = coverSurface(r.width, r.height);
+    if (!layout) return false;
+    // El buffer no crece con DPR o anchura de pantalla: también limita las texturas auxiliares.
+    dpr = Math.min(devicePixelRatio || 1, layout.pixelRatio);
+    const w = Math.max(1, Math.round(r.width * dpr)), h = Math.max(1, Math.round(r.height * dpr));
     if (w !== canvas.width || h !== canvas.height) { canvas.width = w; canvas.height = h; discKey = paperKey = tileKey = ''; }
     radius = parseFloat(getComputedStyle(cover).borderTopLeftRadius) || 18;
     W = r.width; H = r.height;
-    box = { x: c.left - r.left, y: c.top - r.top, s: Math.min(c.width, c.height) };
+    box = { x: layout.x, y: layout.y, s: layout.side };
     return true;
   }
   function frame(now) {
@@ -788,6 +801,6 @@ export function createCoverFx({ art, cover, getSignal = () => null, getQuality =
       return u >= 0 && u <= 1 && v >= 0 && v <= 1;
     },
     get mode() { return mode; },
-    stats() { return { ...stats, summary: prog?.summary || null }; },
+    stats() { return { ...stats, surface: { width: W, height: H, side: box.s, x: box.x, y: box.y, bufferWidth: canvas.width, bufferHeight: canvas.height }, summary: prog?.summary || null }; },
   };
 }
