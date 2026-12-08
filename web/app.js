@@ -183,7 +183,8 @@ function rowExtraHTML(t, ctx) {
   }
   if (S.vis.libView === 'mosaic') {
     const badge = t.plays ? `${t.plays} esc.` : (t.album || t.format || '').toUpperCase();
-    return badge ? `<span class="mosaic-badge">${esc(badge)}</span>` : '';
+    const current = cur()?.id === t.id;
+    return `<div class="mosaic-meta">${badge ? `<span class="mosaic-badge" title="${esc(badge)}">${esc(badge)}</span>` : ''}<span class="dur${current ? ' live' : ''}">${current ? fmt(audio.currentTime || 0) : (t.duration ? fmt(t.duration) : '')}</span></div>`;
   }
   return '';
 }
@@ -195,7 +196,7 @@ function row(t, ctx) {
   return `<div class="row${modeCls}"${weight} data-play="${esc(t.id)}" data-ctx="${esc(ctx)}">
     <button type="button" class="rowhit" aria-label="Reproducir ${esc(t.title)}${t.artist ? ' de ' + esc(t.artist) : ''}">${coverHTML(t)}${rowExtraHTML(t, ctx)}
     <div class="tx"><b>${esc(t.title)}</b><span>${t.fav ? '<span class="fav-dot" style="display:inline">&#9829;</span> ' : ''}${esc(t.artist || 'Artista desconocido')}${ctx === 'lib' && S.vis.libView === 'vinyl' && t.album ? ` · <em>${esc(t.album)}</em>` : ''}</span></div>
-    <span class="dur">${t.duration ? fmt(t.duration) : ''}</span></button>
+    ${modeCls === ' mosaic-card' ? '' : `<span class="dur">${t.duration ? fmt(t.duration) : ''}</span>`}</button>
     <button type="button" class="ic more" data-menu="${esc(t.id)}" aria-label="Más opciones de ${esc(t.title)}">${I.more}</button>
   </div>`;
 }
@@ -210,7 +211,7 @@ function nowRow(t, ctx) {
   return `<div class="row cur ${audio.paused ? 'paused' : ''}${modeCls}" data-play="${esc(t.id)}" data-ctx="${esc(ctx)}">
     <button type="button" class="rowhit" aria-label="${audio.paused ? 'Reanudar' : 'Pausar'} ${esc(t.title)}${t.artist ? ' de ' + esc(t.artist) : ''}">${coverHTML(t)}${rowExtraHTML(t, ctx)}<span class="sr">Sonando: ${esc(t.title)} — ${esc(t.artist || 'Artista desconocido')}</span>
     <div class="wave ${real ? 'real' : ''}" data-wave="${esc(t.id)}" style="--p:${progressNow().toFixed(2)}%;--wm:${waveMask(real ? w : placeholderPeaks(t.id))}"><i class="w-base"></i><i class="w-fill"></i><i class="w-head"></i></div>
-    <span class="dur live">${fmt(audio.currentTime || 0)}</span></button>
+    ${modeCls === ' mosaic-card' ? '' : `<span class="dur live">${fmt(audio.currentTime || 0)}</span>`}</button>
     <button type="button" class="ic more" data-menu="${esc(t.id)}" aria-label="Más opciones de ${esc(t.title)}">${I.more}</button>
   </div>`;
 }
@@ -1003,14 +1004,24 @@ player.addEventListener('pointerdown', (e) => {
   // Sobre la bola el golpe es suyo; en el resto de la pantalla, anillo en el fondo.
   if (!e.target.closest?.('.p-art')) tapRing(e.clientX - r.left, e.clientY - r.top);
 }, { passive: true });
+// Asset local precacheado por el SW. Se reutiliza un único blob y no se guarda como portada de la pista.
+let playerLogoPromise = null;
+function getPlayerLogoURL() {
+  if (!playerLogoPromise) playerLogoPromise = fetch(new URL('icons/icon-512.png', import.meta.url))
+    .then((r) => { if (!r.ok) throw new Error('Logo no disponible'); return r.blob(); })
+    .then((blob) => URL.createObjectURL(blob))
+    .catch(() => { playerLogoPromise = null; return ''; });
+  return playerLogoPromise;
+}
 const coverPaintEpoch = new WeakMap();
 async function paintCover(el, t) {
   const epoch = (coverPaintEpoch.get(el) || 0) + 1;
   coverPaintEpoch.set(el, epoch);
   el.className = el.className.replace(/\bgen\b/g, '').trim();
-  if (t.hasCover) {
-    const u = await getCoverURL(t.id);
-    if (coverPaintEpoch.get(el) !== epoch || cur()?.id !== t.id) return null;
+  let u = t.hasCover ? await getCoverURL(t.id) : '';
+  if (!u && el.classList.contains('p-cover')) u = await getPlayerLogoURL();
+  if (coverPaintEpoch.get(el) !== epoch || cur()?.id !== t.id) return null;
+  if (u) {
     el.innerHTML = `<img alt="" src="${u}">`; el.style.removeProperty('--h');
     return u;
   }

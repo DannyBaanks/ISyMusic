@@ -1,0 +1,19 @@
+PASS build A activo en la página
+PASS caché por build — isymusic-shell-2.0.0-a1a1a1a
+PASS importación de 4 archivos sintéticos
+PASS reimportar no duplica (SHA-256)
+PASS Canciones en orden alfabético por defecto, con barra A–Z (solo letras presentes activas) — {"sort":"title","titles":["Testarudo Y Al Rescate (danado)","Tono Agudo","Tono Grave","Tono Medio"],"rail":true,"on":"T"}
+PASS sin selección de texto en filas (CSS + selectstart bloqueado) — {"css":"none","blocked":true}
+PASS orden «Recientes» oculta la barra A–Z
+PASS reproduce M4A sintético (modo directo) — HTMLAudioElement directo
+PASS pulso real calculado (bombo 120 BPM) y el fondo sigue sus golpes sin DSP — {"pulse":{"bpm":120,"frames":1600,"onsets":79},"stage":{"frames":216,"beats":5,"taps":0,"renderer":"none","avgWorkMs":0.056,"maxWorkMs":0.3},"quality":"immersive","env":"cover_wall","tag":"PULSO REAL · 120 BPM"}
+PASS tocar el reproductor lanza onda en el fondo
+PASS Portada por defecto: carátula nítida a pantalla completa, sin recuadro — {"env":"cover_wall","fx":null,"renderer":"none","filter":"none","op":"1","img":"url(\"blob:ht","cover":"0"}
+FAIL E2E sin excepción — page.evaluate: TypeError: storage.get is not a function
+    at eval (eval at evaluate (:290:30), <anonymous>:3:62)
+    at async <anonymous>:316:30
+    at dbg (/home/danny/Development/ISyCo Git/ISyMusic/tests/e2e/run.mjs:83:28)
+    at /home/danny/Development/ISyCo Git/ISyMusic/tests/e2e/run.mjs:134:28
+PASS sin errores de JavaScript en consola
+
+12/13 checks E2E
