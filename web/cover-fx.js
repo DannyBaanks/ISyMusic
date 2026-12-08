@@ -85,13 +85,14 @@ function gridFrom(img, n) {
   return { size: n, rgb, lum };
 }
 
-// Superficie de presentación independiente de la carátula y del presupuesto de controles.
-// El cuadrado se recorta como object-fit:cover; sus bordes quedan fuera del viewport.
-export function coverSurface(width, height) {
+// La materia usa el ancho completo sin recortar los lados de la imagen ni deformarla.
+// La carátula DOM aporta únicamente el centro vertical; sus transformaciones no definen el tamaño.
+export function coverSurface(width, height, centerY = height / 2) {
   if (!(width > 0 && height > 0 && Number.isFinite(width) && Number.isFinite(height))) return null;
-  const side = Math.max(width, height) * 1.16;
-  const pixelRatio = Math.min(2, 960 / side);
-  return { x: (width - side) / 2, y: (height - side) / 2, side, pixelRatio,
+  const side = width;
+  const pixelRatio = Math.min(2, 960 / Math.max(width, height));
+  const y = height >= side ? Math.max(0, Math.min(height - side, centerY - side / 2)) : (height - side) / 2;
+  return { x: 0, y, side, pixelRatio,
     bufferWidth: Math.max(1, Math.round(width * pixelRatio)),
     bufferHeight: Math.max(1, Math.round(height * pixelRatio)) };
 }
@@ -708,7 +709,8 @@ export function createCoverFx({ art, cover, surface, getSignal = () => null, get
 
   // ---------------- bucle ----------------
   function measure() {
-    const r = canvas.getBoundingClientRect(), layout = coverSurface(r.width, r.height);
+    const r = canvas.getBoundingClientRect(), c = cover.getBoundingClientRect();
+    const layout = coverSurface(r.width, r.height, c.top + c.height / 2 - r.top);
     if (!layout) return false;
     // El buffer no crece con DPR o anchura de pantalla: también limita las texturas auxiliares.
     dpr = Math.min(devicePixelRatio || 1, layout.pixelRatio);
