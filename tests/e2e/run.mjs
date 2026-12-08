@@ -132,7 +132,7 @@ try {
   check('Portada por defecto: carátula nítida a pantalla completa, sin recuadro', WALL.env === 'cover_wall' && !WALL.fx && WALL.renderer === 'none' && WALL.filter === 'none' && WALL.op === '1' && WALL.img.startsWith('url(') && WALL.cover === '0', JSON.stringify(WALL));
   await shot(page, '02c-portada-fondo');
   const REAL_COVER = await dbg(async () => {
-    const storage = await import(new URL('db.js', location.href).href);
+    const { db: storage } = await import(new URL('db.js', location.href).href);
     const id = ISyMusicDebug.loaded().cur, t = await storage.get('tracks', id), stored = await storage.get('covers', id);
     const displayed = await (await fetch(document.querySelector('.p-cover img').src)).blob();
     const logo = await (await fetch('icons/icon-512.png')).blob();
@@ -559,6 +559,7 @@ try {
       for (const mode of ['compact', 'mosaic', 'vinyl']) {
         await page.locator(`.lib-mode-btn[data-lib-view="${mode}"]`).click(); await settle(250);
         const C = await contain();
+        if (mode === 'mosaic') await shot(page, `15-mosaico-${width}`);
         const selected = await page.locator(`.lib-mode-btn[data-lib-view="${mode}"]`).getAttribute('aria-pressed');
         metadataCases.push({ width, mode, selected, ...C });
         check(`FIX-02 ${mode} a ${width}: modo real, filas y contención`, selected === 'true' && C.rows >= 5 && C.bad.length === 0 && C.doc === 0 && C.view === 0, JSON.stringify(C));
@@ -574,7 +575,7 @@ try {
       const blob = src ? await (await fetch(src)).blob() : null;
       const logo = await (await fetch('icons/icon-512.png')).blob();
       const hash = async b => [...new Uint8Array(await crypto.subtle.digest('SHA-256', await b.arrayBuffer()))].join(',');
-      const storage = await import(new URL('db.js', location.href).href);
+      const { db: storage } = await import(new URL('db.js', location.href).href);
       const track = (await storage.all('tracks')).find((t) => t.id === ISyMusicDebug.loaded().cur);
       const persistedCover = await storage.get('covers', track.id);
       return { same: blob && await hash(blob) === await hash(logo), bg: getComputedStyle(document.querySelector('.p-bg')).backgroundImage.includes(src), gen: document.querySelector('.p-cover').classList.contains('gen'), hasCover: track.hasCover, persisted: !!persistedCover };
