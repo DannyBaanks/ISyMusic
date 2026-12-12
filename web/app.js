@@ -1033,7 +1033,7 @@ function paintPlayerMeta(t) {
   const p = $('.a', player); p.textContent = '';
   const link = (text, act, label) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'lk'; b.dataset.act = act; b.textContent = text; b.setAttribute('aria-label', label); return b; };
   if (t.artist) p.append(link(t.artist, 'goArtist', `Ir al artista ${t.artist}`)); else p.append('Artista desconocido');
-  if (t.album) { p.append(' — '); p.append(link(t.album, 'goAlbum', `Ir al álbum ${t.album}`)); }
+  if (t.album) { const sep = document.createElement('span'); sep.className = 'sep'; sep.setAttribute('aria-hidden', 'true'); sep.textContent = '·'; p.append(sep, link(t.album, 'goAlbum', `Ir al álbum ${t.album}`)); }
 }
 async function updateUI() {
   const t = cur();
@@ -1216,7 +1216,7 @@ function menu(t, opts = {}) {
     <button class="mi" data-m="cover">${I.disc} Cambiar portada (desde Fotos)</button>
     <button class="mi" data-m="mb">${I.info} Buscar metadatos y portada</button>
     ${t.orig ? `<button class="mi" data-m="orig">${I.info} Restaurar información original</button>` : ''}
-    <button class="mi" data-m="del" style="color:var(--eq1)">${I.trash} Quitar de la biblioteca</button></div>`;
+    <button class="mi" data-m="del" style="color:var(--danger)">${I.trash} Quitar de la biblioteca</button></div>`;
   document.body.append(m); hydrate(m); focusMenu(m);
   m.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-m]'); if (!b && e.target !== m) return; m.remove(); if (!b) return;
@@ -1285,7 +1285,7 @@ function groupMenu(kind, key) {
     <button class="mi" data-m="pl">${I.plus} Añadir todo a una playlist</button>
     <button class="mi" data-m="open">${kind === 'artist' ? I.user : I.disc} Abrir ${label.toLowerCase()}</button>
     ${artist ? `<button class="mi" data-m="artist">${I.user} Ir al artista</button>` : ''}
-    ${kind === 'playlist' ? `<button class="mi" data-m="delpl" style="color:var(--eq1)">${I.trash} Borrar playlist</button>` : ''}</div>`;
+    ${kind === 'playlist' ? `<button class="mi" data-m="delpl" style="color:var(--danger)">${I.trash} Borrar playlist</button>` : ''}</div>`;
   document.body.append(m); hydrate(m); focusMenu(m);
   m.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-m]'); if (!b && e.target !== m) return; m.remove(); if (!b) return;
@@ -1637,7 +1637,7 @@ function confirmDupe(t, grp) {
   m.innerHTML = `<div><div class="mh">${coverHTML(t)}<div><b>¿Quitar esta copia?</b><span>${esc(t.title)} · ${esc(t.artist || 'Artista desconocido')}</span></div></div>
     <div class="dupe-cmp"><div class="gone"><small>Se quita</small><p>${line(t)}</p></div><div class="stay"><small>Se conserva</small><p>${line(keep)}</p></div></div>
     <p class="dupe-note">${playing ? 'Esta copia está sonando ahora. Cambia de canción para poder quitarla.' : `${kept.length ? `Pasan a la copia que se conserva: ${kept.join(', ')}. ` : ''}Tu archivo original no se toca.`}</p>
-    ${playing ? '' : `<button class="mi" data-m="del" style="color:var(--eq1)">${I.trash} Quitar esta copia</button>`}
+    ${playing ? '' : `<button class="mi" data-m="del" style="color:var(--danger)">${I.trash} Quitar esta copia</button>`}
     <button class="mi" data-m="cancel" style="color:var(--tx2)">Cancelar</button></div>`;
   document.body.append(m); hydrate(m); focusMenu(m);
   m.addEventListener('click', async (e) => {
@@ -2121,7 +2121,7 @@ function mountConstellation() {
   const card = canvas.parentElement.querySelector('.c3d-card');
   const inst = createConstellation3D(canvas, {
     layout: constScene.layout, camera: constCam,
-    colors: { c1: v('--vis-c1', '#ff7a45'), c2: v('--vis-c2', '#7b3fe4'), genre: v('--ac2', '#f5b841'), artist: v('--ac', '#ff5e3a'), rec: '#5fd8ff' },
+    colors: { c1: v('--vis-c1', '#ff7a45'), c2: v('--vis-c2', '#7b3fe4'), genre: v('--ac2', '#f5b841'), artist: v('--ac', '#ff5e3a'), rec: v('--tx2', '#a8a5a0') },
     reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches,
     lowPower: S.vis.quality !== 'immersive',
     onSelect: (n) => { if (!card) return; card.hidden = !n; if (n) card.innerHTML = constCardHTML(n); canvas.parentElement.classList.toggle('has-sel', !!n); },
@@ -2169,7 +2169,7 @@ function renderDiscovery() {
   if (DS.steps.length || DS.error) {
     const agg = new Map(); for (const s of DS.steps) { const a = agg.get(s.name) || { n: 0, state: s.state, ms: 0, err: 0 }; a.n++; a.state = s.state === 'run' ? 'run' : a.state === 'run' ? s.state : a.state; a.ms += s.ms || 0; if (s.state === 'err') a.err++; agg.set(s.name, a); }
     h += `<div class="importing" style="display:block;font-family:var(--mono);font-size:12.5px;line-height:1.7;margin-top:14px">${[...agg].map(([n, a]) => `<div>${a.state === 'run' ? '<span style="color:var(--ac)">[&gt;&gt;]</span>' : a.err === a.n ? '[!!]' : '<span style="color:var(--ac)">[OK]</span>'} ${STEP_LABEL[n] || esc(n)}${a.n > 1 ? ` ×${a.n}` : ''}</div>`).join('')}
-      ${DS.error ? `<div style="color:var(--eq1)">[!!] ${esc(DS.error)}</div>` : ''}
+      ${DS.error ? `<div style="color:var(--danger)">[!!] ${esc(DS.error)}</div>` : ''}
       <details><summary>Detalles</summary><pre>${DS.steps.filter((s) => s.state !== 'run').map((s) => `${esc(String(s.state).padEnd(6))} ${esc(s.name)} ${esc(s.ms)}ms ${esc(s.detail || '')}`).join('\n')}</pre></details></div>`;
   }
   h += dsRecsHTML(true);

@@ -1,6 +1,6 @@
 // ISyMusic — Paleta de tres colores de la portada (local: la imagen nunca sale del dispositivo).
 // No abre AudioContext ni toca la ruta de reproducción.
-export const DEFAULT_PALETTE = Object.freeze(['#ecd2ff', '#bd00ec', '#6b34bb']);
+export const DEFAULT_PALETTE = Object.freeze(['#e0b49a', '#b0683f', '#3c4a43']);
 
 /** Tres colores representativos de una muestra RGBA. Sin píxeles suficientes usa la paleta de reserva. */
 export function paletteFromPixels(data) {
