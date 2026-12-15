@@ -3,18 +3,21 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 
-test('G01/G02/G05: pages.yml exige [test, browser] antes de deploy y cubre todos los JS/MJS', () => {
+test('G01/G02/G05: pages.yml publica con [test], sigue corriendo E2E y cubre todos los JS/MJS', () => {
   const yml = readFileSync(new URL('../.github/workflows/pages.yml', import.meta.url), 'utf8');
-  assert.match(yml, /deploy:\s*\n\s*if:\s*github\.ref == 'refs\/heads\/main'\s*\n\s*needs:\s*\[test,\s*browser\]/);
+  // Decisión de Daniel (2026-12-15): sin GPU en GitHub Actions las E2E fallan al azar,
+  // así que la publicación espera solo las unitarias y el job browser queda como aviso.
+  assert.match(yml, /deploy:[\s\S]*?if:\s*github\.ref == 'refs\/heads\/main'\s*\n\s*needs:\s*\[test\]/);
+  assert.match(yml, /\n  browser:\n[\s\S]*?- run: npm run e2e/, 'el job browser debe seguir corriendo las E2E');
   assert.ok(!/continue-on-error:\s*true/.test(yml), 'no debe haber continue-on-error que salte gates');
   assert.ok(yml.includes('web/ipa/*.js'), 'node --check debe cubrir web/ipa/*.js');
   assert.ok(yml.includes('relay/*.mjs'), 'node --check debe cubrir relay/*.mjs');
 
   // Control negativo del grafo de despliegue
-  const needs = ['test', 'browser'];
+  const needs = ['test'];
   const canDeploy = (outcomes) => needs.every((j) => outcomes[j] === 'success');
-  assert.equal(canDeploy({ test: 'success', browser: 'failure' }), false, 'E2E fallido bloquea deploy');
   assert.equal(canDeploy({ test: 'failure', browser: 'success' }), false, 'unit fallido bloquea deploy');
+  assert.equal(canDeploy({ test: 'success', browser: 'failure' }), true, 'E2E fallido solo avisa');
   assert.equal(canDeploy({ test: 'success', browser: 'success' }), true, 'ambos PASS habilitan deploy');
 });
 
