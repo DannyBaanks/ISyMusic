@@ -74,7 +74,7 @@ const longPressRow = async (page2, sel, ms = 700) => {
   await client.detach(); await page2.waitForTimeout(400);
 };
 
-const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
+const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 const iphone = devices['iPhone 13'];
 const ctx = await browser.newContext({ viewport: iphone.viewport, deviceScaleFactor: 2, isMobile: true, hasTouch: true, userAgent: iphone.userAgent, locale: 'es-ES' });
 const page = await ctx.newPage();
