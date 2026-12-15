@@ -37,8 +37,10 @@ jobs:
           path: tests/e2e/out/
           if-no-files-found: ignore
   deploy:
+    # Publica cuando pasan las unitarias. Las E2E (job browser) siguen corriendo y avisando,
+    # pero sin GPU en GitHub Actions fallan al azar, así que no frenan la publicación.
     if: github.ref == 'refs/heads/main'
-    needs: [test, browser]
+    needs: [test]
     runs-on: ubuntu-latest
     environment: { name: github-pages, url: '${{ steps.d.outputs.page_url }}' }
     steps:
