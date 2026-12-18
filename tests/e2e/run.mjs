@@ -148,6 +148,9 @@ try {
     const a = await dbg(() => ISyMusicDebug.visual().coverFx);
     const cb = await page.locator('#player .p-cover').boundingBox();
     await page.mouse.click(cb.x + cb.width * 0.4, cb.y + cb.height * 0.45); await settle(450);
+    // Con WebGL por software (SwiftShader en CI) un cuadro de Cristal puede tardar más que la pausa
+    // fija: se espera a que la materia avance tras el toque antes de medir, con tope.
+    await page.waitForFunction((f) => ISyMusicDebug.visual().coverFx.frames > f, a.frames, { timeout: 5000 }).catch(() => {});
     const b = await dbg(() => ISyMusicDebug.visual().coverFx);
     await shot(page, `02d-materia-${env}`);
     if (a.mode !== mode || b.frames <= a.frames || b.touches <= a.touches) fxBad.push({ env, a: [a.mode, a.frames, a.touches], b: [b.frames, b.touches] });
