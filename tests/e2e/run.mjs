@@ -30,7 +30,9 @@ if (!existsSync(join(OLD, 'sw.js'))) throw new Error('Falta fixture de migració
 const aud = join(tmp, 'audio'); mkdirSync(aud);
 const ff = (...a) => execFileSync('ffmpeg', ['-v', 'error', '-y', ...a]);
 // Tono Grave lleva un bombo a 120 BPM (55 Hz con caída) para medir el pulso real en el navegador.
-ff('-f', 'lavfi', '-i', 'aevalsrc=0.25*sin(2*PI*110*t)+0.75*exp(-mod(t\\,0.5)*14)*sin(2*PI*55*t):d=40', '-f', 'lavfi', '-i', 'sine=f=3000:d=40', '-filter_complex', 'amix=inputs=2', '-i', join(ROOT, 'web/icons/icon-192.png'), '-map', '0', '-map', '2', '-c:a', 'aac', '-c:v', 'png', '-disposition:v', 'attached_pic',
+// Dura 120 s: en un runner lento las pruebas visuales pasan de 40 s y la pista terminaba (pausada en 0:00)
+// antes de comprobar la fila que suena.
+ff('-f', 'lavfi', '-i', 'aevalsrc=0.25*sin(2*PI*110*t)+0.75*exp(-mod(t\\,0.5)*14)*sin(2*PI*55*t):d=120', '-f', 'lavfi', '-i', 'sine=f=3000:d=120', '-filter_complex', 'amix=inputs=2', '-i', join(ROOT, 'web/icons/icon-192.png'), '-map', '0', '-map', '2', '-c:a', 'aac', '-c:v', 'png', '-disposition:v', 'attached_pic',
   '-metadata', 'title=Tono Grave', '-metadata', 'artist=Sintético', '-metadata', 'album=QA V2', join(aud, 'tono-grave.m4a'));
 ff('-f', 'lavfi', '-i', 'sine=f=880:d=40', '-metadata', 'title=Tono Agudo', '-metadata', 'artist=Sintético', join(aud, 'tono-agudo.mp3'));
 ff('-f', 'lavfi', '-i', 'sine=f=440:d=40', '-metadata', 'title=Tono Medio', '-metadata', 'artist=Sintético', join(aud, 'tono-medio.mp3'));
