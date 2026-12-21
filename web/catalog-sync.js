@@ -70,9 +70,14 @@ export async function applyEdit(db, edit, allowed) {
       if (edit.undo) {
         cover = old.cover ?? null;
       } else {
-        const source = await db.get('tracks', item.coverFrom);
-        if (source?.coverSource !== 'user') throw Error('cover source');
-        cover = await db.get('covers', item.coverFrom);
+        if (item.coverFrom === 'proposal:' + item.digest && item.jpeg) {
+          if (previous || item.cover || typeof item.jpeg !== 'string' || item.jpeg.length > 500000) throw Error('cover');
+          cover = new Blob([Uint8Array.from(atob(item.jpeg), c => c.charCodeAt(0))], { type:'image/jpeg' });
+        } else {
+          const source = await db.get('tracks', item.coverFrom);
+          if (source?.coverSource !== 'user') throw Error('cover source');
+          cover = await db.get('covers', item.coverFrom);
+        }
         if (await digest(cover) !== item.digest) throw Error('cover changed');
         const bitmap = await createImageBitmap(cover);
         bitmap.close();

@@ -96,3 +96,14 @@ Para reutilizar una portada personal, selecciona su canción de origen en Biblio
 Una escucha se registra al acumular 30 segundos de reproducción o al finalizar la canción. Desactivar las estadísticas suspende el registro de escuchas. No se reconstruyen las fechas del historial previo. El servidor usa el día local de la PC.
 
 Sin conexión, las escuchas quedan pendientes y la biblioteca se conserva en el teléfono. Abre de nuevo la app cuando tengas red. Si iOS la suspendió, pulsa **Sincronizar** para forzar una comprobación. El control remoto solo opera con la pantalla de la app visible. Las órdenes caducan en ocho segundos.
+
+### Álbumes, portadas y reproducción desde el chat
+
+Pide a ChatGPT que muestre un álbum con `music_match_tracks` y que incluya la lista de canciones verificada. La tarjeta compara las pistas con la biblioteca sincronizada. Si hay versiones dudosas, abre **Biblioteca** para revisarlas.
+
+- **Portadas.** Si falta la imagen, pide una propuesta con `music_suggest_cover` o pulsa **Elegir portada** para usar tu archivo. **Guardar portada** abre la comparación. Activa **Ficha musical y portadas** y **Editar metadatos** en la PWA, confirma el permiso de uso y pulsa **Aplicar al catálogo**. Puedes deshacer el cambio desde la tarjeta.
+- **iPhone.** Activa **Control desde ChatGPT** y deja la PWA visible. Pulsa el triángulo de una pista disponible. La orden caduca si cambia la canción o el teléfono deja de responder. Si Safari bloquea el audio, toca reproducir en el teléfono.
+- **Reproductor web.** Una copia importada desde ISyTube se puede escuchar en la tarjeta durante 24 horas. Para una pista que solo existe en el iPhone, puedes elegir una copia idéntica en el navegador. El reproductor comprueba el archivo localmente.
+- **Pistas que faltan.** Busca la versión, comprueba el enlace y usa **Importar con ISyTube** únicamente cuando tengas autorización para descargarla. También puedes abrir YouTube sin importar. Para recibir el archivo en el iPhone activa **Recibir de ISyTube** y mantén la app visible. Esto consume datos y espacio. El límite es de 18 MiB por M4A. La importación usa el mismo catálogo y control de duplicados que el selector de archivos.
+
+Si cierras el chat durante una descarga, vuelve a la tarjeta y pulsa actualizar. Espera a que indique **En tu biblioteca** antes de reproducir en el iPhone. Desactiva **Recibir de ISyTube** si solo quieres escuchar en el navegador.
