@@ -144,6 +144,11 @@ try {
   check('portada existente: conserva sus bytes y no se sustituye por el logo', REAL_COVER.hasCover && REAL_COVER.real && !REAL_COVER.replacedByLogo, JSON.stringify(REAL_COVER));
   // Portada-materia: en cada ambiente la carátula está hecha de su física, anima y responde al toque.
   const FXMODES = { liquid_crystal: 'water', obsidian: 'shards', plasma: 'charge', procedural_smoke: 'smoke', deep_space: 'orbit', chrome: 'mercury', sound_spectrum: 'spectrum', editorial_minimal: 'litho' };
+  await page.click('#player [data-act=pMenu]');
+  await page.click('#player [data-act=fps]');
+  await page.waitForFunction(() => ISyMusicDebug.visual().fps !== null);
+  check('FPS distingue Portada sin motor de una animación a cero', await dbg(() =>
+    ISyMusicDebug.visual().fps.cover === null && !document.querySelector('.p-fps').hidden));
   const fxBad = [];
   for (const [env, mode] of Object.entries(FXMODES)) {
     await page.evaluate((id) => document.querySelector(`#player .p-env-dock [data-vis-env=${id}]`).click(), env); await settle(500);
@@ -154,6 +159,13 @@ try {
     // fija: se espera a que la materia avance tras el toque antes de medir, con tope.
     await page.waitForFunction((f) => ISyMusicDebug.visual().coverFx.frames > f, a.frames, { timeout: 5000 }).catch(() => {});
     const b = await dbg(() => ISyMusicDebug.visual().coverFx);
+    if (env === 'liquid_crystal') {
+      await page.waitForFunction(() => ISyMusicDebug.visual().fps?.cover > 0);
+      check('FPS mide la portada y el fondo activos', await dbg(() => ISyMusicDebug.visual().fps.stage > 0));
+      await page.click('#player [data-act=pMenu]');
+      await page.click('#player [data-act=fps]');
+      check('desactivar FPS apaga el contador', await dbg(() => document.querySelector('.p-fps').hidden && !ISyMusicDebug.visual().fps));
+    }
     await shot(page, `02d-materia-${env}`);
     if (a.mode !== mode || b.frames <= a.frames || b.touches <= a.touches) fxBad.push({ env, a: [a.mode, a.frames, a.touches], b: [b.frames, b.touches] });
   }
@@ -599,10 +611,22 @@ try {
       for (const env of ['liquid_crystal', 'sound_spectrum', 'procedural_smoke', 'editorial_minimal']) {
         await page.evaluate((id) => document.querySelector(`#player .p-env-dock [data-vis-env="${id}"]`).click(), env);
         await settle(350);
-        const S = await dbg(() => {
+        const S = await dbg(async () => {
           const c = document.querySelector('.p-cover-fx'), r = c.getBoundingClientRect(), cover = document.querySelector('.p-cover').getBoundingClientRect();
-          const pixels = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
-          // Une sonde en píxeles del lienzo, no solamente su caja CSS: el agua debe pintar ambos bordes.
+          // Muestrea la capa que contiene la foto, incluida la malla WebGL antes de que el navegador la componga.
+          const mesh = document.querySelector('.p-cover-relief:not([hidden])');
+          const probe = document.createElement('canvas');
+          probe.width = c.width; probe.height = c.height;
+          const ctx = probe.getContext('2d');
+          if (mesh) {
+            const start = ISyMusicDebug.visual().coverFx.frames;
+            const deadline = performance.now() + 4000;
+            while (ISyMusicDebug.visual().coverFx.frames === start && performance.now() < deadline)
+              await new Promise(requestAnimationFrame);
+            const m = mesh.getBoundingClientRect();
+            ctx.drawImage(mesh, (m.x-r.x)*c.width/r.width, (m.y-r.y)*c.height/r.height, m.width*c.width/r.width, m.height*c.height/r.height);
+          } else ctx.drawImage(c, 0, 0);
+          const pixels = ctx.getImageData(0, 0, c.width, c.height).data;
           let left = 0, right = 0;
           for (let y = 0; y < c.height; y++) { if (pixels[(y * c.width) * 4 + 3]) left++; if (pixels[(y * c.width + c.width - 1) * 4 + 3]) right++; }
           const ancestors = []; for (let p = c.parentElement; p; p = p.parentElement) ancestors.push(p.className || p.id || p.tagName);
