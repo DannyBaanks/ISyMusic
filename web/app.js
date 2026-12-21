@@ -819,17 +819,26 @@ function positionState() {
 
 // ---------------- UI del reproductor ----------------
 const mini = $('#mini'), player = $('#player');
-// Encuadre del modo Portada: pellizco con dos dedos para el tamaño, arrastre con dos dedos para
-// mover la portada y doble toque para volver al original. Cada álbum recuerda el suyo.
+// Encuadre del modo Portada. Se activa con el botón Encuadrar: con dos dedos se acerca o aleja la
+// portada completa, con un dedo se mueve, y doble toque (o Restaurar) vuelve al original. Cada
+// álbum recuerda el suyo. Fuera del encuadre los gestos del reproductor funcionan como siempre.
 const wallFrame = (() => {
   const KEY = 'isy.vis.wallFrames', MAX = 400;
   let frames = {};
   try { frames = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; localStorage.removeItem('isy.vis.wallZoom'); } catch { frames = {}; }
-  let key = '', frame = { ...WALL_FRAME_DEFAULT }, pinch = null, lastEnd = 0, tap = null, lastTap = null;
+  let key = '', frame = { ...WALL_FRAME_DEFAULT }, aspect = 1, coverSrc = '';
+  let editing = false, pinch = null, drag = null, tap = null, lastTap = null, lastEnd = 0;
+  const bg = () => $('.p-bg', player);
+  // Tamaño y posición en píxeles de la portada completa: con zoom 1 llena la pantalla (como antes),
+  // al alejar se ve entera y más chica, al acercar se agranda; nunca se escala lo ya recortado.
   const apply = () => {
-    player.style.setProperty('--wall-zoom', String(frame.z));
-    player.style.setProperty('--wall-x', `${(frame.x * 100).toFixed(2)}%`);
-    player.style.setProperty('--wall-y', `${(frame.y * 100).toFixed(2)}%`);
+    const el = bg(), W = el?.clientWidth || player.clientWidth || 1, H = el?.clientHeight || player.clientHeight || 1;
+    const iw = aspect >= 1 ? 1 : aspect, ih = aspect >= 1 ? 1 / aspect : 1;
+    const fit = Math.max(W / iw, H / ih) * frame.z;
+    const sw = iw * fit, sh = ih * fit;
+    const px = (W - sw) / 2 + frame.x * W, py = (H - sh) * 0.3 + frame.y * H;
+    player.style.setProperty('--wall-size', `${sw.toFixed(1)}px ${sh.toFixed(1)}px`);
+    player.style.setProperty('--wall-pos', `${px.toFixed(1)}px ${py.toFixed(1)}px`);
   };
   const save = () => {
     if (!key) return;
@@ -839,62 +848,88 @@ const wallFrame = (() => {
     for (let i = 0; i < keys.length - MAX; i++) delete frames[keys[i]];
     try { localStorage.setItem(KEY, JSON.stringify(frames)); } catch {}
   };
-  const active = () => player.classList.contains('open') && S.vis.environment === 'cover_wall';
+  const reset = () => { frame = { ...WALL_FRAME_DEFAULT }; apply(); save(); };
+  const on = () => editing && player.classList.contains('open') && S.vis.environment === 'cover_wall';
   const dist = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
   const mid = (t) => ({ x: (t[0].clientX + t[1].clientX) / 2, y: (t[0].clientY + t[1].clientY) / 2 });
-  const blocked = (el) => !!el?.closest?.('button,input,a,.seek,.p-sheet,.p-env-dock');
+  const blocked = (el) => !!el?.closest?.('button,input,a,.p-sheet,.p-env-dock,.p-frame-bar');
+  const size = () => { const el = bg(); return { w: el?.clientWidth || player.clientWidth || 1, h: el?.clientHeight || player.clientHeight || 1 }; };
+  function setEditing(v) {
+    v = !!v && S.vis.environment === 'cover_wall';
+    if (v === editing) return;
+    editing = v; pinch = drag = tap = lastTap = null;
+    player.classList.toggle('framing', v);
+    const bar = $('.p-frame-bar', player); if (bar) bar.hidden = !v;
+    if (v) { setImmersive(false); setEnvDock(false); } else { save(); lastEnd = performance.now(); }
+  }
   apply();
   player.addEventListener('touchstart', (e) => {
-    if (e.touches.length === 2 && active()) {
-      pinch = { d: dist(e.touches), m: mid(e.touches), f: { ...frame }, w: player.clientWidth || 1, h: player.clientHeight || 1 };
-      tap = null; player.classList.add('pinching');
+    if (!on() || blocked(e.target)) return;
+    if (e.touches.length === 2) {
+      pinch = { d: dist(e.touches), m: mid(e.touches), f: { ...frame }, ...size() }; drag = tap = null;
     } else if (e.touches.length === 1) {
-      tap = active() && !blocked(e.target) ? { x: e.touches[0].clientX, y: e.touches[0].clientY, t: performance.now() } : null;
-    } else tap = null;
+      const p = e.touches[0];
+      drag = { x: p.clientX, y: p.clientY, f: { ...frame }, ...size() };
+      tap = { x: p.clientX, y: p.clientY, t: performance.now() };
+    }
   }, { passive: true });
   player.addEventListener('touchmove', (e) => {
-    if (tap && e.touches.length === 1 && Math.hypot(e.touches[0].clientX - tap.x, e.touches[0].clientY - tap.y) > 12) tap = null;
-    if (!pinch || e.touches.length < 2) return;
+    if (!on() || (!pinch && !drag)) return;
     e.preventDefault();
-    const m = mid(e.touches);
-    frame = clampWallFrame({
-      z: pinchWallZoom(pinch.f.z, pinch.d, dist(e.touches)),
-      x: pinch.f.x + (m.x - pinch.m.x) / pinch.w,
-      y: pinch.f.y + (m.y - pinch.m.y) / pinch.h,
-    });
+    if (pinch && e.touches.length >= 2) {
+      const m = mid(e.touches);
+      frame = clampWallFrame({ z: pinchWallZoom(pinch.f.z, pinch.d, dist(e.touches)), x: pinch.f.x + (m.x - pinch.m.x) / pinch.w, y: pinch.f.y + (m.y - pinch.m.y) / pinch.h });
+    } else if (drag && e.touches.length === 1) {
+      const p = e.touches[0];
+      if (tap && Math.hypot(p.clientX - tap.x, p.clientY - tap.y) > 10) tap = null;
+      frame = clampWallFrame({ z: frame.z, x: drag.f.x + (p.clientX - drag.x) / drag.w, y: drag.f.y + (p.clientY - drag.y) / drag.h });
+    } else return;
     apply();
   }, { passive: false });
   const end = (e) => {
+    if (!editing) return;
     if (pinch && e.touches.length < 2) {
-      pinch = null; lastEnd = performance.now(); player.classList.remove('pinching'); save();
-      return;
+      pinch = null;
+      // Si queda un dedo, sigue moviendo desde donde está.
+      if (e.touches.length === 1) { const p = e.touches[0]; drag = { x: p.clientX, y: p.clientY, f: { ...frame }, ...size() }; }
+      save(); return;
     }
-    // Doble toque con un dedo sobre la portada: vuelve al encuadre original de este álbum.
-    if (!tap || e.touches.length) return;
+    if (e.touches.length) return;
+    drag = null; save();
+    if (!tap) return;
     const now = performance.now(), t = tap; tap = null;
     if (now - t.t > 260) { lastTap = null; return; }
-    if (lastTap && now - lastTap.t < 340 && Math.hypot(t.x - lastTap.x, t.y - lastTap.y) < 40) {
-      lastTap = null; lastEnd = now;
-      if (!isDefaultWallFrame(frame)) { frame = { ...WALL_FRAME_DEFAULT }; apply(); save(); }
-    } else lastTap = { ...t, t: now };
+    if (lastTap && now - lastTap.t < 340 && Math.hypot(t.x - lastTap.x, t.y - lastTap.y) < 40) { lastTap = null; reset(); }
+    else lastTap = { ...t, t: now };
   };
   player.addEventListener('touchend', end, { passive: true });
-  player.addEventListener('touchcancel', () => { if (pinch) { pinch = null; lastEnd = performance.now(); player.classList.remove('pinching'); save(); } tap = null; }, { passive: true });
+  player.addEventListener('touchcancel', () => { if (editing) { pinch = drag = tap = null; save(); } }, { passive: true });
   // Safari: que el pellizco no agrande toda la página.
-  player.addEventListener('gesturestart', (e) => { if (active()) e.preventDefault(); });
+  player.addEventListener('gesturestart', (e) => { if (on()) e.preventDefault(); });
+  addEventListener('resize', () => requestAnimationFrame(apply));
   return {
-    setTrack(t) { const k = wallFrameKey(t); if (k === key) return; key = k; frame = clampWallFrame(frames[k] || WALL_FRAME_DEFAULT); apply(); },
+    setTrack(t) { const k = wallFrameKey(t); if (k === key) return; if (editing) save(); key = k; frame = clampWallFrame(frames[k] || WALL_FRAME_DEFAULT); apply(); },
+    // Proporción real de la imagen (las de YouTube no son cuadradas).
+    setCover(url) {
+      coverSrc = url || '';
+      if (!url) { aspect = 1; apply(); return; }
+      const img = new Image();
+      img.onload = () => { if (coverSrc === url && img.naturalWidth && img.naturalHeight) { aspect = img.naturalWidth / img.naturalHeight; apply(); } };
+      img.src = url;
+    },
+    setEditing, reset, apply,
+    get editing() { return editing; },
     get frame() { return { ...frame }; },
-    // Mientras dura un gesto de dos dedos (y un instante después) no cuentan los deslizamientos de un dedo.
-    busy: () => !!pinch || performance.now() - lastEnd < 400,
+    // Mientras se encuadra (y un instante después) no cuentan los deslizamientos del reproductor.
+    busy: () => editing || performance.now() - lastEnd < 400,
   };
 })();
-// Modo inmersivo: solo la portada y la onda; el mismo botón (o Escape) devuelve los controles.
+// Modo inmersivo: título y controles se juntan en un menú compacto abajo para que luzca el ambiente.
+// El botón de expandir del menú compacto (o Escape) devuelve todo.
 function setImmersive(on) {
   player.classList.toggle('immersive', on);
-  const b = $('[data-act=immersive]', player);
-  if (b) { b.setAttribute('aria-pressed', String(on)); b.setAttribute('aria-label', on ? 'Salir del modo inmersivo' : 'Modo inmersivo'); }
-  if (on) setEnvDock(false);
+  player.querySelectorAll('header [data-act=immersive]').forEach((b) => b.setAttribute('aria-pressed', String(on)));
+  if (on) { setEnvDock(false); if (wallFrame.editing) wallFrame.setEditing(false); }
 }
 let currentSignal = computeRealWaveformSignal(null, 0, false);
 // Señal por frame: el pulso real de la canción en audio.currentTime (fondo y bola comparten la
@@ -996,6 +1031,7 @@ function flashMode(id) {
 }
 function selectEnvironment(id, { flash = true } = {}) {
   if (!ENV_BY_ID[id]) return;
+  if (id !== 'cover_wall' && wallFrame.editing) wallFrame.setEditing(false);
   const changed = id !== S.vis.environment;
   S.vis.environment = id;
   saveVisualPref('environment', id);
@@ -1146,6 +1182,8 @@ async function updateUI() {
   $('.t', player).textContent = t.title;
   paintPlayerMeta(t);
   player.querySelector('.play').innerHTML = playing ? I.pause : I.play;
+  const pc = $('.p-compact', player);
+  if (pc) { $('.t', pc).textContent = t.title; $('.a', pc).textContent = t.artist || 'Artista desconocido'; $('[data-act=toggle]', pc).innerHTML = playing ? I.pause : I.play; }
   player.classList.toggle('playing', playing);
   const fav = player.querySelector('.fav'); fav.innerHTML = I.heart; fav.classList.toggle('on', !!t.fav); fav.setAttribute('aria-pressed', String(!!t.fav));
   const sh = player.querySelector('[data-act=shuffle]'); sh.classList.toggle('on', S.shuffle); sh.setAttribute('aria-pressed', String(!!S.shuffle));
@@ -1159,6 +1197,7 @@ async function updateUI() {
     paintCover($('.mini-cover', mini), t);
     const u = await paintCover($('.p-cover', player), t);
     if (u === null || cur()?.id !== t.id) return;
+    wallFrame.setCover(u);
     $('.p-bg', player).style.backgroundImage = u ? `url("${u}")` : `linear-gradient(hsl(${hue(t.album || t.artist || t.title)} 40% 30%),transparent)`;
     // Sin portada propia el reproductor muestra el logo; sus colores (negro y morado) no son los de la
     // canción, así que la paleta sale de la firma de la canción y no del logo.
@@ -1250,7 +1289,7 @@ function openPlayer() {
   player.classList.toggle('stage-live', stageVis.running);
 
 }
-function closePlayer() { setImmersive(false); player.classList.remove('open'); player.inert = true; player.setAttribute('aria-hidden', 'true'); $('.p-sheet').hidden = true; setEnvDock(false); stageVis.setOpen(false); ribbon.setOpen(false); coverFx.setOpen(false); }
+function closePlayer() { setImmersive(false); wallFrame.setEditing(false); player.classList.remove('open'); player.inert = true; player.setAttribute('aria-hidden', 'true'); $('.p-sheet').hidden = true; setEnvDock(false); stageVis.setOpen(false); ribbon.setOpen(false); coverFx.setOpen(false); }
 
 function showQueue() {
   const sheet = $('.p-sheet'); sheet.hidden = false; sheet.dataset.kind = 'queue';
@@ -1297,6 +1336,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   if (!envDock.hidden) { e.preventDefault(); setEnvDock(false); return; }
   if (closeMenus()) { e.preventDefault(); return; }
+  if (wallFrame.editing) { e.preventDefault(); wallFrame.setEditing(false); return; }
   if (player.classList.contains('immersive')) { e.preventDefault(); setImmersive(false); return; }
   if (player.classList.contains('open')) { e.preventDefault(); closePlayer(); }
 });
@@ -1543,6 +1583,9 @@ document.addEventListener('click', async (e) => {
     sheetClose: () => { $('.p-sheet').hidden = true; },
     envDock: () => toggleEnvDock(),
     immersive: () => setImmersive(!player.classList.contains('immersive')),
+    frame: () => wallFrame.setEditing(!wallFrame.editing),
+    frameDone: () => wallFrame.setEditing(false),
+    frameReset: () => wallFrame.reset(),
     c3dReset: () => const3d?.reset(),
     c3dFull: () => { const sec = a.closest('.c3d'); if (!sec) return; const on = sec.classList.toggle('c3d-fullscreen'); document.body.classList.toggle('c3d-lock', on); a.setAttribute('aria-label', on ? 'Salir de pantalla completa' : 'Pantalla completa'); requestAnimationFrame(() => const3d?.resize()); },
     openPlayerFromGraph: () => openPlayer(),

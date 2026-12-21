@@ -1,7 +1,7 @@
 :root{
   /* Paleta sobria: grafito neutro, naranja para lo que suena y lo que se pulsa,
      verde salvia para lo que confirma (listo, disponible, actualizado). */
-  --bg:#0e0e10; --bg2:#17171a; --bg3:#222226; --line:rgba(255,255,255,.08);
+  --bg:#000; --bg2:#141416; --bg3:#1f1f22; --line:rgba(255,255,255,.08);
   --tx:#f2efe9; --tx2:#a8a5a0; --tx3:#8a8782;
   --ac:#e07a4f; --ac2:#7fb894; --on-ac:#1a0f0a;
   --ok:#7fb894; --warn:#d9b25e; --danger:#e26a5f;
@@ -16,12 +16,12 @@
   --sans:-apple-system,BlinkMacSystemFont,"SF Pro Display","Plus Jakarta Sans","Helvetica Neue",sans-serif;
 }
 html[data-direction="editorial"]{
-  --bg:#11100e; --bg2:#1a1815; --bg3:#25221d; --line:rgba(242,234,219,.15);
+  --bg:#000; --bg2:#171513; --bg3:#23201c; --line:rgba(242,234,219,.15);
   --tx:#f4efe4; --tx2:#b8b0a0; --tx3:#928a7b;
   --ac:#d4744c; --ac2:#8fb89a; --r:6px;
 }
 html[data-direction="cosmos"]{
-  --bg:#0c0e12; --bg2:#14171d; --bg3:#1e222a; --line:rgba(210,225,240,.09);
+  --bg:#000; --bg2:#131416; --bg3:#1d1e22; --line:rgba(210,225,240,.09);
   --tx:#eef1f5; --tx2:#a3aab5; --tx3:#868d98;
   --ac:#e38257; --ac2:#7fbfa6; --r:18px;
 }
@@ -268,7 +268,7 @@ details pre{white-space:pre-wrap;font-family:var(--mono)}
 .p-stage-vignette{position:absolute;inset:0;background:radial-gradient(circle at 50% 34%,transparent 15%,color-mix(in srgb,var(--bg) 78%,transparent) 74%,var(--bg) 100%);opacity:calc(1 - var(--vis-pulse,0) * .32);will-change:opacity}
 /* Onda del toque: encima de la viñeta, debajo de los controles (el escenario está en z-index -1). */
 .p-tap{position:absolute;left:0;top:0;width:180px;height:180px;margin:-90px 0 0 -90px;border-radius:50%;pointer-events:none;opacity:0;transform:scale(.08);border:2px solid color-mix(in srgb,var(--vis-c1,#ff7a3d) 70%,#fff);box-shadow:0 0 22px color-mix(in srgb,var(--vis-c1,#ff7a3d) 70%,transparent),inset 0 0 18px color-mix(in srgb,var(--vis-c1,#ff7a3d) 45%,transparent);mix-blend-mode:screen;will-change:transform,opacity}
-#player::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(9,8,13,.22) 0,transparent 30%,color-mix(in srgb,var(--bg) 88%,transparent) 88%,var(--bg) 100%);z-index:-1;pointer-events:none}
+#player::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,.22) 0,transparent 30%,color-mix(in srgb,var(--bg) 88%,transparent) 88%,var(--bg) 100%);z-index:-1;pointer-events:none}
 #player header{display:flex;align-items:center;justify-content:space-between;margin:0 -10px;position:relative;z-index:3;flex-shrink:0;min-height:44px}
 .p-head-center{display:flex;flex-direction:column;align-items:center;gap:2px}
 #player header small{font-family:var(--mono);letter-spacing:.14em;font-size:11px;color:var(--tx);font-weight:700}
@@ -547,7 +547,7 @@ body::before{content:"";position:fixed;left:0;right:0;top:0;height:var(--st);z-i
 .p-mode-flash{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 
 /* ---------- Constelación sonora 3D ---------- */
-.c3d .c3d-stage{aspect-ratio:auto;height:clamp(330px,58vh,540px);max-height:none;background:radial-gradient(ellipse at 50% 45%,color-mix(in srgb,var(--vis-c3) 28%,#0b0a12),#06060a 78%);border:1px solid rgba(255,255,255,.07)}
+.c3d .c3d-stage{aspect-ratio:auto;height:clamp(330px,58vh,540px);max-height:none;background:radial-gradient(ellipse at 50% 45%,color-mix(in srgb,var(--vis-c3) 28%,#000),#000 78%);border:1px solid rgba(255,255,255,.07)}
 .c3d-canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab;outline:none}
 .c3d-canvas:active{cursor:grabbing}
 .c3d-canvas:focus-visible{box-shadow:inset 0 0 0 2px var(--vis-accent)}
@@ -568,7 +568,7 @@ body::before{content:"";position:fixed;left:0;right:0;top:0;height:var(--st);z-i
 .c3d-card-tx em{font-style:normal;font-size:12px;color:var(--tx3);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .c3d-go{flex:none;padding:9px 14px;border-radius:99px;background:var(--ac);color:var(--on-ac);font-weight:700;font-size:13px;min-height:38px}
 .lg-dot.core{background:radial-gradient(circle at 35% 30%,#fff,var(--vis-c1))}
-.c3d-fullscreen{position:fixed;inset:0;z-index:60;margin:0;border-radius:0;border:0;display:flex;flex-direction:column;padding:calc(var(--st) + 10px) 14px calc(var(--sb) + 14px);background:#06060a}
+.c3d-fullscreen{position:fixed;inset:0;z-index:60;margin:0;border-radius:0;border:0;display:flex;flex-direction:column;padding:calc(var(--st) + 10px) 14px calc(var(--sb) + 14px);background:#000}
 .c3d-fullscreen .c3d-stage{flex:1;height:auto;border-radius:20px}
 body.c3d-lock{overflow:hidden}
 body.c3d-lock #tabs,body.c3d-lock #mini{visibility:hidden}
@@ -586,20 +586,34 @@ body.c3d-lock #tabs,body.c3d-lock #mini{visibility:hidden}
 .p-art.fx-on .p-monolith-halo{opacity:0}
 /* Ambiente Portada: la carátula es el fondo de pantalla (nítida, sin recuadro), con un vaivén lento
    que late con el bombo y oscurecida abajo para que el texto y los controles se lean. */
-#player[data-env="cover_wall"] .p-bg{inset:0;filter:none;opacity:1;background-position:50% 30%;animation:p-wall-drift 38s ease-in-out infinite alternate;scale:calc(var(--wall-zoom,1) * (1.06 + var(--vis-pulse,0) * .025));translate:var(--wall-x,0) var(--wall-y,0);transition:background-image .5s,scale .12s ease-out,translate .3s ease-out;will-change:transform}
+#player[data-env="cover_wall"] .p-bg{inset:0;filter:none;opacity:1;background-size:var(--wall-size,cover);background-position:var(--wall-pos,50% 30%);background-repeat:no-repeat;animation:p-wall-drift 38s ease-in-out infinite alternate;scale:calc(1.06 + var(--vis-pulse,0) * .025);transition:background-image .5s,scale .12s ease-out,background-size .25s ease-out,background-position .25s ease-out;will-change:transform}
 #player[data-env="cover_wall"] .p-stage-vignette{background:linear-gradient(180deg,rgba(0,0,0,.38) 0,transparent 16%,transparent 40%,color-mix(in srgb,var(--bg) 55%,transparent) 58%,color-mix(in srgb,var(--bg) 88%,transparent) 74%,var(--bg) 100%);opacity:1}
 #player[data-env="cover_wall"] .p-art .p-cover,#player[data-env="cover_wall"] .p-monolith-halo{opacity:0;box-shadow:none}
 
 /* El vaivén de la portada solo consume mientras el reproductor está abierto. */
 #player:not(.open) .p-bg{animation-play-state:paused}
 @keyframes p-wall-drift{from{transform:translate3d(-2.5%,-1%,0)}to{transform:translate3d(2.5%,1%,0)}}
-@media(prefers-reduced-motion:reduce){#player[data-env="cover_wall"] .p-bg{animation:none;scale:calc(var(--wall-zoom,1) * 1.02)}}
-#player.pinching[data-env="cover_wall"] .p-bg{transition:background-image .5s}
-/* Modo inmersivo: solo la portada y la onda; el botón que lo activa queda tenue para salir. */
-#player header .ic,#player .p-meta,#player .controls,#player .p-foot,#player .seek .times{transition:opacity .35s ease}
-#player.immersive header .ic:not([data-act=immersive]),#player.immersive .p-meta,#player.immersive .controls,#player.immersive .p-foot,#player.immersive .seek .times,#player.immersive .p-err{opacity:0;pointer-events:none}
-#player.immersive header [data-act=immersive]{opacity:.5}
-#player [data-act=immersive][aria-pressed=true] svg{stroke:var(--ac)}
+@media(prefers-reduced-motion:reduce){#player[data-env="cover_wall"] .p-bg{animation:none;scale:1.02}}
+/* Encuadre del modo Portada: mientras se encuadra, la portada queda sola y quieta. */
+#player:not([data-env="cover_wall"]) [data-act=frame]{display:none}
+#player.framing[data-env="cover_wall"] .p-bg{animation:none;scale:1;transition:background-image .5s}
+#player.framing .p-main,#player.framing .p-header-actions{visibility:hidden}
+#player.framing{touch-action:none}
+.p-frame-bar{position:absolute;left:14px;right:14px;bottom:calc(var(--sb) + 14px);z-index:6;display:flex;flex-direction:column;gap:10px;padding:12px 14px;border-radius:16px;background:color-mix(in srgb,var(--bg) 72%,transparent);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);border:1px solid var(--line);font-size:13px;color:var(--tx2);text-align:center}
+.p-frame-bar div{display:flex;gap:10px}
+.p-frame-bar button{flex:1;min-height:44px;border-radius:12px;background:var(--bg3);font-weight:600;color:var(--tx)}
+.p-frame-bar button.primary{background:var(--ac);color:var(--on-ac)}
+/* Modo inmersivo: título y controles bajan a un menú compacto para que luzca el ambiente. */
+.p-compact{display:none}
+#player.immersive .p-header-actions,#player.immersive .p-meta,#player.immersive .controls,#player.immersive .p-foot,#player.immersive .p-err{display:none}
+#player.immersive .p-main{justify-content:flex-end}
+#player.immersive .p-main>.p-art{margin-top:auto}
+#player.immersive .p-compact{display:flex;align-items:center;gap:2px;margin-top:6px;padding:6px 6px 6px 14px;border-radius:16px;background:color-mix(in srgb,var(--bg) 62%,transparent);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);border:1px solid var(--line)}
+.p-compact-tx{flex:1;min-width:0;display:flex;flex-direction:column}
+.p-compact-tx b,.p-compact-tx span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.p-compact-tx b{font-size:14px;font-weight:650}
+.p-compact-tx span{font-size:12px;color:var(--tx2)}
+.p-compact [data-act=toggle] svg{width:26px;height:26px}
 
 /* La portada conserva su geometría cuadrada anterior al FIX-03. El material se presenta en
    un plano hermano de .p-main: ningún scroll de controles puede recortarlo. */

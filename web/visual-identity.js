@@ -27,9 +27,9 @@ export const VISUAL_DIRECTIONS = Object.freeze({
     id: 'kinetica',
     name: 'Atelier Cinético',
     tagline: 'Instrumento acústico de titanio cálido, luz incandescente y escultura sonora táctil',
-    bg: '#0e0e10',
-    bg2: '#17171a',
-    bg3: '#222226',
+    bg: '#000000',
+    bg2: '#141416',
+    bg3: '#1f1f22',
     line: 'rgba(255, 255, 255, 0.08)',
     tx: '#f2efe9',
     tx2: '#a8a5a0',
@@ -41,9 +41,9 @@ export const VISUAL_DIRECTIONS = Object.freeze({
     id: 'editorial',
     name: 'Archivo Editorial',
     tagline: 'Catálogo suizo de alta tipografía, litografía de ondas y composición asimétrica de galería',
-    bg: '#11100e',
-    bg2: '#1a1815',
-    bg3: '#25221d',
+    bg: '#000000',
+    bg2: '#171513',
+    bg3: '#23201c',
     line: 'rgba(242, 234, 219, 0.14)',
     tx: '#f4efe4',
     tx2: '#b8b0a0',
@@ -55,9 +55,9 @@ export const VISUAL_DIRECTIONS = Object.freeze({
     id: 'cosmos',
     name: 'Observatorio Lumínico',
     tagline: 'Cristal dicroico profundo, refracción espectral y cartografía orbital',
-    bg: '#0c0e12',
-    bg2: '#14171d',
-    bg3: '#1e222a',
+    bg: '#000000',
+    bg2: '#131416',
+    bg3: '#1d1e22',
     line: 'rgba(210, 225, 240, 0.09)',
     tx: '#eef1f5',
     tx2: '#a3aab5',
@@ -163,7 +163,7 @@ export function saveVisualPref(key, value, storage = typeof localStorage !== 'un
 }
 
 /** Tamaño de la portada en el modo Portada: el pellizco con dos dedos lo cambia y se recuerda. */
-export const WALL_ZOOM = Object.freeze({ min: 0.45, max: 2.5, def: 1 });
+export const WALL_ZOOM = Object.freeze({ min: 0.3, max: 3, def: 1 });
 export function pinchWallZoom(startZoom, startDist, dist) {
   if (!(startDist > 0) || !(dist > 0) || !Number.isFinite(startZoom)) return startZoom;
   const z = Math.max(WALL_ZOOM.min, Math.min(WALL_ZOOM.max, startZoom * dist / startDist));
