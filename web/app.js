@@ -1070,7 +1070,8 @@ async function applyTrackAtmosphere(t, coverUrl = '', { paletteFromCover = true 
     try { rawPal = await paletteFromImage(coverUrl); } catch {}
   }
   if (t && cur()?.id !== t.id) return;
-  transitionAtmosphere(extractTrackAtmosphere(t, rawPal));
+  const atm = extractTrackAtmosphere(t, rawPal);
+  transitionAtmosphere(atm);
   // La portada es la materia del entorno: textura, rejilla y composición.
   const field = await analyzeCover(coverUrl, atm.palette);
   if (t && cur()?.id !== t.id) return;
