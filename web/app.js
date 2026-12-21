@@ -1471,7 +1471,7 @@ function menu(t, opts = {}) {
   const tile = (k, icon, full, short, on = false) => `<button class="mi mt${on ? ' on' : ''}" data-m="${k}" aria-label="${esc(full)}">${icon}<span class="sr-only">${esc(full)}</span><span aria-hidden="true">${esc(short)}</span></button>`;
   const sub = [t.album, t.year].filter(Boolean).join(' · ');
   m.innerHTML = `<div><div class="mh hero">${coverHTML(t)}<div><b>${esc(t.title)}</b><span>${esc(t.artist || 'Artista desconocido')}</span>${sub ? `<small>${esc(sub)}</small>` : ''}</div>
-      ${isCur ? `<button class="mplay" data-m="toggle" aria-label="${audio.paused ? 'Reanudar' : 'Pausar'}">${audio.paused ? I.play : I.pause}</button>` : `<button class="mplay" data-m="now" aria-label="Reproducir ahora">${I.play}<span class="sr-only">Reproducir ahora</span></button>`}</div>
+      ${isCur ? `<button class="mplay" data-m="toggle" aria-label="${audio.paused ? 'Reanudar' : 'Pausar'}">${audio.paused ? I.play : I.pause}<span class="sr-only">${audio.paused ? 'Reanudar' : 'Pausar'}</span></button>` : `<button class="mplay" data-m="now" aria-label="Reproducir ahora">${I.play}<span class="sr-only">Reproducir ahora</span></button>`}</div>
     <div class="mtiles">
       ${tile('next', I.queue, 'Reproducir a continuación', 'Siguiente')}
       ${tile('last', I.list, 'Añadir al final de la cola', 'Al final')}
