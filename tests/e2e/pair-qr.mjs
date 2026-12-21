@@ -11,6 +11,7 @@ export async function testPairCamera(page, url) {
   });
   await page.goto(url);
   await page.locator('[data-tab=settings]').click();
+  await page.click('[data-pref=sync]');
   const scan = page.locator('[data-sync=scan]');
   await scan.waitFor({ timeout: 7000 });
   await page.evaluate(bits => {

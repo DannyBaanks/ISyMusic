@@ -22,7 +22,7 @@
   }
 
   function inject() {
-    if (activeTab() !== "settings") {
+    if (activeTab() !== "settings" || !view.querySelector('[data-pref-page="advanced"]')) {
       remove();
       return;
     }

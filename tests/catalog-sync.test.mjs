@@ -51,3 +51,17 @@ test('an incoming cover cannot replace an existing picture or use a mismatched d
   assert.equal(await (await db.get('covers',t.id)).text(),'old');
   assert.deepEqual(await db.get('tracks',t.id),t);
 });
+
+test('solo protocolo 4 incluye pistas de conciliación y preserva las etiquetas originales', () => {
+  const t = { title:'Track 04', artist:'Unknown Artist', albumArtist:'Example',
+    fileName:'04 - Example - Special.mp3', folder:'private' };
+  assert.equal(describeTrack(t).matchHint,undefined);
+  const d = describeTrack(t, null, [], 4);
+  assert.deepEqual(d.matchHint,{title:'Special',artist:'Example',albumArtist:'Example',filenameFallback:true});
+  assert.equal(d.tags.title,t.title);
+  assert.ok(!JSON.stringify(d).includes(t.fileName));
+  const hint = changes => describeTrack({...t,...changes},null,[],4).matchHint;
+  assert.equal(hint({title:'Example - Special',artist:'04'}).title,'Special');
+  for (const changes of [{artist:'Other'},{userEdited:true},{fileName:'private/' + t.fileName},{fileName:'01.m4a'}])
+    assert.deepEqual(hint(changes),{albumArtist:'Example'});
+});

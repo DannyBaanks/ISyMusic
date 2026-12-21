@@ -220,23 +220,41 @@ async function readID3(file) {
 }
 
 // ---------- Nombre físico -> presentación ----------
+// Strip identifiers, but keep version labels such as [Instrumental] and [Acoustic].
+const bracketId = /\s*\[(?:(?=[a-zA-Z0-9_-]*[0-9_-])[a-zA-Z0-9_-]{6,}|[a-zA-Z0-9_-]{11}|[0-9a-fA-F]{12,})\]/g;
 // "Kensuke Ushio - HIS Heart [dQw4w9WgXcQ] (1).m4a" -> {artist, title}
 export function parseFileName(name) {
   let base = name.replace(/\.[a-z0-9]{2,4}$/i, '');
   base = base
-    .replace(/\s*\[[A-Za-z0-9_-]{6,}\]/g, '')       // [id youtube / fingerprint]
+    .replace(bracketId, '')       // [id youtube / fingerprint]
     .replace(/\s*\{[0-9a-f]{6,}\}/gi, '')
     .replace(/\s*[_-]?[0-9a-f]{12,}$/i, '')          // sufijo hash
     .replace(/\s*\((\d{1,2})\)$/, '')                // sufijo colisión (1)
     .replace(/\s*~\d{1,2}$/, '')
     .replace(/_/g, ' ')
     .trim();
+  // A numeric prefix is an index only when an artist/title pair follows.
+  base = base.replace(/^\d{1,3}\s+[-–—]\s+(?=.+?\s+[-–—]\s+.+)/, '');
   const m = base.match(/^(.+?)\s+[-–—]\s+(.+)$/);
   return m ? { artist: m[1].trim(), title: m[2].trim() } : { title: base };
 }
 
 export function cleanTitle(s) {
-  return s ? s.replace(/\s*\[[A-Za-z0-9_-]{8,}\]/g, '').trim() : s;
+  return s ? s.replace(bracketId, '').trim() : s;
+}
+
+// Only infer a credit from a complete pair. Never mix conflicting artists or titles.
+export function filenameCredit(t) {
+  if (t.userEdited || !t.fileName || /[\\/]/.test(t.fileName)) return;
+  const pair = parseFileName(t.fileName);
+  if (!pair.artist || !pair.title) return;
+  const title = t.title?.trim(), artist = t.artist?.trim();
+  const legacy = /^\d{1,3}$/.test(artist) && t.fileName.startsWith(artist + ' ') &&
+    title === pair.artist + ' - ' + pair.title;
+  const weakTitle = !title || /^(?:track\s*\d+|pista\s*\d+|sin título|unknown title)$/i.test(title);
+  const weakArtist = !artist || /^(?:unknown(?: artist)?|artista desconocido|desconocido)$/i.test(artist);
+  if (legacy || ((weakTitle || weakArtist) && (weakArtist || artist === pair.artist) &&
+      (weakTitle || title === pair.title))) return pair;
 }
 
 export async function readMeta(file) {
@@ -250,9 +268,11 @@ export async function readMeta(file) {
     if (tail && latin1(tail.subarray(0, 3)) === 'TAG') tags.genre = ID3V1_GENRES[tail[127]];
   }
   const fromName = parseFileName(file.name);
+  const credit = filenameCredit({ ...tags, fileName:file.name });
   return {
-    title: cleanTitle(tags.title) || fromName.title || file.name,
-    artist: tags.artist || fromName.artist || '',
+    title: credit?.title || cleanTitle(tags.title) || fromName.title || file.name,
+    artist: credit?.artist || tags.artist?.trim() || fromName.artist || '',
+    filenameFallback: !!credit,
     album: tags.album || '',
     albumArtist: tags.albumArtist || '',
     genre: genreNames(tags.genre).join(', '),

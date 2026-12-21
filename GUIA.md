@@ -66,16 +66,30 @@ La batería del navegador debe escribir en una carpeta nueva para conservar las 
 E2E_OUT=docs/player-surface-20261207/chromium-verified node tests/e2e/run.mjs
 ```
 
-Las comprobaciones de geometría no sustituyen mirar las capturas ni probar el iPhone. Un build de vista previa tampoco significa que la PWA instalada se haya actualizado. En Ajustes consulta «Build», «Caché activa» y «Service Worker».
+Las comprobaciones de geometría no sustituyen mirar las capturas ni probar el iPhone. Un build de vista previa tampoco significa que la PWA instalada se haya actualizado. En **Ajustes → Opciones avanzadas** consulta «Build», «Caché activa» y «Service Worker».
+
+## Encontrar un ajuste
+
+Abre **Ajustes** y busca una palabra como «QR», «espacio», «portadas» o «permisos». La flecha superior vuelve a la pantalla anterior y conserva la búsqueda.
+
+- **Mis dispositivos** muestra la conexión con tu computadora. Desde allí puedes sincronizar o desvincular.
+- **Reproducción** cambia el orden y la repetición. En **Apariencia** eliges los colores y los efectos.
+- **Mi biblioteca** reúne canciones, portadas, espacio y copias del catálogo. Guarda el audio por separado.
+- **Descargas** permite recibir canciones en este dispositivo. **Asistente de IA** reúne los permisos de ChatGPT y el acceso a Discovery.
+- **Privacidad y permisos** permite detener el registro de escuchas y revisar lo que compartes.
+- **YouTube** incluye el acceso a tu cuenta. **Actualizaciones** comprueba si hay una versión nueva.
+- **Opciones avanzadas** conserva el diagnóstico, la bitácora y las pruebas de AppLoader.
+
+Si una tarjeta de ChatGPT te indica que falta un permiso, sigue la ruta en el dispositivo donde está tu música. El botón abre el ajuste en el navegador actual. Si tienes ISyMusic instalada en el iPhone, haz el cambio en esa app. Después déjala en pantalla y pulsa **Actualizar** en la tarjeta. Abrir el enlace por sí solo conserva tus permisos.
 
 ## Sincronizar con tu PC por Tailscale
 
-Esta opción requiere el servicio privado de ISyMCP en tu PC. La app funciona sin él. Abre **Ajustes → Mi servidor · ISyMCP** en la misma PWA en la que importaste tu música. Otra dirección puede tener otra biblioteca.
+Esta opción requiere el servicio privado de ISyMCP en tu PC. La app funciona sin él. Abre **Ajustes → Mis dispositivos** en la misma PWA en la que importaste tu música. Otra dirección puede tener otra biblioteca.
 
 1. Conecta ambos dispositivos a tu red de Tailscale. Pulsa **Escanear QR**, permite la cámara y apunta al QR privado de tu PC. Los fotogramas se procesan en el teléfono. Si prefieres pegar la clave, copia la línea de `~/.local/share/isymusic-sync/Vincular.txt` en el campo de vinculación. Mantén la línea y el QR fuera del chat.
 2. Si escaneaste un QR, comprueba el nombre del servidor. Toca **Vincular mi PC**. Espera a que aparezca la hora de sincronización. Solo se vincula una instalación a la vez.
-3. Si quieres controlar la pista desde ChatGPT, activa **Control desde ChatGPT**. Mantén ISyMusic visible y comprueba que la pista se pueda reproducir. El teléfono puede pedir que toques reproducir antes de reanudar el audio.
-4. Para detener el intercambio, pulsa **Desvincular**. Se descartan las escuchas pendientes del teléfono. Tu música sigue aquí y el historial ya enviado permanece en la PC.
+3. Si quieres controlar la pista desde ChatGPT, ve a **Ajustes → Asistente de IA** y activa **Permitir que ChatGPT controle mi música**. Mantén ISyMusic visible y comprueba que la pista se pueda reproducir. El teléfono puede pedir que toques reproducir antes de reanudar el audio.
+4. Para detener el intercambio, pulsa **Desvincular mi computadora**. Se descartan las escuchas pendientes del teléfono. Tu música sigue aquí y el historial ya enviado permanece en la PC.
 
 La sincronización comparte con tu servidor el catálogo de hasta 10 000 canciones, título, artista, fecha de incorporación, estado de la pista actual y nuevas escuchas. La cuenta de ChatGPT que vinculaste en Edición puede consultarlos por ISyMCP. El audio se queda en el teléfono. La sincronización básica tampoco envía portadas.
 
@@ -83,11 +97,11 @@ La sincronización comparte con tu servidor el catálogo de hasta 10 000 cancion
 
 Actualiza el servidor privado y las herramientas del complemento. Pide «Abre mi reproductor de ISyMusic con music_open_player». Si ya aparece una hora de sincronización, conserva la vinculación actual.
 
-En **Ajustes → Mi servidor · ISyMCP** hay tres permisos independientes para las funciones ampliadas.
+En **Ajustes → Asistente de IA** eliges qué puede hacer ChatGPT. Reproducir música y editar la biblioteca tienen permisos separados.
 
-- **Ficha musical y portadas** comparte los campos del catálogo, candidatos de MusicBrainz ya guardados, favoritos, hasta 25 pistas siguientes y miniaturas solicitadas por la tarjeta. Los detalles compartidos se guardan en la PC. Un disco ilustrado indica que falta una miniatura.
-- **Editar metadatos** requiere la ficha activa. Selecciona hasta doce canciones en la tarjeta, pulsa **Editar**, completa los campos, revisa las diferencias y pulsa **Aplicar al catálogo**. Espera al recibo del teléfono. Para volver a los valores previos usa **Deshacer cambios** en el mismo hilo. Si hay un conflicto, prepara otra propuesta con los datos actualizados. El archivo de audio conserva sus etiquetas.
-- **Control desde ChatGPT** permite pausar, reanudar o buscar una posición. Con la ficha activa también permite pasar a la pista anterior o siguiente y marcar favoritos. Puedes editar metadatos con el control de reproducción apagado.
+- **Compartir detalles y portadas** comparte los campos del catálogo, candidatos de MusicBrainz ya guardados, favoritos, hasta 25 pistas siguientes y miniaturas solicitadas por la tarjeta. Los detalles compartidos se guardan en la PC. Un disco ilustrado indica que falta una miniatura.
+- **Permitir cambios en mi biblioteca** requiere la ficha activa. Selecciona hasta doce canciones en la tarjeta, pulsa **Editar**, completa los campos, revisa las diferencias y pulsa **Aplicar al catálogo**. Espera al recibo del teléfono. Para volver a los valores previos usa **Deshacer cambios** en el mismo hilo. Si hay un conflicto, prepara otra propuesta con los datos actualizados. El archivo de audio conserva sus etiquetas.
+- **Permitir que ChatGPT controle mi música** permite pausar, reanudar o buscar una posición. Con la ficha activa también permite pasar a la pista anterior o siguiente y marcar favoritos. Puedes editar metadatos con el control de reproducción apagado.
 
 Para reutilizar una portada personal, selecciona su canción de origen en Biblioteca, pulsa **Usar portada** y selecciona los destinos. Revisa ambas imágenes y confirma que tienes permiso para usarla. El historial de cambios y las copias de recuperación permanecen en los dispositivos.
 
@@ -95,15 +109,19 @@ Para reutilizar una portada personal, selecciona su canción de origen en Biblio
 
 Una escucha se registra al acumular 30 segundos de reproducción o al finalizar la canción. Desactivar las estadísticas suspende el registro de escuchas. No se reconstruyen las fechas del historial previo. El servidor usa el día local de la PC.
 
-Sin conexión, las escuchas quedan pendientes y la biblioteca se conserva en el teléfono. Abre de nuevo la app cuando tengas red. Si iOS la suspendió, pulsa **Sincronizar** para forzar una comprobación. El control remoto solo opera con la pantalla de la app visible. Las órdenes caducan en ocho segundos.
+Sin conexión, las escuchas quedan pendientes y la biblioteca se conserva en el teléfono. Abre de nuevo la app cuando tengas red. Si iOS la suspendió, pulsa **Sincronizar ahora** para forzar una comprobación. El control remoto solo opera con la pantalla de la app visible. Las órdenes caducan en ocho segundos.
 
 ### Álbumes, portadas y reproducción desde el chat
 
+Si faltan etiquetas o aparecen valores genéricos como «Track 04» y «Unknown Artist», usa nombres como `04 - Artista - Canción.mp3`. Las etiquetas válidas tienen prioridad. Conserva los nombres de las versiones, por ejemplo «Canción (Live)».
+
+Con **Compartir detalles y portadas** y un servidor compatible con el protocolo 4, la app comparte también el artista del álbum y, cuando corresponde, el título y el artista deducidos del nombre. La ruta y el nombre físico completo quedan en el teléfono. Para los archivos antiguos, esta comparación respeta las ediciones manuales y deja intactos los datos guardados.
+
 Pide a ChatGPT que muestre un álbum con `music_match_tracks` y que incluya la lista de canciones verificada. La tarjeta compara las pistas con la biblioteca sincronizada. Si hay versiones dudosas, abre **Biblioteca** para revisarlas.
 
-- **Portadas.** Si falta la imagen, pide una propuesta con `music_suggest_cover` o pulsa **Elegir portada** para usar tu archivo. **Guardar portada** abre la comparación. Activa **Ficha musical y portadas** y **Editar metadatos** en la PWA, confirma el permiso de uso y pulsa **Aplicar al catálogo**. Puedes deshacer el cambio desde la tarjeta.
-- **iPhone.** Activa **Control desde ChatGPT** y deja la PWA visible. Pulsa el triángulo de una pista disponible. La orden caduca si cambia la canción o el teléfono deja de responder. Si Safari bloquea el audio, toca reproducir en el teléfono.
+- **Portadas.** Si falta la imagen, pide una propuesta con `music_suggest_cover` o pulsa **Elegir portada** para usar tu archivo. **Guardar portada** abre la comparación. Activa **Compartir detalles y portadas** y **Permitir cambios en mi biblioteca** en la PWA, confirma el permiso de uso y pulsa **Aplicar al catálogo**. Puedes deshacer el cambio desde la tarjeta.
+- **iPhone.** Activa **Permitir que ChatGPT controle mi música** y deja la PWA visible. Pulsa el triángulo de una pista disponible. La orden caduca si cambia la canción o el teléfono deja de responder. Si Safari bloquea el audio, toca reproducir en el teléfono.
 - **Reproductor web.** Una copia importada desde ISyTube se puede escuchar en la tarjeta durante 24 horas. Para una pista que solo existe en el iPhone, puedes elegir una copia idéntica en el navegador. El reproductor comprueba el archivo localmente.
-- **Pistas que faltan.** Busca la versión, comprueba el enlace y usa **Importar con ISyTube** únicamente cuando tengas autorización para descargarla. También puedes abrir YouTube sin importar. Para recibir el archivo en el iPhone activa **Recibir de ISyTube** y mantén la app visible. Esto consume datos y espacio. El límite es de 18 MiB por M4A. La importación usa el mismo catálogo y control de duplicados que el selector de archivos.
+- **Pistas que faltan.** Busca la versión, comprueba el enlace y usa **Importar con ISyTube** únicamente cuando tengas autorización para descargarla. También puedes abrir YouTube sin importar. Para recibir el archivo en el iPhone activa **Recibir canciones nuevas** en **Ajustes → Descargas** y mantén la app visible. Esto consume datos y espacio. El límite es de 18 MiB por M4A. La importación usa el mismo catálogo y control de duplicados que el selector de archivos.
 
-Si cierras el chat durante una descarga, vuelve a la tarjeta y pulsa actualizar. Espera a que indique **En tu biblioteca** antes de reproducir en el iPhone. Desactiva **Recibir de ISyTube** si solo quieres escuchar en el navegador.
+Si cierras el chat durante una descarga, vuelve a la tarjeta y pulsa actualizar. Espera a que indique **En tu biblioteca** antes de reproducir en el iPhone. Desactiva **Recibir canciones nuevas** en **Ajustes → Descargas** si solo quieres escuchar en el navegador.

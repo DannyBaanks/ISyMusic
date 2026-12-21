@@ -723,3 +723,55 @@ body.c3d-lock #tabs,body.c3d-lock #mini{visibility:hidden}
 .pair-camera p{color:var(--tx2);white-space:pre-line;overflow-wrap:anywhere;margin:14px 0}
 .pair-camera .btnrow{justify-content:center;padding:0}
 .pair-camera .btn[hidden]{display:none}
+
+/* Ajustes */
+.prefs{max-width:640px;margin:auto;overflow-wrap:anywhere}
+.prefs h1{font:700 32px/1.14 var(--sans);letter-spacing:-1px;margin:5px 0 16px}
+.prefs h1:focus{outline:none}
+.prefs button:focus-visible,.prefs input:focus-visible,.prefs .pref-target{outline:2px solid var(--ac);outline-offset:-3px}
+.pref-search,.pref-link,.pref-back{display:flex;align-items:center}
+.pref-search{background:var(--bg3);border-radius:12px;color:var(--tx2);padding:0 12px;gap:8px}
+.pref-search input,.pref-intro input{width:100%;min-width:0;background:transparent;color:var(--tx);border:0;min-height:44px;font:16px var(--sans)}
+.pref-search input::placeholder,.pref-intro input::placeholder{color:var(--tx2)}
+.prefs .gtitle,.pref-group h2{margin:20px 3px 8px;color:var(--tx2);font:600 14px/1.25 var(--sans);letter-spacing:0;text-transform:none}
+.pref-link{padding:11px 12px;min-height:64px;width:100%;gap:12px;text-align:left;position:relative}
+.pref-link:not([hidden]) ~ .pref-link::before{content:"";position:absolute;top:0;left:59px;right:0;border-top:1px solid var(--line)}
+.prefs button.it:active,.pref-link:active{background:var(--bg3)}
+.pref-link>span{min-width:0;flex:1}
+.prefs .pref-link>svg{color:var(--tx3);width:16px;height:16px}
+.prefs svg{width:21px;height:21px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round}
+.pref-icon{display:grid;place-items:center;width:35px;height:35px;border-radius:10px;flex:none;background:color-mix(in srgb,currentColor 15%,transparent)}
+.pref-icon.orange,.pref-back{color:var(--ac)}
+.pref-icon.green{color:#7fdbac}.pref-icon.blue{color:#78baff}.pref-icon.pink{color:#ec8db7}.pref-icon.purple{color:#bb9bff}.pref-icon.red{color:#ff817b}.pref-icon.mint{color:#60cfcc}.pref-icon.grey{color:#b8b9c1}
+.pref-dot{width:8px;height:8px;background:var(--ac);border-radius:50%}
+.pref-link b,.pref-intro b,.prefs .it b{font-size:16px;font-weight:570;letter-spacing:-.2px}
+.pref-link small,.pref-intro small,.pref-switch small{display:block;font-size:13px;line-height:1.36;color:var(--tx2);margin-top:2px}
+.pref-back{font-size:16px;min-height:44px;margin:-6px -4px 10px;position:sticky;top:var(--st);z-index:2;background:linear-gradient(90deg,var(--bg) 40%,transparent);backdrop-filter:blur(18px);border-radius:12px;width:calc(100% + 8px)}
+.prefs summary.it{cursor:pointer}
+.prefs summary.it::after{content:"＋"}
+.prefs details[open] summary.it::after{content:"−"}
+.pref-detail h1{font-size:29px;margin-bottom:22px}
+.pref-detail .it{min-height:52px}
+.pref-detail .it span{min-width:0}
+.prefs p,.prefs .sub{color:var(--tx2);font:14px/1.46 var(--sans);margin:12px 4px 18px}
+.prefs .group p{margin:12px 16px}
+.pref-intro{display:block;padding:18px 16px}
+.prefs .pref-intro p{margin:5px 0 0}
+.pref-intro input{margin-top:14px;border:1px solid var(--line);border-radius:10px;padding:8px 11px;background:var(--bg)}
+.pref-intro+.btnrow{padding-top:0}
+.prefs .btn{justify-content:center;min-height:44px;text-align:center}
+.prefs .btnrow .btn{flex:auto}
+.pref-switch i{flex:none;display:block;width:46px;height:28px;border-radius:15px;padding:3px;background:#55555b}
+.pref-switch i::after{content:"";display:block;border-radius:50%;background:white;width:22px;height:22px;transition:transform .18s ease}
+.pref-switch[aria-checked=true] i{background:var(--ok)}
+.pref-switch[aria-checked=true] i::after{transform:translateX(18px)}
+.prefs [data-repeat][aria-pressed=true] span{color:var(--ac);font-size:20px}
+.prefs .vis-dir-grid{grid-template-columns:1fr}
+.prefs .vis-dir-card{display:grid;grid-template-columns:auto 1fr;column-gap:12px;row-gap:1px}
+.prefs .vis-swatches{grid-row:1/3;align-self:center;gap:2px}
+.prefs .chips{flex-wrap:wrap;overflow:visible}
+.prefs .chip{min-height:44px;white-space:normal}
+.prefs .vis-sec-head{flex-wrap:wrap;gap:6px}
+.prefs .sub{margin:10px 0 0}
+@media(hover:hover){.prefs .pref-link:hover,.prefs button.it:hover{background:var(--bg3)}}
+@media(prefers-reduced-motion:reduce){.pref-switch i::after{transition:none}}

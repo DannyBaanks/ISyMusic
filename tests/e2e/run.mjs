@@ -1,3 +1,4 @@
+import { testSettings } from './settings.mjs';
 // E2E reales en navegador (Playwright/Chromium, viewport móvil).
 // Sirve web/ bajo /ISyMusic/ (como GitHub Pages), con builds A y B estampados, audio sintético de ffmpeg.
 // Salida: tests/e2e/out/ (capturas + results.json). Una prueba en Chromium NO equivale a un iPhone físico.
@@ -77,7 +78,7 @@ const longPressRow = async (page2, sel, ms = 700) => {
   await client.detach(); await page2.waitForTimeout(400);
 };
 
-const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const browser = await chromium.launch({ channel: process.env.E2E_CHANNEL, args: ['--autoplay-policy=no-user-gesture-required', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 const iphone = devices['iPhone 13'];
 const ctx = await browser.newContext({ viewport: iphone.viewport, deviceScaleFactor: 2, isMobile: true, hasTouch: true, userAgent: iphone.userAgent, locale: 'es-ES' });
 const page = await ctx.newPage();
@@ -97,6 +98,8 @@ try {
   const cacheNames = await page.evaluate(() => caches.keys());
   check('caché por build', cacheNames.includes('isymusic-shell-2.0.0-a1a1a1a'), cacheNames.join(','));
 
+  await testSettings(browser, APP, OUT);
+  check("Ajustes a 320 px, búsqueda, navegación y permisos independientes", true);
   const qrPage = await ctx.newPage();
   try {
     await testPairCamera(qrPage, APP);
@@ -398,7 +401,7 @@ try {
   {
     await page.setInputFiles('#picker', [join(aud, 'tono-medio-copia.mp3')]);
     await page.waitForFunction(() => ISyMusicDebug.tracks() === 5 && !document.querySelector('.importing'), null, { timeout: 15000 });
-    await tab('settings'); await page.click('[data-act=dupes]'); await settle(300);
+    await tab('settings'); await page.click('[data-pref=library]'); await page.click('[data-act=dupes]'); await settle(300);
     await page.click('.menu [data-ddel]:has-text("tono-medio-copia")'); await settle(300);
     const conf = await page.evaluate(() => ({ gone: document.querySelector('.dupe-cmp .gone')?.textContent || '', stay: document.querySelector('.dupe-cmp .stay')?.textContent || '', btn: !!document.querySelector('.menu [data-m=del]') }));
     await shot(page, '10-duplicado-confirmar');
@@ -414,7 +417,7 @@ try {
   }
 
   // ---------- 7. Ajustes con identidad ----------
-  await tab('settings'); await page.evaluate(() => { const v = document.querySelector('#view'); v.scrollTop = v.scrollHeight; }); await settle(400);
+  await tab('settings'); await page.click('[data-pref=advanced]'); await page.evaluate(() => { const v = document.querySelector('#view'); v.scrollTop = v.scrollHeight; }); await settle(400);
   await shot(page, '01-ajustes-build');
   const appText = await page.textContent('.group.diag');
   check('Ajustes muestra SHA, caché, SW, almacenamiento y motor', appText.includes('a1a1a1a') && appText.includes('isymusic-shell-2.0.0-a1a1a1a') && /Motor de audio\s*HTMLAudioElement directo/.test(appText) && /Almacenamiento(OPFS|IndexedDB)/.test(appText.replace(/\s+/g, '')), appText.replace(/\s+/g, ' ').slice(0, 400));
@@ -430,6 +433,7 @@ try {
     const n = await new Promise((res) => { const r = indexedDB.open('isymusic'); r.onsuccess = () => { const q = r.result.transaction('tracks').objectStore('tracks').count(); q.onsuccess = () => res(q.result); }; });
     return { n, pos: a.currentTime, id: ISyMusicDebug.loaded().id, playing: !a.paused }; });
   current = B; // publicar build B
+  await page.click('[data-pref-back]'); await page.click('[data-pref=updates]');
   await page.click('[data-act=updCheck]');
   await page.waitForFunction(() => ISyMusicDebug.update().waiting, null, { timeout: 20000 });
   await settle(500);

@@ -35,6 +35,9 @@ test('Sin tags: nombre físico limpio', async () => {
 });
 
 test('parseFileName conserva versiones distintas', () => {
+  for (const label of ['Instrumental','Acoustic','Remastered']) {
+    assert.equal(parseFileName('01 - A - Song ['+label+'].mp3').title,'Song ['+label+']');
+  }
   assert.equal(parseFileName('A - Song (Live).m4a').title, 'Song (Live)');
   assert.equal(parseFileName('A - Song (Remix) [xYz123456].mp3').title, 'Song (Remix)');
 });
@@ -73,4 +76,26 @@ test('normalizeGenre: formas de TCON', () => {
   assert.equal(normalizeGenre(' Cumbia '), 'Cumbia');
   assert.equal(normalizeGenre('(999)'), '');
   assert.equal(normalizeGenre(''), '');
+});
+
+test('MP3 sin etiquetas o con etiquetas genéricas recupera el crédito sin el índice', async () => {
+  for (const junk of [false,true]) {
+    const p = join(dir, 'numbered-' + junk + '.mp3');
+    ff('-f','lavfi','-i','sine=d=1','-map_metadata','-1',
+      ...(junk ? ['-metadata','title=Track 04','-metadata','artist=Unknown Artist'] : []), p);
+    const m = await readMeta(await file(p,'04 - Airbird & Napolian - In The Zone.mp3'));
+    assert.equal(m.title,'In The Zone');
+    assert.equal(m.artist,'Airbird & Napolian');
+    assert.equal(m.filenameFallback,true);
+  }
+});
+test('M4A con nombre numérico conserva las etiquetas y el artista de álbum', async () => {
+  const p = join(dir,'numbered.m4a');
+  ff('-f','lavfi','-i','sine=d=1','-metadata','title=Special','-metadata','artist=Example',
+    '-metadata','album_artist=Various Artists',p);
+  const m = await readMeta(await file(p,'01.m4a'));
+  assert.equal(m.title,'Special');
+  assert.equal(m.artist,'Example');
+  assert.equal(m.albumArtist,'Various Artists');
+  assert.ok(!m.filenameFallback);
 });
