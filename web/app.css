@@ -380,14 +380,15 @@ details pre{white-space:pre-wrap;font-family:var(--mono)}
   *,*::before,*::after{animation:none!important;transition:none!important}
 }
 @media (min-width:760px){
-  #view{padding-left:max(24px,calc(50% - 440px));padding-right:max(24px,calc(50% - 440px))}
+  #view,#pref-header{padding-left:max(24px,calc(50% - 440px));padding-right:max(24px,calc(50% - 440px))}
   #mini{left:max(16px,calc(50% - 440px));right:max(16px,calc(50% - 440px))}
 }
 @media (min-width:960px){
   #tabs{top:0;bottom:0;right:auto;width:96px;flex-direction:column;justify-content:center;gap:14px;border-top:0;border-right:1px solid var(--line);padding:24px 0}
   #tabs button{flex:none;height:68px;width:100%}
   #tabs button.on::after{top:50%;left:0;transform:translateY(-50%);width:3px;height:28px}
-  #view{left:96px;padding-left:max(36px,calc(50% - 480px));padding-right:max(42px,calc(50% - 480px));padding-bottom:calc(var(--tb) + 32px)}
+  #view{left:96px;padding-bottom:calc(var(--tb) + 32px)}
+  #view,#pref-header{padding-left:max(36px,calc(50% - 480px));padding-right:max(42px,calc(50% - 480px))}
   body.has-mini #view{padding-bottom:calc(var(--mini) + var(--tb) + 42px)}
   #mini{left:max(124px,calc(50% - 420px));right:max(36px,calc(50% - 480px));bottom:20px}
 }
@@ -746,11 +747,24 @@ body.c3d-lock #tabs,body.c3d-lock #mini{visibility:hidden}
 .pref-dot{width:8px;height:8px;background:var(--ac);border-radius:50%}
 .pref-link b,.pref-intro b,.prefs .it b{font-size:16px;font-weight:570;letter-spacing:-.2px}
 .pref-link small,.pref-intro small,.pref-switch small{display:block;font-size:13px;line-height:1.36;color:var(--tx2);margin-top:2px}
-.pref-back{font-size:16px;min-height:44px;margin:-6px -4px 10px;position:sticky;top:var(--st);z-index:2;background:linear-gradient(90deg,var(--bg) 40%,transparent);backdrop-filter:blur(18px);border-radius:12px;width:calc(100% + 8px)}
+/* Only the content scrolls. The top safe area belongs to the header once. */
+#screen:not(.with-pref-header){display:contents}
+.with-pref-header{position:fixed;inset:0;z-index:1;display:grid;grid-template-rows:auto minmax(0,1fr);grid-template-columns:minmax(0,1fr)}
+.with-pref-header #view{position:relative;inset:auto;padding-top:12px}
+#pref-header{padding-top:var(--st);padding-bottom:10px;border-bottom:1px solid var(--line)}
+@media(max-width:759px){#pref-header{padding-inline:18px}}
+@media(min-width:960px){.with-pref-header{left:96px}}
+.pref-back{font-size:16px;min-height:44px;margin-left:-5px;padding-right:12px}
+#pref-header h1{font-size:29px;margin:2px 0 0}
+@media(max-height:480px){
+  @media(max-width:959px){.with-pref-header{left:env(safe-area-inset-left);right:env(safe-area-inset-right)}}
+  #pref-header{padding-bottom:0}
+  #pref-header .prefs{display:flex;align-items:center;gap:8px}
+  #pref-header h1{font-size:19px;margin:0;letter-spacing:-.4px}
+}
 .prefs summary.it{cursor:pointer}
 .prefs summary.it::after{content:"＋"}
 .prefs details[open] summary.it::after{content:"−"}
-.pref-detail h1{font-size:29px;margin-bottom:22px}
 .pref-detail .it{min-height:52px}
 .pref-detail .it span{min-width:0}
 .prefs p,.prefs .sub{color:var(--tx2);font:14px/1.46 var(--sans);margin:12px 4px 18px}

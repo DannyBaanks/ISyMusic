@@ -182,6 +182,7 @@ function groupBy(key) {
 
 // ---------------- render ----------------
 const view = $('#view');
+const prefBar = $('#pref-header');
 function rowModeClass(ctx) {
   if (ctx !== 'lib') return '';
   return S.vis.libView === 'vinyl' ? ' vinyl-card' : S.vis.libView === 'mosaic' ? ' mosaic-card' : '';
@@ -512,7 +513,7 @@ function openPref(pref) {
   S.sub = { pref, prev:S.tab === 'settings' ? S.sub : null, top:S.tab === 'settings' ? view.scrollTop : 0,
     query:view.querySelector('[data-pref-search]')?.value || '' };
   S.tab = 'settings';
-  return render().then(() => view.querySelector('.prefs h1')?.focus({preventScroll:true}));
+  return render().then(() => prefBar.querySelector('h1')?.focus({preventScroll:true}));
 }
 async function backPref() {
   const { prev, top, query, pref } = S.sub;
@@ -530,7 +531,7 @@ async function renderSettings() {
   const key = S.sub?.pref;
   const update = describeUpdate(updater.st, BUILD);
   if (!key) return `<div class="prefs">${importBanner()}${prefIndex({linked:musicSync.linked(), update:update.canApply, pending:E.review.length})}</div>`;
-  const page = content => `<div class="prefs pref-detail" data-pref-page="${key}">${prefHeader(key,S.sub.prev?.pref)}${importBanner()}${content}</div>`;
+  const page = content => `<div class="prefs pref-detail" data-pref-page="${key}">${importBanner()}${content}</div>`;
   switch (key) {
     case 'sync':
     case 'downloads': return page(musicSync.section(key));
@@ -707,6 +708,12 @@ async function render(keepScroll, origin) {
   const focused = document.activeElement;
   const restoreFocus = keepScroll && focused?.closest('.prefs') &&
     ['sync','vis-dir','vis-env','vis-qual','repeat','order','act'].find(k => focused.hasAttribute('data-'+k));
+  // Keep the header out of the scrollport, including during iOS rubber-banding.
+  const page = S.tab === 'settings' && S.sub?.pref;
+  prefBar.hidden = !page;
+  $('#screen').classList.toggle('with-pref-header', !!page);
+  if (!page) prefBar.replaceChildren();
+  else if (!keepScroll || !prefBar.firstChild) prefBar.innerHTML = prefHeader(page, S.sub.prev?.pref);
   view.innerHTML = html;
   if (youtubeDetails) view.querySelector('[data-pref-page="youtube"] details')?.setAttribute('open','');
   for (const [field,old] of [['pref-search',search],['sync-key',secret]]) {
@@ -738,7 +745,7 @@ async function render(keepScroll, origin) {
       target.classList.add('pref-target');
       target.focus({preventScroll:true});
       target.scrollIntoView({block:'nearest'});
-    } else view.querySelector('.prefs h1')?.focus({preventScroll:true});
+    } else prefBar.querySelector('h1')?.focus({preventScroll:true});
     delete S.sub.target;
   }
 }

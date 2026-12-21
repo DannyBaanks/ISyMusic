@@ -20,7 +20,30 @@ export async function testSettings(browser, url, out) {
     await page.goto(url+'#ajustes/devices');
     await page.waitForSelector('[data-sync=scan]');
     assert.equal(await page.locator('#view').evaluate(e => e.scrollTop), 0);
+    // Exercise the iPhone safe area, mini-player clearance and a real scroll range.
+    await page.evaluate(() => {
+      document.documentElement.style.setProperty('--st','47px');
+      document.body.classList.add('has-mini');
+    });
+    const geometry = () => page.evaluate(() => {
+      const rect = selector => document.querySelector(selector).getBoundingClientRect();
+      const back = rect('[data-pref-back]'), title = rect('#pref-header h1');
+      return { back:back.top, bottom:back.bottom, title:title.top, end:title.bottom, content:rect('#view').top };
+    });
+    const start = await geometry();
+    assert.equal(start.back,47);
+    assert(start.bottom <= start.title && start.end <= start.content);
+    const scroller = page.locator('#view');
+    assert(await scroller.evaluate(e => { e.scrollTop=e.scrollHeight; return e.scrollTop>0; }));
+    assert.deepEqual(await geometry(), start);
+    await scroller.evaluate(e => e.scrollTop=0);
+    assert.deepEqual(await geometry(), start);
+    await page.evaluate(() => {
+      document.documentElement.style.removeProperty('--st');
+      document.body.classList.remove('has-mini');
+    });
     await back();
+    assert(await page.isHidden('#pref-header'));
     await index.fill('codigo');
     assert.deepEqual(await page.locator('.pref-link:visible b').allTextContents(), ['Mis dispositivos']);
     await click('data-pref=sync');

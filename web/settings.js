@@ -21,7 +21,7 @@ const svg = path => `<svg aria-hidden="true" viewBox="0 0 24 24"><path d="${path
 const entries = groups.flatMap(([,items]) => items);
 export function prefHeader(key, previous) {
   const [,title] = entries.find(([id]) => key === id);
-  return `<button class="pref-back" data-pref-back>${svg('M15 5l-7 7 7 7')}${entries.find(([id]) => previous === id)?.[1] || 'Ajustes'}</button><h1 tabindex="-1">${title}</h1>`;
+  return `<div class="prefs"><button class="pref-back" data-pref-back>${svg('M15 5l-7 7 7 7')}${entries.find(([id]) => previous === id)?.[1] || 'Ajustes'}</button><h1 tabindex="-1">${title}</h1></div>`;
 }
 export function prefIndex({linked, update, pending}) {
   const notes = {
