@@ -48,7 +48,7 @@ export function createMusicSync({ db, tracks, current, stats, execute, notify, d
           const base = metadata(t);
           if (cfg.extended) {
             const { pulse, candidates } = details(t);
-            base.details = describeTrack(t, pulse, candidates);
+            base.details = describeTrack(t, pulse, candidates, dataVersion);
           }
           return base;
         });
@@ -65,16 +65,21 @@ export function createMusicSync({ db, tracks, current, stats, execute, notify, d
         body: JSON.stringify(body),
       });
       if (!response.ok) {
-        if (response.status === 400 && dataVersion) dataVersion = 0;
+        if (response.status === 400 && dataVersion) { dataVersion = 0; lastScan = 0; }
         throw new Error(String(response.status));
       }
       const data = await response.json();
       if (config !== cfg) return;
-      if (data.protocol >= 3 && !dataVersion) { dataVersion = 3; delay = 0; }
+      const version = data.protocol >= 4 ? 4 : data.protocol >= 3 ? 3 : 0;
       const received = new Set(data.received);
       await db.ackPlays(plays.filter(e => received.has(e.event)).map(e => e.event));
       if (config !== cfg) return;
       if (serialized && revision === scan) { lastCatalog = serialized; lastScan = Date.now(); }
+      if (version !== dataVersion) {
+        dataVersion = version;
+        lastScan = 0;
+        delay = 0;
+      }
       if (data.needTracks) { lastCatalog = undefined; lastScan = 0; }
       failure = ''; lastSuccess = new Date(); ack = undefined;
       if (plays.length === 100 || data.needTracks || revision !== scan) delay = 0;

@@ -1,3 +1,4 @@
+import { filenameCredit } from './meta.js';
 // Catalogue projection. Keep IDB keys, filenames, credentials and audio out of the wire format.
 const clean = v => String(v ?? '').slice(0, 180);
 const uuid = v => typeof v === 'string' && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(v) ? v : null;
@@ -10,7 +11,7 @@ export function coverTag(t) {
   if (/^coverartarchive:release(-group)?\/[a-f0-9-]{36}$/i.test(t.coverSource)) return t.coverSource;
   return t.coverSource ? 'external' : 'embedded';
 }
-export function describeTrack(t, pulse, candidates = []) {
+export function describeTrack(t, pulse, candidates = [], protocol = 3) {
   const tags = {};
   let truncated = false;
   for (const [name, key] of Object.entries(columns)) {
@@ -18,8 +19,18 @@ export function describeTrack(t, pulse, candidates = []) {
     if (tags[name] !== String(t[key] ?? '')) truncated = true;
   }
   tags.title = tags.title.trim() || 'Sin título';
+  const matchHint = {};
+  if (protocol >= 4) {
+    if (t.albumArtist) matchHint.albumArtist = clean(t.albumArtist);
+    const pair = filenameCredit(t);
+    if (pair && pair.title.length <= 180 && pair.artist.length <= 180) {
+      matchHint.title = pair.title;
+      matchHint.artist = pair.artist;
+    }
+    if (pair || (t.filenameFallback && !t.userEdited)) matchHint.filenameFallback = true;
+  }
   const bpm = pulse?.bpm;
-  return { tags, stamp: uuid(t.catalogStamp) || '', cover: coverTag(t), duration: positive(t.duration),
+  return { tags, ...(Object.keys(matchHint).length ? {matchHint} : {}), stamp: uuid(t.catalogStamp) || '', cover: coverTag(t), duration: positive(t.duration),
     bpm: bpm >= 40 && bpm <= 240 ? Math.round(bpm) : null, favorite: !!t.fav, edited: !!t.userEdited,
     recordingId: uuid(t.mb?.recordingId), releaseId: uuid(t.mb?.releaseId), fetchedAt: positive(t.mb?.fetchedAt),
     candidates: candidates.filter(c => uuid(c.id)).slice(0,5).map(c => ({ id:c.id, title:clean(c.title),

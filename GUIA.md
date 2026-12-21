@@ -99,6 +99,10 @@ Sin conexión, las escuchas quedan pendientes y la biblioteca se conserva en el 
 
 ### Álbumes, portadas y reproducción desde el chat
 
+Si faltan etiquetas o aparecen valores genéricos como «Track 04» y «Unknown Artist», usa nombres como `04 - Artista - Canción.mp3`. Las etiquetas válidas tienen prioridad. Conserva los nombres de las versiones, por ejemplo «Canción (Live)».
+
+Con **Ficha musical y portadas** y un servidor compatible con el protocolo 4, la app comparte también el artista del álbum y, cuando corresponde, el título y el artista deducidos del nombre. La ruta y el nombre físico completo quedan en el teléfono. Para los archivos antiguos, esta comparación respeta las ediciones manuales y deja intactos los datos guardados.
+
 Pide a ChatGPT que muestre un álbum con `music_match_tracks` y que incluya la lista de canciones verificada. La tarjeta compara las pistas con la biblioteca sincronizada. Si hay versiones dudosas, abre **Biblioteca** para revisarlas.
 
 - **Portadas.** Si falta la imagen, pide una propuesta con `music_suggest_cover` o pulsa **Elegir portada** para usar tu archivo. **Guardar portada** abre la comparación. Activa **Ficha musical y portadas** y **Editar metadatos** en la PWA, confirma el permiso de uso y pulsa **Aplicar al catálogo**. Puedes deshacer el cambio desde la tarjeta.

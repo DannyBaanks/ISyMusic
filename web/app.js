@@ -706,7 +706,7 @@ async function importBatch(files) {
       }, build: (storage) => ({
         id, title: m.title, artist: m.artist, album: m.album, albumArtist: m.albumArtist, genre: m.genre, year: m.year,
         duration: m.duration, format: (file.name.split('.').pop() || '').toLowerCase(), mime: file.type, container, size: file.size,
-        fileName: file.name, folder: dir || '', hasCover: !!m.cover, addedAt: Date.now(), storage,
+        fileName: file.name, filenameFallback: m.filenameFallback, folder: dir || '', hasCover: !!m.cover, addedAt: Date.now(), storage,
         fav: false, plays: 0, lastPlayed: 0, sourceId: (file.name.match(/\[([A-Za-z0-9_-]{6,})\]/) || [])[1] || '',
       }) });
       t._n = searchKey(t);
