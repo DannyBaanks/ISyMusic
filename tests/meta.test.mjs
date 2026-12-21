@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, openAsBlob, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { readMeta, parseFileName } from '../web/meta.js';
+import { readMeta, parseFileName, normalizeGenre } from '../web/meta.js';
 
 const dir = mkdtempSync(join(tmpdir(), 'isymusic-'));
 const ff = (...a) => execFileSync('ffmpeg', ['-v', 'error', '-y', ...a]);
@@ -48,4 +48,27 @@ test('Claves de almacenamiento con prefijo propio (mismo origen github.io)', () 
 test('Manifest relativo al base path de Pages', () => {
   const m = JSON.parse(readFileSync('web/manifest.webmanifest', 'utf8'));
   assert.equal(m.start_url, './'); assert.equal(m.scope, './'); assert.equal(m.name, 'ISyMusic');
+});
+
+test('Género: ID3 y M4A con texto, y códigos numéricos de ID3v1', async () => {
+  const mp3 = join(dir, 'g.mp3');
+  ff('-f', 'lavfi', '-i', 'sine=d=1', '-metadata', 'title=Con género', '-metadata', 'genre=Cumbia', mp3);
+  assert.equal((await readMeta(await file(mp3, 'g.mp3'))).genre, 'Cumbia');
+  const num = join(dir, 'g17.mp3');
+  ff('-f', 'lavfi', '-i', 'sine=d=1', '-metadata', 'title=Numérico', '-metadata', 'genre=(17)', num);
+  assert.equal((await readMeta(await file(num, 'g17.mp3'))).genre, 'Rock');
+  const m4a = join(dir, 'g.m4a');
+  ff('-f', 'lavfi', '-i', 'sine=d=1', '-c:a', 'aac', '-metadata', 'title=M4A', '-metadata', 'genre=Reggaeton', m4a);
+  assert.equal((await readMeta(await file(m4a, 'g.m4a'))).genre, 'Reggaeton');
+});
+
+test('normalizeGenre: formas de TCON', () => {
+  assert.equal(normalizeGenre('(17)'), 'Rock');
+  assert.equal(normalizeGenre('17'), 'Rock');
+  assert.equal(normalizeGenre('(17)Indie'), 'Indie');
+  assert.equal(normalizeGenre('RX'), 'Remix');
+  assert.equal(normalizeGenre('Rock\u0000Pop'), 'Rock, Pop');
+  assert.equal(normalizeGenre(' Cumbia '), 'Cumbia');
+  assert.equal(normalizeGenre('(999)'), '');
+  assert.equal(normalizeGenre(''), '');
 });

@@ -72,6 +72,9 @@ async function readMP4(file) {
       const payload = u8.subarray(data.start + 8, data.end);
       if (item.type === 'covr') {
         out.cover = new Blob([payload.slice()], { type: kind === 14 ? 'image/png' : 'image/jpeg' });
+      } else if (item.type === 'gnre' && payload.length >= 2 && !out.genre) {
+        // Género numérico de MP4: índice ID3v1 + 1.
+        out.genre = ID3V1_GENRES[((payload[0] << 8) | payload[1]) - 1] || undefined;
       } else if (keys[item.type]) {
         out[keys[item.type]] = td('utf-8').decode(payload).trim();
       }
@@ -87,6 +90,44 @@ const readSyncsafe = (u8, o) => {
   if ((b0 | b1 | b2 | b3) & 0x80) return -1;
   return ((b0 << 21) | (b1 << 14) | (b2 << 7) | b3) >>> 0;
 };
+
+// Géneros numéricos de ID3v1 (con las ampliaciones de Winamp), que muchos archivos aún guardan
+// en TCON como "(17)" o "17", y en MP4 en el átomo gnre.
+const ID3V1_GENRES = [
+  'Blues','Classic Rock','Country','Dance','Disco','Funk','Grunge','Hip-Hop',
+  'Jazz','Metal','New Age','Oldies','Other','Pop','R&B','Rap',
+  'Reggae','Rock','Techno','Industrial','Alternative','Ska','Death Metal','Pranks',
+  'Soundtrack','Euro-Techno','Ambient','Trip-Hop','Vocal','Jazz+Funk','Fusion','Trance',
+  'Classical','Instrumental','Acid','House','Game','Sound Clip','Gospel','Noise',
+  'Alternative Rock','Bass','Soul','Punk','Space','Meditative','Instrumental Pop','Instrumental Rock',
+  'Ethnic','Gothic','Darkwave','Techno-Industrial','Electronic','Pop-Folk','Eurodance','Dream',
+  'Southern Rock','Comedy','Cult','Gangsta','Top 40','Christian Rap','Pop/Funk','Jungle',
+  'Native American','Cabaret','New Wave','Psychedelic','Rave','Showtunes','Trailer','Lo-Fi',
+  'Tribal','Acid Punk','Acid Jazz','Polka','Retro','Musical','Rock & Roll','Hard Rock',
+  'Folk','Folk-Rock','National Folk','Swing','Fast Fusion','Bebop','Latin','Revival',
+  'Celtic','Bluegrass','Avantgarde','Gothic Rock','Progressive Rock','Psychedelic Rock','Symphonic Rock','Slow Rock',
+  'Big Band','Chorus','Easy Listening','Acoustic','Humour','Speech','Chanson','Opera',
+  'Chamber Music','Sonata','Symphony','Booty Bass','Primus','Porn Groove','Satire','Slow Jam',
+  'Club','Tango','Samba','Folklore','Ballad','Power Ballad','Rhythmic Soul','Freestyle',
+  'Duet','Punk Rock','Drum Solo','A Cappella','Euro-House','Dance Hall','Goa','Drum & Bass',
+  'Club-House','Hardcore','Terror','Indie','Britpop','Punk','Polsk Punk','Beat',
+  'Christian Gangsta Rap','Heavy Metal','Black Metal','Crossover','Contemporary Christian','Christian Rock','Merengue','Salsa',
+  'Thrash Metal','Anime','J-Pop','Synthpop',
+];
+
+/** Convierte un género de etiqueta a texto: "(17)" → "Rock", "(17)Indie" → "Indie", "RX" → "Remix". */
+export function normalizeGenre(raw) {
+  const parts = String(raw || '').split('\u0000').map((x) => x.trim()).filter(Boolean);
+  const names = [];
+  for (let part of parts) {
+    let refined = '';
+    const m = /^((?:\(\d+\)|\(RX\)|\(CR\))+)(.*)$/.exec(part);
+    if (m) { refined = m[2].replace(/^\(\(/, '(').trim(); part = m[1].match(/\((\d+|RX|CR)\)/)[1]; }
+    const name = refined || (part === 'RX' ? 'Remix' : part === 'CR' ? 'Cover' : /^\d+$/.test(part) ? ID3V1_GENRES[Number(part)] || '' : part);
+    if (name && !names.includes(name)) names.push(name);
+  }
+  return names.join(', ');
+}
 
 function decText(enc, u8) {
   let s;
@@ -129,7 +170,7 @@ async function readID3(file) {
     }
     o = next;
   }
-  if (out.genre) out.genre = out.genre.replace(/^\((\d+)\)$/, '').trim() || undefined;
+  if (out.genre) out.genre = normalizeGenre(out.genre) || undefined;
   return out;
 }
 
