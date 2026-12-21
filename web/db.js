@@ -51,6 +51,12 @@ async function write(name, operation) {
 }
 
 export const db = {
+  pendingPlays: async () => req((await store('kv')).getAll(IDBKeyRange.bound('musicPlay|', 'musicPlay|\uffff'), 100)),
+  ackPlays: ids => ids.length ? write('kv', o => ids.forEach(id => o.delete('musicPlay|' + id))) : Promise.resolve(),
+  dropMusicSync: () => write('kv', o => {
+    o.delete('musicSync.v1');
+    o.delete(IDBKeyRange.bound('musicPlay|', 'musicPlay|\uffff'));
+  }),
   all: async (s) => req((await store(s)).getAll()),
   get: async (s, k) => req((await store(s)).get(k)),
   put: (s, v, k) => write(s, (o) => o.put(v, k)),
@@ -168,6 +174,7 @@ export async function wipeLibraryData() {
   tx.objectStore('playlists').clear();
   const kv = tx.objectStore('kv');
   kv.delete('state');
+  kv.delete(IDBKeyRange.bound('musicPlay|', 'musicPlay|\uffff'));
   kv.delete('audioGC');
   kv.delete('rehash');
   // Restos que nombran canciones de la biblioteca borrada: progreso de enriquecimiento,

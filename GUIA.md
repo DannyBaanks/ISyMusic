@@ -67,3 +67,18 @@ E2E_OUT=docs/player-surface-20261207/chromium-verified node tests/e2e/run.mjs
 ```
 
 Las comprobaciones de geometría no sustituyen mirar las capturas ni probar el iPhone. Un build de vista previa tampoco significa que la PWA instalada se haya actualizado. En Ajustes consulta «Build», «Caché activa» y «Service Worker».
+
+## Sincronizar con tu PC por Tailscale
+
+Esta opción requiere el servicio privado de ISyMCP en tu PC. La app funciona sin él. Abre **Ajustes → Mi servidor · ISyMCP** en la misma PWA en la que importaste tu música. Otra dirección puede tener otra biblioteca.
+
+1. Conecta ambos dispositivos a tu red de Tailscale. En tu PC, abre `~/.local/share/isymusic-sync/Vincular.txt`. La línea contiene una clave privada. No la compartas en el chat.
+2. Pega esa línea en el campo de vinculación y toca **Vincular mi PC**. Espera a que aparezca la hora de sincronización. Solo se vincula una instalación a la vez.
+3. Si quieres controlar la pista desde ChatGPT, activa **Control desde ChatGPT**. Mantén ISyMusic visible y comprueba que la pista se pueda reproducir. El teléfono puede pedir que toques reproducir antes de reanudar el audio.
+4. Para detener el intercambio, pulsa **Desvincular**. Se descartan las escuchas pendientes del teléfono. Tu música sigue aquí y el historial ya enviado permanece en la PC.
+
+La sincronización comparte con tu servidor el catálogo de hasta 10 000 canciones, título, artista, fecha de incorporación, estado de la pista actual y nuevas escuchas. La cuenta de ChatGPT que vinculaste en Edición puede consultarlos por ISyMCP. La app no envía pistas de audio ni portadas por este canal.
+
+Una escucha se registra al acumular 30 segundos de reproducción o al finalizar la canción. Desactivar las estadísticas suspende el registro de escuchas. No se reconstruyen las fechas del historial previo. El servidor usa el día local de la PC.
+
+Sin conexión, las escuchas quedan pendientes y la biblioteca se conserva en el teléfono. Abre de nuevo la app cuando tengas red. Si iOS la suspendió, pulsa **Sincronizar** para forzar una comprobación. El control remoto solo opera con la pantalla de la app visible. Las órdenes caducan en ocho segundos.
