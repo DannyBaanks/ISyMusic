@@ -30,7 +30,7 @@
 
 import { createRelief } from './cover-relief.js';
 import { createBeatFollower } from './pulse.js';
-import { createPhotoSmoke } from './photo-smoke.js';
+import { createPhotoSmoke, smokeLayout, SMOKE_FADE } from './photo-smoke.js';
 
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
 const MODES = {
@@ -676,13 +676,14 @@ export function createCoverFx({ art, cover, surface, getSignal = () => null, get
   // photo-smoke.js: el fluido transporta materia + «de qué punto de la foto viene», así que toda la
   // foto es humo (ondula con la música, se evapora por arriba, el dedo la dispersa y se vuelve a
   // formar) y cada voluta conserva el color exacto del trozo de foto del que salió.
-  const SMOKE_RES = 288;
   let smoke = null, smokeCan = null, smokeCtx = null, smokeImg = null, smokeSoft = null, smokeSrc = null;
   function ensureSmoke() {
-    if (!smoke) {
-      smoke = createPhotoSmoke({ grid: 48, dye: 112, margin: MARGIN });
-      smokeCan = document.createElement('canvas'); smokeCan.width = smokeCan.height = SMOKE_RES;
-      smokeCtx = smokeCan.getContext('2d'); smokeImg = smokeCtx.createImageData(SMOKE_RES, SMOKE_RES);
+    if (!smoke || smoke.top * box.s < box.y + box.s * SMOKE_FADE) {
+      const layout = smokeLayout(box.y / box.s);
+      smoke = createPhotoSmoke(layout);
+      smokeCan = document.createElement('canvas');
+      smokeCan.width = layout.width; smokeCan.height = layout.height;
+      smokeCtx = smokeCan.getContext('2d'); smokeImg = smokeCtx.createImageData(layout.width, layout.height);
     }
     if (smokeSrc !== hi) { smokeSrc = hi; smokeSoft = downsample(hi, 20); smoke.reset(); }
     smoke.setRadius(radius / Math.max(1, box.s));
@@ -691,11 +692,11 @@ export function createCoverFx({ art, cover, surface, getSignal = () => null, get
   function frameSmoke(dt, sig, beat, still) {
     const { x: bx, y: by, s } = box, S = ensureSmoke();
     if (!still) S.step(dt, { energy: sig?.active ? sig.energy || 0 : 0, bass: sig?.active ? sig.bass || 0 : 0, beat });
-    S.render(smokeImg.data, SMOKE_RES, hi, smokeSoft);
+    S.render(smokeImg.data, smokeCan.width, hi, smokeSoft);
     smokeCtx.putImageData(smokeImg, 0, 0);
-    const L = s * (1 + 2 * MARGIN);
+    const L = s * S.span;
     ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(smokeCan, bx - s * MARGIN, by - s * MARGIN, L, L);
+    ctx.drawImage(smokeCan, bx - s * S.margin, by - s * S.top, L, L * smokeCan.height / smokeCan.width);
   }
   function kickSmoke(u, v, s) { ensureSmoke().touch(u, v, s); }
 
@@ -815,7 +816,7 @@ export function createCoverFx({ art, cover, surface, getSignal = () => null, get
       if (!mode || !prog || !measure()) return false;
       const r = canvas.getBoundingClientRect();
       const u = (clientX - r.left - box.x) / box.s, v = (clientY - r.top - box.y) / box.s;
-      if (u < -MARGIN || u > 1 + MARGIN || v < -MARGIN || v > 1 + MARGIN) return false;
+      if (u < -MARGIN || u > 1 + MARGIN || (mode !== 'smoke' && v < -MARGIN) || v > 1 + MARGIN) return false;
       stats.touches++;
       if (mode === 'orbit') {
         const R = 0.17;
