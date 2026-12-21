@@ -2,6 +2,7 @@
   "name": "ISyMusic",
   "short_name": "ISyMusic",
   "description": "Reproductor offline para tu biblioteca de ISyMusic. Sin cuentas, sin anuncios.",
+  "id": "/ISyMusic/",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

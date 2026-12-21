@@ -270,6 +270,35 @@ try {
   check('editar: agrupado por artista actualizado', await page.isVisible('text=Tino El Pingüino'));
   await page.click('[data-seg=songs]').catch(() => {}); await settle(300);
 
+  // La tira se reconstruye tras cada toque. La opción seleccionada debe quedar a la vista.
+  for (const seg of ['folders', 'favs', 'songs']) {
+    await page.click('[data-seg=' + seg + ']');
+    await page.waitForSelector('[data-seg=' + seg + '].on');
+    check('Biblioteca mantiene visible ' + seg, await dbg(() => {
+      const chip = document.querySelector('[data-seg].on');
+      const rect = chip.getBoundingClientRect(), strip = chip.parentElement.getBoundingClientRect();
+      return rect.left >= strip.left && rect.right <= strip.right && chip.getAttribute('aria-pressed') === 'true';
+    }));
+  }
+  await tab('search');
+  await page.fill('#q', 'Pingüino');
+  await page.click('#results [data-open=artist]');
+  await page.click('[data-act=back]');
+  await page.waitForSelector('#results [data-open=artist]');
+  check('Volver desde artista recupera Buscar y la consulta', await page.inputValue('#q') === 'Pingüino');
+  await page.fill('#q', ''); await settle(150);
+  await tab('home');
+  await page.click('#mini [data-act=toggle]');
+  const statusMatches = () => {
+    const paused = document.querySelector('#audio').paused;
+    return document.querySelector('.atelier-kicker').textContent === (paused ? 'EN PAUSA' : 'SONANDO AHORA');
+  };
+  await settle(200);
+  check('Inicio refleja el cambio de reproducción', await dbg(statusMatches));
+  await page.click('#mini [data-act=toggle]'); await settle(250);
+  check('Inicio recupera el estado al alternar de nuevo', await dbg(statusMatches));
+  await tab('library');
+
   // ---------- 5b. Constelación sonora 3D (Discovery) ----------
   await tab('discovery'); await settle(900);
   await page.locator('.c3d-canvas').scrollIntoViewIfNeeded(); await settle(500);
