@@ -1,0 +1,91 @@
+import { createServer } from 'node:http';
+import { createHmac, timingSafeEqual } from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
+import { readFileSync, mkdirSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import OpenAI from 'openai';
+import { account } from './account.mjs';
+import { ask } from './session.mjs';
+import { discoveryReader } from '../../web/discovery.js';
+
+const origin = 'https://dannybaanks.github.io';
+const home = join(homedir(), '.local/share/isymusic-sync');
+const dir = join(home, 'isychat');
+mkdirSync(dir, { recursive: true, mode: 0o700 });
+const db = new DatabaseSync(join(home, 'music.sqlite'), {readOnly:true});
+function proof() {
+  const [,key] = readFileSync(join(home,'Vincular.txt'),'utf8').trim().split(' ');
+  const phone = db.prepare("SELECT json_extract(data,'$.device') AS device FROM phone WHERE slot=1").get();
+  if (!phone?.device || !/^[a-f0-9]{64}$/.test(key)) throw Error('PAIR');
+  return createHmac('sha256', key).update('ISyChat/v1/' + phone.device).digest('hex');
+}
+let active, auth, model, busy;
+async function reply({prompt, song, history}) {
+  if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 2000 ||
+      !Array.isArray(history) || history.length > 8) throw Error('INVALID');
+  const input = history.map(item => {
+    if (!['assistant','user'].includes(item?.role) || typeof item.content !== 'string' || item.content.length > 3000)
+      throw Error('INVALID');
+    return {role:item.role, content:item.content};
+  });
+  const tracks = song ? [Object.fromEntries(['title','artist','album'].map(k =>
+    [k, typeof song[k] === 'string' ? song[k].slice(0,180) : '']))] : [];
+  const reader = discoveryReader({tracks, consent:{library:!!song, stats:false}});
+  reader.tools = reader.tools.filter(t => t.name === 'library_query' && song);
+  const token = await auth.access();
+  const client = new OpenAI({apiKey:token, organization:null, project:null, logLevel:'off', baseURL:'https://api.openai.com/v1', maxRetries:0, timeout:45000});
+  if (!model) {
+    const catalog = await client.get('/models');
+    model = catalog.models?.find(m => m.visibility === 'list' && m.slug);
+    if (!model) throw Error('MODEL');
+  }
+  const output = await ask({client, model:model.slug, reader, prompt, history:input});
+  const text = output.at(-1)?.content?.filter(i => i.type === 'output_text').map(i => i.text).join('\n');
+  if (!text) throw Error('INCOMPLETE');
+  return {text, model:model.display_name || model.slug};
+}
+
+createServer(async (req,res) => {
+  const send = (code,data={}) => { res.writeHead(code); res.end(JSON.stringify(data)); };
+  res.setHeader('Cache-Control','no-store');
+  res.setHeader('Content-Type','application/json');
+  if (req.headers.origin !== origin || !['/status','/login','/logout','/ask'].includes(req.url)) return send(403);
+  res.setHeader('Access-Control-Allow-Origin', origin);
+  res.setHeader('Access-Control-Allow-Headers','Authorization, Content-Type');
+  res.setHeader('Access-Control-Allow-Methods','POST, OPTIONS');
+  if (req.method === 'OPTIONS') return send(204);
+  if (req.method !== 'POST' || req.headers['content-type'] !== 'application/json') return send(400);
+  let key;
+  try { key = proof(); } catch { return send(401); }
+  const actual = Buffer.from(req.headers.authorization || '');
+  const expected = Buffer.from('Bearer ' + key);
+  if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) return send(401);
+  if (busy && (req.url !== '/status' || key !== active)) return send(409);
+  if (key !== active) {
+    try {
+      auth?.cancel();
+      auth = account(dir,createHmac('sha256',key).update('profile').digest('hex'));
+      active = key;
+      model = null;
+    } catch { return send(503); }
+  }
+  if (req.url === '/status') return send(200,auth.status());
+  busy = true;
+  try {
+    if (req.url === '/login') { model = null; return send(200,await auth.login()); }
+    if (req.url === '/logout') { model = null; return send(200,await auth.logout()); }
+    let size = 0;
+    const chunks = [];
+    for await (const chunk of req) {
+      if ((size += chunk.length) > 65536) return send(413);
+      chunks.push(chunk);
+    }
+    return send(200,await reply(JSON.parse(Buffer.concat(chunks).toString())));
+  } catch (e) {
+    if (e.status === 401 || e.message === 'LOGIN') { auth.expired(); return send(200,{state:'expired'}); }
+    if (e.status === 429) return send(429);
+    if (e.status === 403) return send(200,{state:'permission'});
+    return send(e.message === 'INVALID' || e instanceof SyntaxError ? 400 : 502);
+  } finally { busy = false; }
+}).listen(47839,'127.0.0.1', () => console.log('ISyChat listo en la computadora.'));

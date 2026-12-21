@@ -26,6 +26,7 @@ SOFTWARE.
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>ISyMusic</title>
 <style>
+:where(html,body,body *){touch-action:manipulation}
 :root{background:transparent;--ink:#171717;--dim:#616161;--line:#0002;--signal:#08734a;--inverse:white}
 @media(prefers-color-scheme:dark){:root:not([data-theme=light]){--ink:#f5f5f5;--dim:#aeaeae;--line:#ffffff30;--signal:#6ce5af;--inverse:black}}
 :root[data-theme=dark]{--ink:#f5f5f5;--dim:#aeaeae;--line:#ffffff30;--signal:#6ce5af;--inverse:black}
@@ -84,7 +85,7 @@ ins{color:var(--signal);text-decoration:none;font-weight:600}del{color:var(--dim
 .sourcebox input{width:19px;margin:0;accent-color:var(--ink)}
 @media(max-width:425px){.release{gap:12px}.track .index{width:14px}.trackinfo{font-size:13px}.dest button{padding:7px 11px}}
 
-header,#panel>small,.track button[aria-label^="Elegir copia"]{display:none}
+header,#panel>small,.track button{display:none}
 .dest button{min-height:44px}
 .dest button[aria-pressed="true"]:hover{background:var(--ink)}
 </style></head><body>

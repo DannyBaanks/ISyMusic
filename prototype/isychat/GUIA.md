@@ -1,4 +1,34 @@
-# Probar Discovery con ISyChat
+# ISyChat en Discovery
+
+## Conectar la computadora
+
+En Linux, abre una sesión gráfica con navegador predeterminado, Node 24, Tailscale y la sincronización de ISyMusic ya vinculada. El teléfono debe haber sincronizado al menos una vez. Desde esta carpeta, instala las dependencias del servicio si faltan y arráncalo en una terminal.
+
+```sh
+npm install
+node daemon.mjs
+```
+
+Desde otra terminal habilita la ruta privada en un puerto libre. Mantén el puerto 10443 de sincronización tal como está.
+
+```sh
+tailscale serve --bg --https=10444 http://127.0.0.1:47839
+```
+
+Solo la PWA de `https://dannybaanks.github.io` con el vínculo activo puede solicitar la conexión desde el navegador. No habilites Funnel para este puerto. El servicio lee la identidad del teléfono en `music.sqlite` y deriva una credencial independiente de la clave de vinculación. Mantén privado el directorio `~/.local/share/isymusic-sync/`.
+
+1. En **Discovery → ISyChat**, pulsa **Continuar con ChatGPT**. El navegador se abre en la computadora. El retorno a 127.0.0.1 solo funciona en esa máquina. Si no terminas en cinco minutos, repite el intento.
+2. Autoriza el uso del plan si está disponible. El servicio usa el primer modelo visible de tu cuenta. Las credenciales se guardan en `isychat/profile.json` dentro del directorio privado, con permisos 0600. No pegues direcciones de autorización ni credenciales en un chat.
+3. Vuelve a ISyChat. Con la casilla de compartir activa, pregunta «¿De qué álbum es esta canción?». Solo se permite consultar los datos de la pista elegida. El reproductor funciona localmente con o sin este servicio.
+4. Para desconectar, usa **Cerrar sesión de ChatGPT**. Si la revocación falla, retira el acceso también desde la configuración de ChatGPT. Para detener el servicio en terminal pulsa Ctrl+C. Si se inició como unidad temporal, usa `systemctl --user stop isychat`. Para desactivar únicamente esta ruta usa `tailscale serve --https=10444 off`.
+
+Si ves **Volver a comprobar**, verifica Tailscale, la sincronización del teléfono y que el servicio siga abierto. Si el puerto está ocupado, comprueba `systemctl --user is-active isychat` antes de iniciar otra copia. La unidad temporal dura hasta que termina la sesión del gestor de usuario. Tras reiniciar, vuelve a iniciar el servicio.
+
+## Pruebas de desarrollo
+
+`node --test account.test.mjs` comprueba el retorno local, la firma, los permisos, la renovación y la revocación contra un proveedor simulado. El acceso real requiere el consentimiento del titular y un plan compatible.
+
+### Tarjeta de muestra aislada
 
 ```sh
 node browser.mjs ../../../ISyMCP-cards-live ../../tests/e2e/out/isychat/final.png
@@ -42,6 +72,6 @@ ChatKit thread created and reloaded from memory with album card and action
 
 ## Límites
 
-Los hilos desaparecen al cerrar el proceso. No se han conectado el iPhone ni Tailscale. El inicio de sesión real necesita un identificador persistente del servidor personal, verificación del callback, del token de identidad y de los permisos concedidos. El historial debe aislarse por usuario y volver a enviarse solo con los permisos vigentes. La dirección de retorno 127.0.0.1 corresponde a la computadora que inicia la conexión.
+El hilo de ChatKit de la prueba vive en memoria. La PWA usa su propio diálogo y un historial temporal independiente de ChatGPT.com. Las pruebas simuladas no demuestran que la cuenta tenga acceso al plan.
 
 La prueba de Chrome usa un origen local simulado porque Chrome falló al crear el iframe aislado desde una página sin origen. No hace falta desactivar el aislamiento.

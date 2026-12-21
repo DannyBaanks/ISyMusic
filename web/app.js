@@ -1,4 +1,4 @@
-import { openChatDemo } from './isychat.js';
+import { openChat } from './isychat.js';
 import { prefHeader, prefIndex, filterPrefs } from './settings.js';
 import { createMusicSync, metadata as syncMetadata } from './private-sync.js';
 import { db, saveAudio, loadAudio, deleteAudio, removeAudio, audioBackend, wipeLibraryData, setDbBlockedHandler } from './db.js';
@@ -904,6 +904,22 @@ function playList(ids, start = 0, shuffle = false) {
   const loaded = loadTrack(cur());
   saveSoon();
   return loaded;
+}
+async function playLibraryTrack(id) {
+  if (!S.tracks.has(id)) return false;
+  if (cur()?.id === id && loader.owns(id)) {
+    if (audio.paused) await audio.play();
+  } else if (S.queue.includes(id)) {
+    S.qi = S.queue.indexOf(id);
+    saveSoon();
+    await loadTrack(cur());
+  } else {
+    const next = S.queue.slice();
+    const index = Math.max(0, S.qi + 1);
+    next.splice(index, 0, id);
+    await playList(next, index);
+  }
+  return loader.owns(id) && !audio.paused;
 }
 function next(auto) {
   if (!S.queue.length) return;
@@ -2199,20 +2215,7 @@ const musicSync = createMusicSync({
   },
   execute: async cmd => {
     if (cmd.action === 'play') {
-      if (!S.tracks.has(cmd.trackId)) return false;
-      if (cur()?.id === cmd.trackId && loader.owns(cmd.trackId)) {
-        if (audio.paused) await audio.play();
-      } else if (S.queue.includes(cmd.trackId)) {
-        S.qi = S.queue.indexOf(cmd.trackId);
-        saveSoon();
-        await loadTrack(cur());
-      } else {
-        const next = S.queue.slice();
-        const index = Math.max(0, S.qi + 1);
-        next.splice(index, 0, cmd.trackId);
-        await playList(next, index);
-      }
-      return loader.owns(cmd.trackId) && !audio.paused;
+      return playLibraryTrack(cmd.trackId);
     }
     if (cmd.action === 'favorite' && typeof cmd.value === 'boolean') {
       if (!!cur().fav !== cmd.value) await toggleFav(cmd.trackId);
@@ -2750,7 +2753,7 @@ function mountConstellation() {
 
 function renderDiscovery() {
   let h = `<div class="top"><div class="brand">${EQ(DS.running)} Discovery</div>
-    <button type="button" class="chat-entry" data-act="chatDemo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 1-8 8H4l1.7-3.3A8 8 0 1 1 20 11Z"/><path d="M8 11h2m1 0h2m1 0h2"/></svg>ISyChat <small>Demo</small></button></div><h1>Exploración sonora.</h1>`;
+    <button type="button" class="chat-entry" data-act="openChat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 1-8 8H4l1.7-3.3A8 8 0 1 1 20 11Z"/><path d="M8 11h2m1 0h2m1 0h2"/></svg>ISyChat</button></div><h1>Exploración sonora.</h1>`;
   h += renderConstellationHTML();
   if (!DS.key || !DS.relay) {
     return h + `<div class="group"><div class="it" style="display:block;color:var(--tx2);font-size:14px;line-height:1.55">
@@ -2820,7 +2823,12 @@ document.addEventListener('click', async (e) => {
 });
 document.addEventListener('input', (e) => { if (e.target.matches('[data-dsexp]')) { DS.explore = e.target.value / 100; e.target.nextElementSibling.textContent = e.target.value + '%'; saveDS(); } });
 Object.assign(ACTIONS_EXTRA, {
-  chatDemo: openChatDemo,
+  openChat: () => openChat({
+    list, cur, audio, coverHTML, hydrate, searchKey, norm,
+    playing: id => cur()?.id === id && loader.owns(id) && !audio.paused,
+    play: playLibraryTrack, linked: musicSync.linked,
+    request: (action, data) => musicSync.chat(action, data),
+  }),
   dsConnect: async () => {
     DS.key = $('#dsKey').value.trim(); DS.remember = $('#dsRemember').checked;
     const rel = normalizeRelay($('#dsRelay').value); DS.relay = rel.url || $('#dsRelay').value.trim();

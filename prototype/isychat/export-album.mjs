@@ -17,8 +17,9 @@ process.stdout.write(card.replace('<head>', `<head>
 ${license.trim()}
 -->
 <meta http-equiv="Content-Security-Policy" content="${policy}">`)
+  .replace('<style>', '<style>\n:where(html,body,body *){touch-action:manipulation}')
   .replace('</style>', `
-header,#panel>small,.track button[aria-label^="Elegir copia"]{display:none}
+header,#panel>small,.track button{display:none}
 .dest button{min-height:44px}
 .dest button[aria-pressed="true"]:hover{background:var(--ink)}
 </style>`).replace(/[ \t]+$/gm,'') + '\n');

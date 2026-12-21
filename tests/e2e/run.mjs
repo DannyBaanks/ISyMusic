@@ -254,23 +254,67 @@ try {
     await preview.waitForFunction(() => !!navigator.serviceWorker.controller);
     await chatContext.setOffline(true);
     await preview.tap('[data-tab="discovery"]');
-    await preview.tap('[data-act="chatDemo"]');
+    await preview.tap('[data-act="openChat"]');
     await preview.tap('#isychat .chat-prompt');
     const demo = preview.frameLocator('#isychat iframe');
     await demo.getByRole('heading', {name: 'Mr. Foolish'}).waitFor({timeout: 10000});
     const phoneDest = demo.getByRole('button', {name: 'iPhone', exact: true});
     await phoneDest.tap();
     await demo.locator('.dest button[aria-pressed="true"]').filter({hasText:'iPhone'}).waitFor({timeout: 3000});
-    check('ISyChat muestra el álbum de ejemplo y desactiva el iPhone de prueba',
+    check('ISyChat oculta Play en el ejemplo sin archivo',
       await phoneDest.getAttribute('aria-pressed') === 'true' &&
-      await demo.getByRole('button', {name: /Reproducir en el iPhone/}).isDisabled());
+      await demo.locator('.track button').count() === 1 && await demo.locator('.track button').isHidden());
     await demo.getByRole('button', {name:'Reproductor web'}).tap();
     await shot(preview, '05b-isychat');
     await preview.tap('#isychat .ic');
-    await preview.tap('[data-act="chatDemo"]');
+    await preview.tap('[data-act="openChat"]');
     check('ISyChat conserva el destino al volver a abrirse',
       await demo.getByRole('button', {name:'Reproductor web'}).getAttribute('aria-pressed') === 'true');
+    const chooser = preview.waitForEvent('filechooser', { timeout: 5000 });
+    await preview.tap('#isychat [data-act=import]');
+    await (await chooser).setFiles([join(aud, 'tono-medio.mp3')]);
+    await preview.waitForFunction(() => ISyMusicDebug.tracks() === 1);
+    await preview.tap('[data-act="openChat"]');
+    check('ISyChat evita el zoom por doble toque en el selector y en Play',
+      await preview.evaluate(() => ['.chat-scroll','.chat-play','.chat-pick summary'].every(
+        sel => getComputedStyle(document.querySelector(sel)).touchAction === 'manipulation')));
+    await preview.tap('.chat-play');
+    await preview.waitForFunction(() => !document.querySelector('#audio').paused &&
+      document.querySelector('#audio').currentTime > 0.2, null, {timeout:8000});
+    check('ISyChat reproduce la pista local sin conexión', await preview.isVisible('button[aria-label="Pausar Tono Medio"]'));
+    await preview.tap('.chat-play');
+    await preview.waitForFunction(() => document.querySelector('#audio').paused);
     await preview.tap('#isychat .ic');
+    check('ISyChat pausa el reproductor y cierra el diálogo', !await preview.isVisible('#isychat'));
+    // Exercise consent with a fake host. No login, external requests or real device data.
+    await preview.evaluate(async () => {
+      const { openChat } = await import('./isychat.js');
+      const list = [{title:'Uno', artist:'A', album:'B', id:1, path:'private'}, {title:'Dos', id:2}];
+      window.chatCalls = [];
+      openChat({
+        list:()=>list, cur:()=>list[0], norm:String, searchKey:t=>t.title,
+        playing:()=>false, audio:new Audio(), coverHTML:()=>'', hydrate:()=>{}, linked:()=>true,
+        request:async (action, data) => {
+          if (action === 'status') return {state:'connected'};
+          window.chatCalls.push(data);
+          return {text:'Respuesta de prueba', model:'Prueba'};
+        }
+      });
+    });
+    const input = preview.getByRole('textbox', {name:'Mensaje'});
+    const share = preview.locator('.chat-account input[type=checkbox]');
+    for (const msg of ['Sin datos', 'Con datos']) {
+      if (msg === 'Con datos') await share.check();
+      await input.fill(msg);
+      await preview.tap('.chat-send');
+      await preview.waitForFunction(() => !document.querySelector('.chat-send').disabled);
+    }
+    await preview.tap('.chat-pick summary');
+    await preview.getByRole('button',{name:'Dos',exact:true}).tap();
+    check('ISyChat comparte solo los tres campos autorizados y desmarca al cambiar de canción',
+      !await share.isChecked() && await preview.evaluate(() => !window.chatCalls[0].song &&
+        window.chatCalls[1].history.length === 0 &&
+        JSON.stringify(window.chatCalls[1].song) === JSON.stringify({title:'Uno', artist:'A', album:'B'})));
   } finally {
     await chatContext.close();
   }

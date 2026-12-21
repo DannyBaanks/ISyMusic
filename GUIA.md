@@ -10,11 +10,13 @@ Elige **V → Mostrar FPS**. Espera un par de segundos. El contador muestra por 
 
 Para comparar, usa la misma canción y calidad, prueba **Cristal líquido** y **Cromo** y toca la portada. Con **V → Ocultar FPS** se apaga el contador. La app recuerda la elección en ese dispositivo.
 
-## Probar ISyChat
+## Escuchar y preguntar en ISyChat
 
-Abre **Discovery → ISyChat · Demo**, arriba a la derecha. Toca **¿De qué álbum es In The Zone?** para ver la tarjeta de *Mr. Foolish*. Alterna entre **iPhone** y **Reproductor web**. Si cierras la demo con la X y vuelves a abrirla, conserva el destino hasta que recargues la aplicación.
+Abre **Discovery → ISyChat**. Pulsa ▶ para escuchar la canción en este dispositivo. Puedes pausar, buscar otra con **Elegir otra canción** o cerrar la ventana y seguir escuchando en el minirreproductor. Funciona sin conexión y sin cuenta. Si la biblioteca está vacía, toca **Importar música** y elige un archivo de audio. La tarjeta de ejemplo solo enseña cómo se ve un álbum.
 
-Es una prueba de la interfaz con una canción de ejemplo. Funciona sin configurar NVIDIA ni iniciar sesión. El iPhone de la tarjeta figura como desconectado a propósito. La demo no reproduce audio, no consulta tu biblioteca ni envía mensajes a GPT.
+Para conversar con GPT, conecta tu computadora en **Ajustes → Mis dispositivos** y activa Tailscale en ambos dispositivos. Con el [servicio de ISyChat](prototype/isychat/GUIA.md) activo, pulsa **Continuar con ChatGPT** y acepta el acceso en el navegador de tu computadora. Regresa a ISyChat para escribir. El acceso al plan depende de tu cuenta y las consultas consumen uso de ese plan.
+
+ISyChat incluye tu pregunta y hasta ocho mensajes anteriores de esta ventana. Marca **Compartir título, artista y álbum con GPT** para consultar la canción seleccionada. El audio y la portada se quedan en el dispositivo. Cambiar de canción desmarca la casilla y empieza una conversación nueva. Cerrar la ventana descarta la conversación. Para desconectar la cuenta, pulsa **Cerrar sesión de ChatGPT**.
 
 ## Explorar géneros en Discovery
 

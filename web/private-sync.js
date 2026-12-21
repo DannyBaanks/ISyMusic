@@ -2,7 +2,7 @@ import { describeTrack, thumbnail, applyEdit } from './catalog-sync.js';
 import { scanPair } from './pair-camera.js';
 
 // Only metadata explicitly selected below leaves the PWA. Audio, paths,
-// covers, external API credentials and discovery prompts stay on the phone.
+// covers and external API credentials stay on the phone. ISyChat uses a separate opt-in request.
 const settingsKey = 'musicSync.v1';
 const deviceKey = 'musicSync.device';
 const eventPrefix = 'musicPlay|';
@@ -222,5 +222,26 @@ export function createMusicSync({ db, tracks, current, stats, execute, notify, d
     db.put('kv', { event, at: Date.now(), track: metadata(t) }, eventPrefix + event)
       .then(() => schedule()).catch(() => notify('No se pudo guardar la escucha pendiente'));
   }
-  return { start, section, linked: () => !!config, action, played, dirty, wake: () => schedule() };
+  async function chat(action, data = {}) {
+    const cfg = config;
+    if (!cfg || !parsePair(cfg.url + ' ' + cfg.key)) throw Error('PAIR');
+    const bytes = new TextEncoder();
+    const key = await crypto.subtle.importKey('raw', bytes.encode(cfg.key),
+      { name:'HMAC', hash:'SHA-256' }, false, ['sign']);
+    const signed = await crypto.subtle.sign('HMAC', key, bytes.encode('ISyChat/v1/' + cfg.device));
+    const token = Array.from(new Uint8Array(signed), b => b.toString(16).padStart(2,'0')).join('');
+    const endpoint = new URL(cfg.url);
+    endpoint.port = '10444';
+    endpoint.pathname = '/' + action;
+    if (config !== cfg) throw Error('PAIR');
+    const res = await fetch(endpoint, {
+      method:'POST', credentials:'omit', redirect:'error', cache:'no-store', referrerPolicy:'no-referrer',
+      signal: AbortSignal.timeout(action === 'ask' ? 110000 : 15000),
+      headers:{ Authorization:'Bearer ' + token, 'Content-Type':'application/json' },
+      body:JSON.stringify(data),
+    });
+    if (!res.ok || config !== cfg) throw Error(String(res.status));
+    return res.json();
+  }
+  return { start, section, chat, linked: () => !!config, action, played, dirty, wake: () => schedule() };
 }
