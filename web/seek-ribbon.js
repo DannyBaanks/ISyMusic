@@ -122,6 +122,35 @@ export function clockWatchStep(s, { now, playing, open, uiSeeking, dragging, las
   return out;
 }
 
+// En iOS el audio puede seguir sonando aunque currentTime devuelva durante segundos
+// el mismo valor. Solo estimamos la presentación. Nunca movemos el audio ni guardamos
+// esa estimación en la biblioteca. La siguiente lectura distinta siempre tiene prioridad.
+export function createDisplayClock(media, now = () => performance.now()) {
+  let running = false, anchor = 0, since = 0, estimated = false;
+  function reset() {
+    anchor = media.currentTime || 0;
+    since = now();
+    estimated = false;
+  }
+  media.addEventListener('playing', () => { running = true; reset(); });
+  for (const type of ['loadstart', 'emptied', 'waiting', 'pause', 'ended', 'error']) {
+    media.addEventListener(type, () => { running = false; reset(); });
+  }
+  for (const type of ['seeking', 'seeked', 'ratechange']) media.addEventListener(type, reset);
+  function read() {
+    const t = media.currentTime || 0;
+    if (t !== anchor || !running || media.paused || media.ended || media.seeking ||
+        media.readyState < 3 || !(media.playbackRate > 0) || !Number.isFinite(media.duration)) {
+      reset();
+      return t;
+    }
+    const elapsed = (now() - since) / 1000;
+    estimated = elapsed >= 1.5;
+    return estimated ? Math.min(media.duration, t + elapsed * media.playbackRate) : t;
+  }
+  return { read, get estimated() { return estimated; } };
+}
+
 export function createSeekRibbon({ root, input, getPeaks, getProgress, getDuration, getSignal, getPulse, isPlaying = () => false, onScrub, onCommit, reducedMotion = false }) {
   const canvas = document.createElement('canvas');
   canvas.className = 'ribbon-canvas';

@@ -28,6 +28,7 @@
 // En calidad Minimalista, en el ambiente Portada (fondo a pantalla completa) o sin programa no hace
 // nada y la portada DOM se ve como siempre.
 
+import { createRelief } from './cover-relief.js';
 import { createBeatFollower } from './pulse.js';
 import { createPhotoSmoke } from './photo-smoke.js';
 
@@ -419,12 +420,36 @@ export function createCoverFx({ art, cover, surface, getSignal = () => null, get
     m.globalCompositeOperation = 'destination-in'; m.drawImage(t, 0, 0);
     return metal;
   }
-  // La luz del relieve se pinta en una rejilla HG×HG y se escala con suavizado: brillos y sombras
-  // continuos, sin cuadritos.
-  let shadeCan = null, shadeCtx = null, shadeImg = null;
+  // La simulación no depende del renderer. Una sola malla interpola la
+  // refracción entre las muestras, sin los cortes de los mosaicos originales.
+  const sin = new Float32Array(HG), cos = new Float32Array(HG);
+  const freq = 3 * Math.PI / (HG - 1);
+  for (let i = 0; i < HG; i++) { sin[i] = Math.sin(i * freq); cos[i] = Math.cos(i * freq); }
+  let relief, fallbackSlopes, shadeCan, shadeCtx, shadeImg;
   function drawHeight(src, sig, metalMode) {
+    if (relief === undefined) {
+      try { relief = createRelief(canvas, HG); } catch { relief = null; }
+    }
+    const slopes = relief?.slopes || (fallbackSlopes ??= new Float32Array(2 * HG * HG));
+    const bass = sig?.bass || 0;
+    const a = metalMode && bass > 0.02 ? bass * 0.05 * Math.sin(performance.now() * 0.0052) * freq : 0;
+    for (let y = 0; y < HG; y++) for (let x = 0; x < HG; x++) {
+      const i = x + y * HG;
+      slopes[2*i] = (hh[x < HG-1 ? i+1 : i] - hh[x ? i-1 : i]) * 0.5 + a * cos[x] * sin[y];
+      slopes[2*i+1] = (hh[y < HG-1 ? i+HG : i] - hh[y ? i-HG : i]) * 0.5 + a * sin[x] * cos[y];
+    }
+    if (relief) {
+      try {
+        if (relief.draw(src, box, radius, metalMode)) { stats.relief = 'gl'; return; }
+      } catch { /* El lienzo 2D sigue disponible si WebKit rechaza la textura. */ }
+      relief.canvas.remove();
+      relief = null;
+    }
+    stats.relief = '2d';
+    drawHeight2D(src, slopes, metalMode);
+  }
+  function drawHeight2D(src, slopes, metalMode) {
     const { x: bx, y: by, s } = box, cell = s / (HG - 1), sc = src.width / s;
-    const ph = performance.now() / 1000, bass = sig?.bass || 0;
     if (!shadeCan) { shadeCan = document.createElement('canvas'); shadeCan.width = shadeCan.height = HG; shadeCtx = shadeCan.getContext('2d'); shadeImg = shadeCtx.createImageData(HG, HG); }
     const px = shadeImg.data;
     ctx.save();
@@ -434,13 +459,7 @@ export function createCoverFx({ art, cover, surface, getSignal = () => null, get
     let any = false;
     for (let y = 0; y < HG; y++) for (let x = 0; x < HG; x++) {
       const i = x + y * HG, p = i * 4;
-      const xl = x > 0 ? i - 1 : i, xr = x < HG - 1 ? i + 1 : i, yu = y > 0 ? i - HG : i, yd = y < HG - 1 ? i + HG : i;
-      let gx = (hh[xr] - hh[xl]) / 2, gy = (hh[yd] - hh[yu]) / 2;
-      if (metalMode && bass > 0.02) { // ondas estacionarias con los graves
-        const u = x / (HG - 1), v = y / (HG - 1), a = bass * 0.05 * Math.sin(ph * 5.2) * 3 * Math.PI / (HG - 1);
-        gx += a * Math.cos(u * 3 * Math.PI) * Math.sin(v * 3 * Math.PI);
-        gy += a * Math.sin(u * 3 * Math.PI) * Math.cos(v * 3 * Math.PI);
-      }
+      const gx = slopes[i * 2], gy = slopes[i * 2 + 1];
       const shade = -(gx * 0.55 + gy * 0.83) * (metalMode ? 6 : 4);
       if (shade > 0) { px[p] = px[p + 1] = px[p + 2] = 255; px[p + 3] = Math.min(255, (metalMode ? shade * shade * 2.2 : shade) * 150); }
       else { px[p] = px[p + 1] = px[p + 2] = metalMode ? 0 : 10; px[p + 3] = Math.min(200, -shade * 110); }
@@ -762,6 +781,8 @@ export function createCoverFx({ art, cover, surface, getSignal = () => null, get
     const next = prog && field?.image ? fxModeFor(env, getQuality()) : null;
     if (next !== mode) {
       mode = next; stats.mode = mode;
+      stats.relief = null;
+      if (relief) relief.canvas.hidden = true;
       if (awake) { awake.fill(0); ox.fill(0); oy.fill(0); vx.fill(0); vy.fill(0); free.fill(0); }
       if (disp) { disp.fill(0); dvel.fill(0); }
       hh.fill(0); hv.fill(0); amp.fill(0); avel.fill(0); lavg.fill(0); arcs.length = 0; charge = 0;

@@ -118,7 +118,9 @@ try {
   // ---------- 3. reproducción convencional ----------
   await page.click('.row[data-play] >> text=Tono Grave'); await page.waitForFunction(() => { const a = document.querySelector('#audio'); return a.currentTime > 0.3 && !a.paused; }, null, { timeout: 10000 });
   check('reproduce M4A sintético (modo directo)', true, await dbg(() => ISyMusicDebug.engine()));
-  await page.click('#mini'); await settle(700); await shot(page, '02-reproductor');
+  await page.tap('#mini button.mini-open .t'); await settle(700);
+  check('un toque sobre el título del mini abre el reproductor', await page.isVisible('#player.open'));
+  await shot(page, '02-reproductor');
   // Motor visual: el pulso se calcula del audio real (sin Web Audio en vivo) y mueve fondo y bola.
   await page.waitForFunction(() => ISyMusicDebug.visual().pulse, null, { timeout: 15000 }).catch(() => {});
   await settle(2500);
@@ -144,6 +146,11 @@ try {
   check('portada existente: conserva sus bytes y no se sustituye por el logo', REAL_COVER.hasCover && REAL_COVER.real && !REAL_COVER.replacedByLogo, JSON.stringify(REAL_COVER));
   // Portada-materia: en cada ambiente la carátula está hecha de su física, anima y responde al toque.
   const FXMODES = { liquid_crystal: 'water', obsidian: 'shards', plasma: 'charge', procedural_smoke: 'smoke', deep_space: 'orbit', chrome: 'mercury', sound_spectrum: 'spectrum', editorial_minimal: 'litho' };
+  await page.click('#player [data-act=pMenu]');
+  await page.click('#player [data-act=fps]');
+  await page.waitForFunction(() => ISyMusicDebug.visual().fps !== null);
+  check('FPS distingue Portada sin motor de una animación a cero', await dbg(() =>
+    ISyMusicDebug.visual().fps.cover === null && !document.querySelector('.p-fps').hidden));
   const fxBad = [];
   for (const [env, mode] of Object.entries(FXMODES)) {
     await page.evaluate((id) => document.querySelector(`#player .p-env-dock [data-vis-env=${id}]`).click(), env); await settle(500);
@@ -154,6 +161,13 @@ try {
     // fija: se espera a que la materia avance tras el toque antes de medir, con tope.
     await page.waitForFunction((f) => ISyMusicDebug.visual().coverFx.frames > f, a.frames, { timeout: 5000 }).catch(() => {});
     const b = await dbg(() => ISyMusicDebug.visual().coverFx);
+    if (env === 'liquid_crystal') {
+      await page.waitForFunction(() => ISyMusicDebug.visual().fps?.cover > 0);
+      check('FPS mide la portada y el fondo activos', await dbg(() => ISyMusicDebug.visual().fps.stage > 0));
+      await page.click('#player [data-act=pMenu]');
+      await page.click('#player [data-act=fps]');
+      check('desactivar FPS apaga el contador', await dbg(() => document.querySelector('.p-fps').hidden && !ISyMusicDebug.visual().fps));
+    }
     await shot(page, `02d-materia-${env}`);
     if (a.mode !== mode || b.frames <= a.frames || b.touches <= a.touches) fxBad.push({ env, a: [a.mode, a.frames, a.touches], b: [b.frames, b.touches] });
   }
@@ -257,6 +271,35 @@ try {
   await tab('library'); await page.click('[data-seg=artists]').catch(() => {}); await settle(300);
   check('editar: agrupado por artista actualizado', await page.isVisible('text=Tino El Pingüino'));
   await page.click('[data-seg=songs]').catch(() => {}); await settle(300);
+
+  // La tira se reconstruye tras cada toque. La opción seleccionada debe quedar a la vista.
+  for (const seg of ['folders', 'favs', 'songs']) {
+    await page.click('[data-seg=' + seg + ']');
+    await page.waitForSelector('[data-seg=' + seg + '].on');
+    check('Biblioteca mantiene visible ' + seg, await dbg(() => {
+      const chip = document.querySelector('[data-seg].on');
+      const rect = chip.getBoundingClientRect(), strip = chip.parentElement.getBoundingClientRect();
+      return rect.left >= strip.left && rect.right <= strip.right && chip.getAttribute('aria-pressed') === 'true';
+    }));
+  }
+  await tab('search');
+  await page.fill('#q', 'Pingüino');
+  await page.click('#results [data-open=artist]');
+  await page.click('[data-act=back]');
+  await page.waitForSelector('#results [data-open=artist]');
+  check('Volver desde artista recupera Buscar y la consulta', await page.inputValue('#q') === 'Pingüino');
+  await page.fill('#q', ''); await settle(150);
+  await tab('home');
+  await page.click('#mini [data-act=toggle]');
+  const statusMatches = () => {
+    const paused = document.querySelector('#audio').paused;
+    return document.querySelector('.atelier-kicker').textContent === (paused ? 'EN PAUSA' : 'SONANDO AHORA');
+  };
+  await settle(200);
+  check('Inicio refleja el cambio de reproducción', await dbg(statusMatches));
+  await page.click('#mini [data-act=toggle]'); await settle(250);
+  check('Inicio recupera el estado al alternar de nuevo', await dbg(statusMatches));
+  await tab('library');
 
   // ---------- 5b. Constelación sonora 3D (Discovery) ----------
   await tab('discovery'); await settle(900);
@@ -599,10 +642,22 @@ try {
       for (const env of ['liquid_crystal', 'sound_spectrum', 'procedural_smoke', 'editorial_minimal']) {
         await page.evaluate((id) => document.querySelector(`#player .p-env-dock [data-vis-env="${id}"]`).click(), env);
         await settle(350);
-        const S = await dbg(() => {
+        const S = await dbg(async () => {
           const c = document.querySelector('.p-cover-fx'), r = c.getBoundingClientRect(), cover = document.querySelector('.p-cover').getBoundingClientRect();
-          const pixels = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
-          // Une sonde en píxeles del lienzo, no solamente su caja CSS: el agua debe pintar ambos bordes.
+          // Muestrea la capa que contiene la foto, incluida la malla WebGL antes de que el navegador la componga.
+          const mesh = document.querySelector('.p-cover-relief:not([hidden])');
+          const probe = document.createElement('canvas');
+          probe.width = c.width; probe.height = c.height;
+          const ctx = probe.getContext('2d');
+          if (mesh) {
+            const start = ISyMusicDebug.visual().coverFx.frames;
+            const deadline = performance.now() + 4000;
+            while (ISyMusicDebug.visual().coverFx.frames === start && performance.now() < deadline)
+              await new Promise(requestAnimationFrame);
+            const m = mesh.getBoundingClientRect();
+            ctx.drawImage(mesh, (m.x-r.x)*c.width/r.width, (m.y-r.y)*c.height/r.height, m.width*c.width/r.width, m.height*c.height/r.height);
+          } else ctx.drawImage(c, 0, 0);
+          const pixels = ctx.getImageData(0, 0, c.width, c.height).data;
           let left = 0, right = 0;
           for (let y = 0; y < c.height; y++) { if (pixels[(y * c.width) * 4 + 3]) left++; if (pixels[(y * c.width + c.width - 1) * 4 + 3]) right++; }
           const ancestors = []; for (let p = c.parentElement; p; p = p.parentElement) ancestors.push(p.className || p.id || p.tagName);

@@ -1,6 +1,20 @@
 # ISyMusic — usar el reproductor
 
-Abre una canción y toca el minirreproductor. Para cambiar el ambiente, toca el **icono de dos deslizadores de arriba a la derecha**, junto a los tres puntos.
+Abre una canción y toca el minirreproductor. Para cambiar el ambiente, toca el **icono de dos deslizadores de arriba a la derecha**, junto al icono de pantalla completa.
+
+La **V de arriba a la izquierda** abre las opciones del reproductor. Desde ahí puedes elegir el color, consultar la canción, abrir la cola y volver del modo inmersivo.
+
+## Medir la fluidez
+
+Elige **V → Mostrar FPS**. Espera un par de segundos. El contador muestra por separado cuántos cuadros dibujan la portada y el fondo cada segundo. Un guion indica que ese motor no está activo. No mide los cuadros que llega a presentar la pantalla.
+
+Para comparar, usa la misma canción y calidad, prueba **Cristal líquido** y **Cromo** y toca la portada. Con **V → Ocultar FPS** se apaga el contador. La app recuerda la elección en ese dispositivo.
+
+## Al volver del Centro de control
+
+Si el reproductor del sistema abre otra app, vuelve a ISyMusic desde su icono o el selector de apps. Evita reinstalar la PWA para cambiar su orden. La biblioteca se guarda en el dispositivo.
+
+Si el audio sigue en marcha y el navegador deja de comunicar la posición, **≈** indica que el tiempo visible es aproximado. La onda y los efectos siguen esa estimación hasta que llega una posición nueva. El audio y la posición guardada conservan el reloj del navegador.
 
 La biblioteca se conserva al cambiar de ambiente. No uses «Quitar de la biblioteca» para cerrar un menú.
 

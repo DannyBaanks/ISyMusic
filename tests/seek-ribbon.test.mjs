@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { resamplePeaks, findSections, snapToSection, nextSectionStart, scrubRate, stringStep, pluck, clockWatchStep } from '../web/seek-ribbon.js';
+import { resamplePeaks, findSections, snapToSection, nextSectionStart, scrubRate, stringStep, pluck, clockWatchStep, createDisplayClock } from '../web/seek-ribbon.js';
 
 test('cinta: remuestreo suave conserva extremos y rango', () => {
   const r = resamplePeaks([0.2, 0.8, 0.4, 1], 31);
@@ -81,4 +81,28 @@ test('reloj: suelta el modo arrastre si nadie arrastra y avisa una vez si suena 
   assert.ok(![1, 2, 3, 4].some(() => clockWatchStep(p, { ...st, playing: false }).stalled));
   const l = { lastT: 0, still: 0 };
   assert.ok(![1, 2, 3, 4].some(() => clockWatchStep(l, { ...st, readyState: 2 }).stalled));
+});
+
+test('reloj visual: el audio manda tras un atasco, espera, pausa, salto o cambio de pista', () => {
+  const media = Object.assign(new EventTarget(), { currentTime: 11, paused: false, readyState: 4, playbackRate: 1, duration: 80 });
+  let now = 0;
+  const clock = createDisplayClock(media, () => now);
+  const fire = type => media.dispatchEvent(new Event(type));
+  fire('play'); now += 4000; assert.equal(clock.read(), 11);
+  fire('playing'); now += 500; assert.equal(clock.read(), 11);
+  now += 2500; assert.equal(clock.read(), 14);
+  assert.equal(clock.estimated, true);
+  assert.equal(media.currentTime, 11);
+  media.currentTime = 13; assert.equal(clock.read(), 13);
+  assert.equal(clock.estimated, false);
+  media.seeking = true; now += 5000; assert.equal(clock.read(), 13);
+  media.seeking = false; fire('seeked'); now += 2000; assert.equal(clock.read(), 15);
+  media.readyState = 2; now += 2000; assert.equal(clock.read(), 13);
+  media.readyState = 4;
+  for (const type of ['waiting', 'pause', 'ended', 'error', 'emptied', 'loadstart']) {
+    fire('playing'); fire(type); now += 3000; assert.equal(clock.read(), 13);
+  }
+  media.currentTime = 0; media.playbackRate = 2; fire('playing');
+  now += 2000; assert.equal(clock.read(), 4);
+  now += 60000; assert.equal(clock.read(), 80);
 });

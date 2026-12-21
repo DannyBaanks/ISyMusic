@@ -47,6 +47,8 @@ test('Claves de almacenamiento con prefijo propio (mismo origen github.io)', () 
 
 test('Manifest relativo al base path de Pages', () => {
   const m = JSON.parse(readFileSync('web/manifest.webmanifest', 'utf8'));
+  const base = new URL('https://dannybaanks.github.io/ISyMusic/manifest.webmanifest');
+  assert.equal(new URL(m.id, base.origin).href, new URL(m.start_url, base).href);
   assert.equal(m.start_url, './'); assert.equal(m.scope, './'); assert.equal(m.name, 'ISyMusic');
 });
 

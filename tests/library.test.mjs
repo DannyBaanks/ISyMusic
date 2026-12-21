@@ -1,7 +1,7 @@
 // Importación consistente, caché de MusicBrainz y preservación de metadatos del usuario.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createExclusive, commitTrack } from '../web/importer.js';
+import { createExclusive, commitTrack, hasSpace } from '../web/importer.js';
 import { createMbCache, cachedIdentify, mbKey, TTL } from '../web/mb-cache.js';
 import { mergeMatch, sleep, mbFetch, identify } from '../web/enrich.js';
 
@@ -84,4 +84,13 @@ test('enriquecimiento: respeta 1 req/s y Retry-After en 503', async () => {
   assert.ok(times[1] - times[0] >= 2900, `reintento esperó ${times[1] - times[0]} ms`);
   const t0 = Date.now(); await mbFetch('/x', undefined, async () => ({ ok: true, status: 200, json: async () => ({}) }));
   assert.ok(Date.now() - t0 >= 1000, 'separación mínima entre peticiones');
+});
+
+test('la cuota opcional no bloquea IndexedDB y respeta el margen cuando hay datos', async () => {
+  for (const storage of [undefined, {}, { estimate: async () => { throw new Error('denegado'); } }]) {
+    assert.equal(await hasSpace(storage, 100), true);
+  }
+  const storage = { estimate: async () => ({ usage: 900, quota: 1000 }) };
+  assert.equal(await hasSpace(storage, 100), false);
+  assert.equal(await hasSpace(storage, 90), true);
 });
