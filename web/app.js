@@ -1,3 +1,4 @@
+import { prefHeader, prefIndex, filterPrefs } from './settings.js';
 import { createMusicSync, metadata as syncMetadata } from './private-sync.js';
 import { db, saveAudio, loadAudio, deleteAudio, removeAudio, audioBackend, wipeLibraryData, setDbBlockedHandler } from './db.js';
 import { readMeta, genreIndex, genreKey, genreNames } from './meta.js';
@@ -393,7 +394,7 @@ function renderHome() {
   const hour = new Date().getHours();
   const hi = hour < 6 ? 'Buenas noches' : hour < 13 ? 'Buenos días' : hour < 20 ? 'Buenas tardes' : 'Buenas noches';
   const envObj = PLAYER_ENVIRONMENTS.find((x) => x.id === S.vis.environment) || PLAYER_ENVIRONMENTS[0];
-  let h = `<div class="top"><div class="brand">${EQ(!audio.paused && !!cur())} ISyMusic</div><button class="chip-pill" data-tab-jump="settings" aria-label="Cambiar ambiente visual">${esc(envObj.name)}</button></div><h1>${hi}</h1>${importBanner()}`;
+  let h = `<div class="top"><div class="brand">${EQ(!audio.paused && !!cur())} ISyMusic</div><button class="chip-pill" data-pref="look" aria-label="Cambiar ambiente visual">${esc(envObj.name)}</button></div><h1>${hi}</h1>${importBanner()}`;
   if (!all.length) return h + emptyLib();
   const lead = cur() || S.tracks.get(S.history[0]) || sorted(all, 'added')[0];
   if (lead) h += homeHero(lead);
@@ -497,90 +498,149 @@ function renderResults() {
   hydrate(box);
 }
 
+const settingLinks = { control:'assistant', extended:'assistant', write:'assistant', imports:'downloads', devices:'sync', updates:'updates' };
+function readSettingLink() {
+  const target = location.hash.match(/^#ajustes\/(control|extended|write|imports|devices|updates)$/)?.[1];
+  if (!target) return false;
+  S.tab = 'settings';
+  S.sub = { pref:settingLinks[target], target };
+  history.replaceState(history.state, '', location.pathname + location.search);
+  return true;
+}
+window.addEventListener('hashchange', () => { if (readSettingLink()) render(); });
+function openPref(pref) {
+  S.sub = { pref, prev:S.tab === 'settings' ? S.sub : null, top:S.tab === 'settings' ? view.scrollTop : 0,
+    query:view.querySelector('[data-pref-search]')?.value || '' };
+  S.tab = 'settings';
+  return render().then(() => view.querySelector('.prefs h1')?.focus({preventScroll:true}));
+}
+async function backPref() {
+  const { prev, top, query, pref } = S.sub;
+  S.sub = prev || null;
+  await render();
+  const input = view.querySelector('[data-pref-search]');
+  if (input && query) { input.value = query; filterPrefs(view, norm); }
+  view.scrollTop = top || 0;
+  view.querySelector('[data-pref="'+pref+'"]')?.focus({preventScroll:true});
+}
+view.addEventListener('input', e => {
+  if (e.target.matches('[data-pref-search]')) filterPrefs(view, norm);
+});
 async function renderSettings() {
-  const all = list();
-  const used = all.reduce((a, t) => a + (t.size || 0), 0);
-  let est = {}, persisted = false;
-  try { est = await navigator.storage.estimate(); persisted = await navigator.storage.persisted?.(); } catch {}
-  const backend = await audioBackend();
-  const pct = est.quota ? Math.min(100, (est.usage / est.quota) * 100) : 0;
-  const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
-  const dups = findDupes();
-  const curEnv = PLAYER_ENVIRONMENTS.find((x) => x.id === S.vis.environment) || PLAYER_ENVIRONMENTS[0];
-  const curQual = QUALITY_TIERS[S.vis.quality] || QUALITY_TIERS.dynamic;
-  return `<h1>Ajustes</h1>${importBanner()}
-  <div class="gtitle">Identidad visual y atmósfera</div>
+  const key = S.sub?.pref;
+  const update = describeUpdate(updater.st, BUILD);
+  if (!key) return `<div class="prefs">${importBanner()}${prefIndex({linked:musicSync.linked(), update:update.canApply, pending:E.review.length})}</div>`;
+  const page = content => `<div class="prefs pref-detail" data-pref-page="${key}">${prefHeader(key,S.sub.prev?.pref)}${importBanner()}${content}</div>`;
+  switch (key) {
+    case 'sync':
+    case 'downloads': return page(musicSync.section(key));
+    case 'assistant': return page(`${musicSync.section(key)}
+      <div class="gtitle">Recomendaciones</div><div class="group">
+      <button class="it" data-tab-jump="discovery"><b>Abrir Discovery</b><span>${DS.key && DS.relay ? 'Ver sugerencias' : 'Configurar'} ›</span></button></div>
+      <p>Discovery recomienda música con los datos que decidas compartir. Se configura por separado de ChatGPT.</p>`);
+    case 'privacy': return page(`<div class="group">
+      <button class="it pref-switch" role="switch" aria-checked="${!DS.statsOff}" data-act="dsStats"><div><b>Registrar mis escuchas</b><small>Guarda lo que escuchas para tus estadísticas. Si vinculas tu PC, también recibe las nuevas escuchas.</small></div><i></i></button>
+      </div>${musicSync.section(key)}
+      <div class="gtitle">Discovery</div><div class="group"><button class="it" data-tab-jump="discovery"><b>Revisar historial y acceso</b><span>Discovery ›</span></button></div>`);
+    case 'playback': return page(`<div class="group">
+      <button class="it pref-switch" role="switch" aria-checked="${S.shuffle}" data-order><div><b>Orden aleatorio</b><small>Mezcla el orden de la cola actual.</small></div><i></i></button></div>
+      <div class="gtitle">Repetir</div><div class="group">
+      ${Object.entries({off:'No repetir',all:'Toda la cola',one:'La canción actual'}).map(([id,text]) => `<button class="it" data-repeat="${id}" aria-pressed="${S.repeat===id}">${text}<span>${S.repeat===id?'✓':''}</span></button>`).join('')}
+      </div><p>Usa los botones de volumen de tu dispositivo para ajustar el sonido.</p>${FEATURES.dsp ? eqHTML() : ''}`);
+    case 'youtube': return page(YT.renderSettingsGroup());
+    case 'look': {
+      const curEnv = PLAYER_ENVIRONMENTS.find(x => x.id === S.vis.environment) || PLAYER_ENVIRONMENTS[0];
+      const curQual = QUALITY_TIERS[S.vis.quality] || QUALITY_TIERS.dynamic;
+      return page(`
   <div class="group vis-settings">
     <div class="it" style="display:block">
-      <div class="vis-sec-head"><b>Dirección artística</b><span>${esc(VISUAL_DIRECTIONS[S.vis.direction]?.name || 'Atelier Cinético')}</span></div>
-      <div class="vis-dir-grid" role="radiogroup" aria-label="Dirección artística">
-        ${Object.values(VISUAL_DIRECTIONS).map((d) => `<button type="button" class="vis-dir-card ${S.vis.direction === d.id ? 'on' : ''}" data-vis-dir="${d.id}">
+      <div class="vis-sec-head"><b>Colores de la app</b><span>${esc(VISUAL_DIRECTIONS[S.vis.direction]?.name || 'Atelier Cinético')}</span></div>
+      <div class="vis-dir-grid" role="group" aria-label="Colores de la app">
+        ${Object.values(VISUAL_DIRECTIONS).map((d) => `<button type="button" class="vis-dir-card ${S.vis.direction === d.id ? 'on' : ''}" aria-pressed="${S.vis.direction === d.id}" data-vis-dir="${d.id}">
           <span class="vis-swatches"><i style="background:${d.bg}"></i><i style="background:${d.accent}"></i><i style="background:${d.accent2}"></i></span>
           <b>${esc(d.name)}</b>
-          <small>${esc(d.tagline)}</small>
+          <small>${{kinetica:'Grafito y naranja cálido',editorial:'Tonos tierra y esquinas rectas',cosmos:'Gris frío y bordes redondeados'}[d.id]}</small>
         </button>`).join('')}
       </div>
     </div>
     <div class="it" style="display:block">
-      <div class="vis-sec-head"><b>Ambiente del reproductor</b><span>${esc(curEnv.name)}</span></div>
+      <div class="vis-sec-head"><b>Fondo al reproducir</b><span>${esc(curEnv.name)}</span></div>
       <div class="chips" style="margin:8px 0 6px;padding:0">
         ${PLAYER_ENVIRONMENTS.map((e) => `<button type="button" class="chip env-chip ${S.vis.environment === e.id ? 'on' : ''}" aria-pressed="${S.vis.environment === e.id}" data-vis-env="${e.id}">${envGlyphSVG(e.id)}${esc(e.name)}</button>`).join('')}
       </div>
-      <div class="sub">${esc(curEnv.description)}<br><span style="color:var(--tx3)">Toque: ${esc(curEnv.touch)} · Audio: ${esc(curEnv.audio)}</span></div>
+      <div class="sub">${{
+        cover_wall:'La portada se mueve suavemente al ritmo de la música.',
+        liquid_crystal:'Toca la portada para crear ondas de agua.',
+        obsidian:'Toca el vitral para abrir grietas de luz.',
+        plasma:'Las líneas de luz se curvan hacia tu dedo.',
+        procedural_smoke:'Toca el fondo para soltar tinta y chispas del color de la portada.',
+        deep_space:'Toca el fondo para poner planetas en órbita.',
+        chrome:'Cada toque deja una huella en el metal líquido.',
+        sound_spectrum:'Desliza el dedo para cambiar el rumbo de los trazos.',
+        editorial_minimal:'La portada se convierte en un relieve de líneas elásticas.',
+      }[curEnv.id] || esc(curEnv.description)}</div>
     </div>
     <div class="it" style="display:block">
-      <div class="vis-sec-head"><b>Calidad visual y consumo</b><span>${esc(curQual.name)}${S.vis.qualityAuto ? ' · Auto' : ''}</span></div>
+      <div class="vis-sec-head"><b>Efectos y batería</b><span>${esc(curQual.name)}${S.vis.qualityAuto ? ' · Auto' : ''}</span></div>
       <div class="chips" style="margin:8px 0 6px;padding:0">
-        ${Object.values(QUALITY_TIERS).map((q) => `<button type="button" class="chip ${S.vis.quality === q.id ? 'on' : ''}" data-vis-qual="${q.id}">${esc(q.name)}</button>`).join('')}
+        ${Object.values(QUALITY_TIERS).map((q) => `<button type="button" class="chip ${S.vis.quality === q.id ? 'on' : ''}" aria-pressed="${S.vis.quality === q.id}" data-vis-qual="${q.id}">${esc(q.name)}</button>`).join('')}
       </div>
-      <div class="sub">${esc(curQual.description)} Se pausa automáticamente en segundo plano o con pantalla bloqueada.</div>
+      <div class="sub">${{minimal:'Ahorra batería con un fondo sencillo.',dynamic:'Equilibra movimiento y consumo de batería.',immersive:'Movimientos más fluidos con mayor consumo de batería.'}[curQual.id]} Los efectos se pausan al bloquear la pantalla.</div>
     </div>
   </div>
-  <div class="gtitle">Biblioteca</div>
+      `);
+    }
+    case 'library': {
+      const all = list(), used = all.reduce((a,t) => a + (t.size || 0), 0), dups = findDupes();
+      let est = {}, persisted = false;
+      try { est = await navigator.storage.estimate(); persisted = await navigator.storage.persisted?.(); } catch {}
+      const pct = est.quota ? Math.min(100, (est.usage / est.quota) * 100) : 0;
+      return page(`
+  <div class="gtitle">En este dispositivo</div>
   <div class="group">
     <button class="it" data-act="import"><b>Importar música</b><span>${I.importI}</span></button>
     <div class="it"><b>Canciones</b><span>${all.length}</span></div>
     <div class="it"><b>Espacio de la biblioteca</b><span>${bytes(used)}</span></div>
     <button class="it" data-act="dupes"><b>Posibles duplicados</b><span>${dups.length ? countLabel(dups.length, 'grupo') : 'Ninguno'}</span></button>
   </div>
-  <div class="gtitle">Almacenamiento offline</div>
+  <div class="gtitle">Portadas y datos</div>
+  <div class="group">
+    ${enrichStatus()}
+    <button class="it" data-act="enrichMissing"><b>Buscar datos que faltan</b><span>Sin álbum o portada</span></button>
+    <button class="it" data-act="enrichAll"><b>Buscar en toda la biblioteca</b><span>${all.length}</span></button>
+    ${E.review.length ? `<button class="it" data-act="review"><b>Revisar pendientes</b><span>${E.review.length}</span></button>` : ''}
+    <button class="it pref-switch" role="switch" aria-checked="${useItunes()}" data-act="enrichItunes"><b>Buscar también en iTunes</b><i></i></button>
+    <div class="it" style="display:block;color:var(--tx2);font-size:13px">Consulta MusicBrainz y Cover Art Archive${useItunes() ? ' y, si no encuentra la canción o la portada, iTunes' : ''}, enviando solo título, artista y duración. El audio se queda aquí. Puedes restaurar los datos originales.</div>
+  </div>
+  <div class="gtitle">Copia de seguridad</div>
+  <div class="group">
+    <button class="it" data-act="export"><b>Guardar catálogo</b><span>Favoritos, playlists, historial</span></button>
+    <button class="it" data-act="restore"><b>Restaurar catálogo</b><span>.json</span></button>
+  </div>
+  <p>La copia guarda favoritos, listas e historial. Conserva tus archivos de audio por separado.</p>
+  <div class="gtitle">Espacio disponible</div>
   <div class="group">
     <div class="it"><b>Usado por la app</b><span>${est.usage ? bytes(est.usage) : '—'} de ${est.quota ? bytes(est.quota) : '—'}</span></div>
     <div class="bar"><i style="width:${pct}%"></i></div>
-    <div class="it"><b>Almacenamiento persistente</b><span>${persisted ? 'Concedido' : navigator.storage?.persist ? 'No concedido' : 'No disponible'}</span></div>
-    ${persisted || !navigator.storage?.persist ? '' : `<button class="it" data-act="persist"><b>Solicitar persistencia</b><span>Pedir a Safari</span></button>`}
-    <div class="it"><b>Almacenamiento de audio</b><span>${backend === 'opfs' ? 'Archivos privados (OPFS)' : 'IndexedDB'}</span></div>
+    <div class="it"><b>Protección contra borrado automático</b><span>${persisted ? 'Activa' : navigator.storage?.persist ? 'Sin activar' : 'No disponible'}</span></div>
+    ${persisted || !navigator.storage?.persist ? '' : `<button class="it" data-act="persist"><b>Pedir protección</b><span>Al navegador</span></button>`}
   </div>
-  ${FEATURES.dsp ? eqHTML() : ''}
-  <div class="gtitle">Metadatos y portadas</div>
-  <div class="group">
-    ${enrichStatus()}
-    <button class="it" data-act="enrichMissing"><b>Completar canciones incompletas</b><span>Sin álbum o portada</span></button>
-    <button class="it" data-act="enrichAll"><b>Enriquecer toda la biblioteca</b><span>${all.length}</span></button>
-    ${E.review.length ? `<button class="it" data-act="review"><b>Revisar pendientes</b><span>${E.review.length}</span></button>` : ''}
-    <button class="it" data-act="enrichItunes"><b>Buscar también en iTunes (Apple)</b><span>${useItunes() ? 'Activado' : 'Desactivado'}</span></button>
-    <div class="it" style="display:block;color:var(--tx2);font-size:13px">Consulta MusicBrainz y Cover Art Archive${useItunes() ? ' y, si no encuentra la canción o la portada, iTunes' : ''}, enviando solo título, artista y duración (nunca el audio). Solo se aplica cuando la coincidencia es clara; tus datos originales se conservan y puedes restaurarlos.</div>
-  </div>
-  <div class="gtitle">Motores e iLoader</div>
-  <div class="group">
-    <div class="it"><b>Túnel Companion M0b (AppLoader)</b><span>${M0B.state.nativeHost ? 'Host nativo (Plan B)' : (M0B.state.paired ? 'Emparejado' : 'Sin emparejar')}</span></div>
-    ${M0B.state.lastResult ? `<div class="it"><b>Resultado</b><span>${esc(M0B.state.lastResult)}</span></div>` : ''}
-    ${M0B.state.lastError ? `<div class="it danger"><b>Error</b><span>${esc(M0B.state.lastError)}</span></div>` : ''}
-    <div class="btnrow">
-      ${M0B.state.nativeHost ? `<button type="button" class="btn" data-m0b="nativePing">Probar ping nativo (Plan B)</button>` : `<button type="button" class="btn ghost" data-m0b="pair">${M0B.state.paired ? 'Reemparejar' : 'Emparejar con AppLoader'}</button>`}
-      ${!M0B.state.nativeHost && M0B.state.paired ? `<button type="button" class="btn ghost" data-m0b="ping">Probar ping sintético</button><button type="button" class="btn ghost" data-m0b="revoke">Revocar</button>` : ''}
-      ${!M0B.state.nativeHost ? `<a class="btn ghost" href="${COMPANION_SCHEME_HELLO}">Probar URL scheme</a>` : ''}
-    </div>
-    <div class="it" style="display:block;color:var(--tx2);font-size:.8125rem">Prueba de transporte M0b (datos sintéticos, sin credenciales ni biblioteca). En Safari PWA el loopback HTTP puede bloquearse por mixed content; dentro de AppLoader usa el bridge nativo Plan B.</div>
-  </div>
-  ${musicSync.section()}
-  ${YT.renderSettingsGroup()}
-  <div class="gtitle">Respaldo</div>
-  <div class="group">
-    <button class="it" data-act="export"><b>Exportar catálogo</b><span>Favoritos, playlists, historial</span></button>
-    <button class="it" data-act="restore"><b>Restaurar catálogo</b><span>.json</span></button>
-  </div>
-  <div class="gtitle">App</div>
+  <div class="group"><button class="it danger" data-act="wipe"><b>Borrar biblioteca de la app</b><span>Conserva los originales</span></button></div>`);
+    }
+    case 'updates': {
+      const installed = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+      const state = { unsupported:'No disponible en este navegador', error:'No se pudo comprobar', ready:'Lista para instalar',
+        downloading:'Descargando…', published:'Preparando descarga…', checking:'Buscando…', current:'Al día', idle:'Sin comprobar' };
+      return page(`<div class="group"><div class="it"><b>ISyMusic</b><span>Versión ${esc(BUILD.version)}</span></div>
+      <div class="it"><b>Actualización</b><span>${state[update.status]}</span></div>
+    <div class="btnrow"><button class="btn ghost" data-act="updCheck">${updater.st.checking ? '<span class="spin" id="uspin">⠋</span>' : ''}Buscar actualizaciones</button>${describeUpdate(updater.st, BUILD).canApply ? '<button class="btn" data-act="updApply">Aplicar actualización</button>' : ''}</div></div>
+      <p>${installed ? 'ISyMusic está instalada en tu pantalla de inicio.' : 'En Safari, toca Compartir y elige «Añadir a pantalla de inicio» para abrir ISyMusic como una app.'}</p>`);
+    }
+    case 'advanced': {
+      const backend = await audioBackend();
+      const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+      return page(`<div class="group"><button class="it" data-pref="sync"><b>Servidor y sincronización</b><span>ISyMCP ›</span></button></div>
+  <div class="gtitle">Diagnóstico</div>
   <div class="group diag">
     <div class="it"><b>Versión</b><span class="m">${esc(BUILD.version)}</span></div>
     <div class="it"><b>Build</b><span class="m">${esc(shortOf(BUILD))}</span></div>
@@ -593,13 +653,26 @@ async function renderSettings() {
     ${standalone ? '' : `<div class="it" style="display:block;color:var(--tx2);font-size:13px">En Safari: botón Compartir → «Añadir a pantalla de inicio». Así se abre a pantalla completa y conserva tu biblioteca.</div>`}
     <div class="it"><b>Almacenamiento</b><span>${backend === 'opfs' ? 'OPFS' : 'IndexedDB'}</span></div>
     <div class="it"><b>Motor de audio</b><span class="m">${esc(engineText())}</span></div>
-    <div class="btnrow"><button class="btn ghost" data-act="updCheck">${updater.st.checking ? '<span class="spin" id="uspin">⠋</span>' : ''}Buscar actualizaciones</button>${describeUpdate(updater.st, BUILD).canApply ? '<button class="btn" data-act="updApply">Aplicar actualización</button>' : ''}<button class="btn ghost" data-act="copyDiag">Copiar diagnóstico</button></div>
+    <div class="btnrow"><button class="btn ghost" data-act="copyDiag">Copiar diagnóstico</button></div>
     ${ERRLOG.length ? `<button class="it" data-act="errLog"><b>Errores de reproducción recientes</b><span>${ERRLOG.length}</span></button>` : ''}
     <div class="it"><b>Bitácora de ciclo de vida (opt-in)</b><span>${LIFE.enabled ? `Activa (${LIFE.count})` : 'Desactivada'}</span></div>
     <div class="btnrow"><button class="btn ghost" data-act="lifeToggle">${LIFE.enabled ? 'Desactivar bitácora' : 'Activar bitácora'}</button><button class="btn ghost" data-act="lifeExport">Exportar JSON ciclo de vida</button>${LIFE.count ? '<button class="btn ghost" data-act="lifeClear">Limpiar</button>' : ''}</div>
-    <div class="it"><b>Privacidad</b><span>Sin cuentas ni anuncios</span></div>
-    <button class="it danger" data-act="wipe"><b>Borrar biblioteca de la app</b><span>No toca tus originales</span></button>
-  </div>`;
+  </div>
+  <div class="gtitle">Conexión con AppLoader</div>
+  <div class="group">
+    <div class="it"><b>Túnel Companion M0b (AppLoader)</b><span>${M0B.state.nativeHost ? 'Host nativo (Plan B)' : (M0B.state.paired ? 'Emparejado' : 'Sin emparejar')}</span></div>
+    ${M0B.state.lastResult ? `<div class="it"><b>Resultado</b><span>${esc(M0B.state.lastResult)}</span></div>` : ''}
+    ${M0B.state.lastError ? `<div class="it danger"><b>Error</b><span>${esc(M0B.state.lastError)}</span></div>` : ''}
+    <div class="btnrow">
+      ${M0B.state.nativeHost ? `<button type="button" class="btn" data-m0b="nativePing">Probar conexión nativa</button>` : `<button type="button" class="btn ghost" data-m0b="pair">${M0B.state.paired ? 'Reemparejar' : 'Emparejar con AppLoader'}</button>`}
+      ${!M0B.state.nativeHost && M0B.state.paired ? `<button type="button" class="btn ghost" data-m0b="ping">Probar conexión</button><button type="button" class="btn ghost" data-m0b="revoke">Revocar</button>` : ''}
+      ${!M0B.state.nativeHost ? `<a class="btn ghost" href="${COMPANION_SCHEME_HELLO}">Abrir AppLoader</a>` : ''}
+    </div>
+    <div class="it" style="display:block;color:var(--tx2);font-size:.8125rem">Prueba la comunicación entre apps con datos de ejemplo. Safari puede bloquear la conexión local.</div>
+  </div>
+      `);
+    }
+  }
 }
 
 let renderSeq = 0;
@@ -628,7 +701,23 @@ async function render(keepScroll, origin) {
   const r = { home: renderHome, library: renderLibrary, search: renderSearch, settings: renderSettings, discovery: renderDiscovery }[S.tab];
   const html = await r();
   if (my !== renderSeq) return; // un render más reciente ya tomó el control
+  const search = keepScroll && view.querySelector('[data-pref-search]');
+  const secret = keepScroll && view.querySelector('[data-sync-key]');
+  const youtubeDetails = keepScroll && view.querySelector('[data-pref-page="youtube"] details[open]');
+  const focused = document.activeElement;
+  const restoreFocus = keepScroll && focused?.closest('.prefs') &&
+    ['sync','vis-dir','vis-env','vis-qual','repeat','order','act'].find(k => focused.hasAttribute('data-'+k));
   view.innerHTML = html;
+  if (youtubeDetails) view.querySelector('[data-pref-page="youtube"] details')?.setAttribute('open','');
+  for (const [field,old] of [['pref-search',search],['sync-key',secret]]) {
+    const input = old && view.querySelector('[data-'+field+']');
+    if (input) {
+      input.replaceWith(old);
+      if (field === 'pref-search') filterPrefs(view, norm);
+      if (old === focused) old.focus({preventScroll:true});
+    }
+  }
+  if (restoreFocus) view.querySelector('[data-'+restoreFocus+'="'+CSS.escape(focused.getAttribute('data-'+restoreFocus))+'"]')?.focus({preventScroll:true});
   document.body.classList.remove('c3d-lock');
   if (S.tab === 'search') { renderResults(); }
   hydrate(view);
@@ -641,6 +730,17 @@ async function render(keepScroll, origin) {
   }
   if (origin) view.querySelectorAll('.rail').forEach((el, i) => { el.scrollLeft = origin.rails[i] || 0; });
   view.scrollTop = origin?.top ?? (keepScroll ? y : 0);
+  if (S.tab === 'settings' && S.sub?.target) {
+    const target = view.querySelector('[data-sync="'+S.sub.target+'"]') ||
+      (S.sub.target === 'write' && view.querySelector('[data-sync="extended"]')) ||
+      view.querySelector('[data-pref="sync"]');
+    if (target) {
+      target.classList.add('pref-target');
+      target.focus({preventScroll:true});
+      target.scrollIntoView({block:'nearest'});
+    } else view.querySelector('.prefs h1')?.focus({preventScroll:true});
+    delete S.sub.target;
+  }
 }
 // refresco ligero: sólo marcas de "sonando" en filas
 function refreshRows() {
@@ -1492,7 +1592,8 @@ document.addEventListener('keydown', (e) => {
   if (closeMenus()) { e.preventDefault(); return; }
   if (wallFrame.editing) { e.preventDefault(); wallFrame.setEditing(false); return; }
   if (player.classList.contains('immersive')) { e.preventDefault(); setImmersive(false); return; }
-  if (player.classList.contains('open')) { e.preventDefault(); closePlayer(); }
+  if (player.classList.contains('open')) { e.preventDefault(); closePlayer(); return; }
+  if (S.tab === 'settings' && S.sub?.pref && !document.querySelector('dialog[open]')) backPref();
 });
 // Círculos con los colores de la portada: cada uno es un tono que ocupa una parte visible de la
 // imagen (su tamaño sigue a cuánto ocupa). «Auto» deja que el reproductor elija.
@@ -1669,6 +1770,12 @@ attachLongPress(document, {
 });
 
 document.addEventListener('click', async (e) => {
+  const link = e.target.closest('[data-pref]');
+  if (link) return openPref(link.dataset.pref);
+  if (e.target.closest('[data-pref-back]')) return backPref();
+  if (e.target.closest('[data-order]')) { toggleShuffle(); return render(true); }
+  const repeat = e.target.closest('[data-repeat]');
+  if (repeat) { S.repeat = repeat.dataset.repeat; updateUI(); saveSoon(); return render(true); }
   const tabB = e.target.closest('#tabs [data-tab]');
   if (tabB) {
     if (S.tab === tabB.dataset.tab && !S.sub) return view.scrollTo({ top: 0, behavior: 'smooth' });
@@ -1727,7 +1834,7 @@ document.addEventListener('click', async (e) => {
     }
     return;
   }
-  if (YT.handleClick(e, { goSettings: () => { S.tab = 'settings'; render(); } })) return;
+  if (YT.handleClick(e, { goSettings: () => openPref('youtube') })) return;
   const tj = e.target.closest('[data-tab-jump]');
   if (tj) { S.tab = tj.dataset.tabJump; S.sub = null; return render(); }
   const vd = e.target.closest('[data-vis-dir]');
@@ -2749,6 +2856,7 @@ Object.assign(ACTIONS_EXTRA, {
   try { Object.assign(EQS, (await db.get('kv', 'eq')) || {}); if (EQS.on && FEATURES.dsp) enableDSP(); } catch {}
   if (libraryReady) { try { await musicSync.start(); } catch {} }
   setupMediaSession();
+  readSettingLink();
   render();
   if (E.queue.length && !E.paused) runEnrich(); updateUI();
   setTimeout(() => $('#splash').classList.add('out'), 250);

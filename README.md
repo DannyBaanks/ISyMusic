@@ -64,7 +64,7 @@
       <p>Edita título, artista y álbum, y si quieres también las etiquetas del archivo guardado.</p>
       <ul>
         <li>Identificación opcional con MusicBrainz + Cover Art Archive y, si no hay coincidencia clara, iTunes Search API.</li>
-        <li>Solo se envían título, artista y duración. iTunes se puede desactivar en Ajustes.</li>
+        <li>Solo se envían título, artista y duración. iTunes se puede desactivar en Ajustes → Mi biblioteca.</li>
         <li>Discovery opcional: recomendaciones con tu propia clave a través de un relay HTTPS tuyo.</li>
       </ul>
     </td>
@@ -123,7 +123,7 @@
 <ol>
   <li>En el iPhone, abre <a href="https://dannybaanks.github.io/ISyMusic/"><code>https://dannybaanks.github.io/ISyMusic/</code></a> en <strong>Safari</strong>.</li>
   <li>Toca <kbd>Compartir</kbd> &rarr; <kbd>Añadir a pantalla de inicio</kbd> y abre ISyMusic desde el icono.</li>
-  <li>Toca <kbd>+</kbd> en Biblioteca (o <kbd>Ajustes</kbd> &rarr; <kbd>Importar música</kbd>), elige tus archivos en Archivos y listo.</li>
+  <li>Toca <kbd>+</kbd> en Biblioteca (o <kbd>Ajustes</kbd> &rarr; <kbd>Mi biblioteca</kbd> &rarr; <kbd>Importar música</kbd>), elige tus archivos en Archivos y listo.</li>
 </ol>
 
 <p>Para servirla desde tu propia máquina:</p>
@@ -150,19 +150,19 @@ tailscale serve --bg 8642          # HTTPS dentro de tu tailnet: Safari lo exige
 Puedes consultar qué suena, las escuchas de hoy y las últimas canciones que agregaste. La música sigue sonando en el iPhone. Esta integración es opcional y requiere una PC con el servidor privado de ISyMCP y ambos dispositivos en tu red de Tailscale.
 
 1. En la PC, ejecuta `python3 scripts/music-pair-qr.py` desde **ISyMCP** y pulsa **Mostrar QR privado**.
-2. En el iPhone, abre **Ajustes → Mi servidor · ISyMCP → Escanear QR**. Permite la cámara, comprueba el nombre del servidor y toca **Vincular mi PC**. También puedes pegar la línea de `Vincular.txt` en la app. El QR y esa línea contienen una clave privada. Mantenlos fuera del chat.
+2. En el iPhone, abre **Ajustes → Mis dispositivos → Escanear QR**. Permite la cámara, comprueba el nombre del servidor y toca **Vincular mi PC**. También puedes pegar la línea de `Vincular.txt` en la app. El QR y esa línea contienen una clave privada. Mantenlos fuera del chat.
 3. Si ya ves la hora de sincronización, conserva el vínculo. Actualiza las herramientas del complemento en ChatGPT con tu cuenta vinculada a Edición y prueba este mensaje.
 
 > Abre mi reproductor de ISyMusic con `music_open_player`. Muéstrame la pista actual y cuándo se sincronizó. Deja la reproducción como está.
 
-Al vincular, tu PC recibe el catálogo básico, la pista actual y las nuevas escuchas. La cuenta vinculada puede consultarlos. En **Mi servidor** eliges qué más permites.
+Al vincular, tu PC recibe el catálogo básico, la pista actual y las nuevas escuchas. La cuenta vinculada puede consultarlos. En **Ajustes → Asistente de IA** eliges si ChatGPT puede controlar o editar tu música. En **Ajustes → Descargas** eliges si quieres recibir canciones.
 
 | Permiso | Qué habilita |
 |---|---|
-| **Ficha musical y portadas** | Comparte detalles, favoritos, la cola y las miniaturas que pida la tarjeta. |
-| **Editar metadatos** | Con la ficha activa, permite revisar, aplicar y deshacer cambios en el catálogo. Conserva las etiquetas del archivo de audio. |
-| **Control desde ChatGPT** | Permite pausar, reanudar y saltar a otra posición con la app visible. Funciona independientemente del permiso de edición. |
-| **Recibir de ISyTube** | Incorpora al iPhone las descargas autorizadas desde la tarjeta, con la PWA visible. |
+| **Compartir detalles y portadas** | Comparte detalles, favoritos, la cola y las miniaturas que pida la tarjeta. |
+| **Permitir cambios en mi biblioteca** | Con la ficha activa, permite revisar, aplicar y deshacer cambios en el catálogo. Conserva las etiquetas del archivo de audio. |
+| **Permitir que ChatGPT controle mi música** | Permite pausar, reanudar y saltar a otra posición con la app visible. Funciona independientemente del permiso de edición. |
+| **Recibir canciones nuevas** | Incorpora al iPhone las descargas autorizadas desde la tarjeta, con la PWA visible. |
 
 Pide un álbum con `music_match_tracks` para ver qué canciones ya tienes, escuchar una copia web o reproducir en el iPhone. Si falta una imagen, `music_suggest_cover` propone una portada que puedes revisar y guardar. La búsqueda e importación requieren ISyTube en la PC. [Cómo usar la tarjeta de álbum](GUIA.md#álbumes-portadas-y-reproducción-desde-el-chat).
 
@@ -178,7 +178,7 @@ Consulta la [guía de sincronización y recuperación](GUIA.md#sincronizar-con-t
 
 <br />
 
-- **Importar:** <kbd>+</kbd> en Biblioteca o <kbd>Ajustes</kbd> &rarr; <kbd>Importar música</kbd>. Una carpeta entera se importa seleccionando todo. Los archivos repetidos (mismo SHA-256) se ignoran.
+- **Importar:** <kbd>+</kbd> en Biblioteca o <kbd>Ajustes</kbd> &rarr; <kbd>Mi biblioteca</kbd> &rarr; <kbd>Importar música</kbd>. Una carpeta entera se importa seleccionando todo. Los archivos repetidos (mismo SHA-256) se ignoran.
 - **Ordenar:** Canciones se ordena por título por defecto (orden natural: «Canción 2» antes que «Canción 10»). El selector cambia a Recientes, Artista o Duración, y la app recuerda la elección.
 - **Saltar a una letra:** toca o arrastra en la barra A&ndash;Z de la derecha. Si mantienes el dedo, se agranda a toda la altura y muestra la letra en un globo.
 - **Menú de una canción:** mantén pulsada la fila o toca <kbd>&middot;&middot;&middot;</kbd>: reproducir ahora, a continuación o al final de la cola, favorito, añadir a playlist, ir al artista o al álbum, editar información, cambiar portada desde Fotos, buscar metadatos.
@@ -193,7 +193,7 @@ Consulta la [guía de sincronización y recuperación](GUIA.md#sincronizar-con-t
 <br />
 
 - **Al importar** se leen etiquetas MP4/M4A (`ilst`, `covr`, `mvhd`) e ID3v2 (`APIC`). Sin etiquetas, el nombre sale del archivo sin `[id]`, hashes ni sufijos `(1)`.
-- **Ajustes &rarr; Metadatos** identifica canciones con MusicBrainz y busca portada en Cover Art Archive. Si no hay coincidencia clara o falta portada, usa iTunes Search API (desactivable). Solo se envían título, artista y duración.
+- **Ajustes &rarr; Mi biblioteca &rarr; Portadas y datos** identifica canciones con MusicBrainz y busca portada en Cover Art Archive. Si no hay coincidencia clara o falta portada, usa iTunes Search API (desactivable). Solo se envían título, artista y duración.
 - **Editar información** cambia título, artista y álbum. Con *Guardar también en el archivo* reescribe las etiquetas de la copia guardada en la app y recalcula su SHA-256. El original de Archivos no se toca, y favoritos, historial y cola se conservan.
 - Un álbum editado a mano no se sobrescribe en una identificación posterior.
 
@@ -219,7 +219,7 @@ tailscale serve --bg --set-path /nim 8797
 <br />
 
 - **Actualizaciones:** cada build tiene su caché `isymusic-shell-<versión>-<sha>`. El Service Worker nuevo queda en espera y aparece *Versión nueva lista &middot; Aplicar*. Al aplicar se guardan cola, pista, posición y si sonaba. IndexedDB y OPFS no se tocan. Si al abrir no hay nada sonando ni importándose, se aplica sola.
-- **Ajustes &rarr; App:** versión, SHA, fecha del build, caché activa, estado del Service Worker, almacenamiento (OPFS o IndexedDB) y motor de audio. *Buscar actualizaciones*, *Copiar diagnóstico* e historial local de errores (máximo 30).
+- **Ajustes &rarr; Opciones avanzadas:** versión, SHA, fecha del build, caché activa, estado del Service Worker, almacenamiento (OPFS o IndexedDB) y motor de audio. *Copiar diagnóstico* e historial local de errores (máximo 30).
 - **Errores de reproducción tipados**, con un panel discreto: mensaje legible, detalles técnicos plegables, *Reintentar* y *Copiar diagnóstico*.
 - **Respaldo JSON:** catálogo, playlists e historial, pero no el audio ni las portadas. Restaurar es parcial: aplica favoritos y reproducciones a pistas ya importadas, añade playlists con ID nuevo y combina el historial. Importa primero los archivos y después restaura.
 
@@ -269,7 +269,7 @@ CI (`.github/workflows/pages.yml`) corre las pruebas Node y el E2E en Chromium, 
 | La biblioteca aparece vacía en otra URL | El almacenamiento va ligado al origen | Abre siempre la misma URL; importa de nuevo si cambiaste de dominio |
 | No se puede instalar ni importar desde una IP local | Safari exige HTTPS para SW, OPFS y `crypto.subtle` | Usa HTTPS (por ejemplo `tailscale serve`) |
 | Un archivo no suena | Formato no soportado por Safari o archivo dañado | Mira el panel de error y *Copiar diagnóstico*; prueba a convertirlo a M4A/AAC |
-| No aparece la versión nueva | El Service Worker nuevo espera a que no haya reproducción | Toca *Aplicar* en el aviso o *Ajustes* &rarr; *Buscar actualizaciones* |
+| No aparece la versión nueva | El Service Worker nuevo espera a que no haya reproducción | Toca *Aplicar* en el aviso o *Ajustes* &rarr; *Actualizaciones* &rarr; *Buscar actualizaciones* |
 | Discovery no responde | Falta la clave, el relay está caído o no hay red | Revisa el relay (`node relay/relay.mjs`) y la URL configurada |
 
 </details>

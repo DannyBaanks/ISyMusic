@@ -174,23 +174,39 @@ export function createMusicSync({ db, tracks, current, stats, execute, notify, d
     else if (name === 'control' && config) await change({ ...config, control: !config.control });
     else if (name === 'retry') dirty();
   }
-  function section() {
-    if (!initialized) return '<div class="gtitle">Mi servidor · Biblioteca no disponible</div>';
-    return `<div class="gtitle">Mi servidor · ISyMCP</div><div class="group">
-      <div class="it" style="display:block;color:var(--tx2);font-size:.85rem">Comparte títulos, artistas, fechas de alta, escuchas nuevas y reproductor con tu PC y la cuenta vinculada a ISyMCP. El audio permanece aquí.</div>
-      ${config ? `<div class="it"><b data-sync-status>${status()}</b></div>
-        <button class="it" data-sync="extended" aria-pressed="${!!config.extended}"><b>Ficha musical y portadas</b><span>${config.extended ? 'Activada' : 'Desactivada'}</span></button>
-        <div class="it" style="display:block;color:var(--tx2);font-size:.85rem">Comparte con tu PC metadatos, favoritos, próximas canciones y miniaturas locales a petición. Requiere el servidor actualizado.</div>
-        ${config.extended ? `<button class="it" data-sync="write" aria-pressed="${!!config.write}"><b>Editar metadatos</b><span>${config.write ? 'Activado' : 'Desactivado'}</span></button>
-        <div class="it" style="display:block;color:var(--tx2);font-size:.85rem">Permite aplicar cambios del catálogo confirmados en la tarjeta, sin modificar archivos de audio.</div>` : ''}
-        <button class="it" data-sync="imports" aria-pressed="${!!config.imports}"><b>Recibir de ISyTube</b><span>${config.imports ? 'Activado' : 'Desactivado'}</span></button>
-        <div class="it" style="display:block;color:var(--tx2);font-size:.85rem">Importa las pistas que confirmes en la tarjeta mientras la app esté visible. Usa datos y espacio del teléfono.</div>
-        <button class="it" data-sync="control" aria-pressed="${config.control}"><b>Control desde ChatGPT</b><span>${config.control ? 'Activado' : 'Desactivado'}</span></button>
-        <div class="it" style="display:block;color:var(--tx2);font-size:.85rem">Permite controlar la reproducción con la app visible. Con la ficha activa también permite cambiar de pista y marcar favoritos. Desvincular descarta escuchas pendientes y conserva los datos ya enviados en tu PC.</div>
-        <div class="btnrow"><button class="btn" data-sync="retry">Sincronizar</button><button class="btn ghost" data-sync="disconnect">Desvincular</button></div>`
-        : `<label class="it"><input type="password" style="width:100%;font-size:16px" autocomplete="off" spellcheck="false" data-sync-key placeholder="Pega la línea de Vincular.txt" aria-label="Configuración privada de ISyMCP"></label>
-          <div class="btnrow"><button class="btn ghost" data-sync="scan">Escanear QR</button><button class="btn" data-sync="connect">Vincular mi PC</button></div>`}
-    </div>`;
+  function section(page = 'sync') {
+    if (!initialized) return '<p>La biblioteca todavía no está disponible. Vuelve a abrir la app.</p>';
+    const link = '<button class="it" data-pref="sync"><b>Conectar mi computadora</b><span>Vincular ›</span></button>';
+    const option = (id,label,note) => `<button class="it pref-switch" role="switch" aria-checked="${!!config[id]}" data-sync="${id}"><div><b>${label}</b><small>${note}</small></div><i aria-hidden="true"></i></button>`;
+    if (page === 'downloads') return `<div class="group">
+      ${config ? option('imports','Recibir canciones nuevas','Añade a tu biblioteca las descargas de ISyTube que confirmes en ChatGPT.') : link}
+      <div class="it"><b>Guardar en</b><span>Mi biblioteca · Este dispositivo</span></div></div>
+      <p>Mantén ISyMusic abierta en pantalla mientras llegan las canciones. Las descargas usan datos y espacio del dispositivo.</p>
+      <p>Si ves «Copia web disponible», la canción ya está en tu computadora. Al activar esta opción también recibirás las copias pendientes.</p>`;
+    if (page === 'assistant') return `<div class="gtitle">ChatGPT</div><div class="group">
+      ${config ? option('control','Permitir que ChatGPT controle mi música','Reproduce, pausa o adelanta canciones mientras ISyMusic esté en pantalla.') +
+      option('extended','Compartir detalles y portadas','Envía álbumes, duración, favoritos, cola y portadas a tu PC. Con el control activo también puedes cambiar de pista y marcar favoritos.') +
+      (config.extended ? option('write','Permitir cambios en mi biblioteca','Aplica los cambios de títulos y portadas que confirmes en ChatGPT. Conserva los archivos originales.') :
+      '<p>Para editar títulos y portadas desde el chat, primero comparte los detalles de tu música.</p>') : link}
+      </div>${config ? '' : '<p>Vincula la computadora para elegir si ChatGPT puede controlar la reproducción, ver portadas o editar tu biblioteca.</p>'}`;
+    if (page === 'privacy') return `<div class="gtitle">Acceso desde tu computadora</div><div class="group">${config ?
+      '<button class="it" data-pref="assistant"><b>ChatGPT</b><span>Revisar permisos ›</span></button><button class="it" data-pref="downloads"><b>Descargas</b><span>Revisar permiso ›</span></button><button class="it" data-pref="sync"><b>Mi computadora</b><span>Gestionar vínculo ›</span></button>'
+      : '<div class="it">No hay ninguna computadora vinculada.</div>'}</div>`;
+    const disclosure = '<p>Al vincular, compartes con tu PC y la cuenta de ChatGPT conectada los títulos, artistas, fechas de incorporación, lo que suena y las nuevas escuchas si las registras. El audio permanece aquí.</p>';
+    if (!config) return `<div class="group"><div class="pref-intro"><b>Conectar mi computadora</b>
+      <p>Abre el código QR de ISyMCP en tu computadora. Conecta los dos dispositivos a la misma red de Tailscale.</p>
+      <button class="btn" data-sync="scan">Escanear QR</button></div></div>
+      <div class="gtitle">También puedes usar un código</div><div class="group">
+      <label class="pref-intro"><b>Código de conexión</b><small>Copia la primera línea de Vincular.txt. Guárdala en privado.</small>
+      <input type="password" autocomplete="off" spellcheck="false" data-sync-key placeholder="Pega el código aquí"></label>
+      <div class="btnrow"><button class="btn ghost" data-sync="connect">Vincular mi PC</button></div></div>${disclosure}`;
+    return `<div class="group"><div class="pref-intro"><b>Mi computadora</b><small data-sync-status>${status()}</small>
+      <button class="btn" data-sync="retry">Sincronizar ahora</button></div></div>
+      <div class="gtitle">Qué puedo hacer</div><div class="group">
+      <button class="it" data-pref="downloads"><b>Recibir canciones</b><span>${config.imports?'Activado':'Desactivado'} ›</span></button>
+      <button class="it" data-pref="assistant"><b>Control desde ChatGPT</b><span>${config.control?'Activado':'Desactivado'} ›</span></button></div>
+      ${disclosure}<div class="group"><button class="it danger" data-sync="disconnect">Desvincular mi computadora</button></div>
+      <p>Se descartan las escuchas pendientes. Los datos enviados se conservan en la computadora.</p>`;
   }
   async function start() {
     config = await db.get('kv', settingsKey);
@@ -206,5 +222,5 @@ export function createMusicSync({ db, tracks, current, stats, execute, notify, d
     db.put('kv', { event, at: Date.now(), track: metadata(t) }, eventPrefix + event)
       .then(() => schedule()).catch(() => notify('No se pudo guardar la escucha pendiente'));
   }
-  return { start, section, action, played, dirty, wake: () => schedule() };
+  return { start, section, linked: () => !!config, action, played, dirty, wake: () => schedule() };
 }

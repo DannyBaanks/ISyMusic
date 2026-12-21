@@ -596,12 +596,15 @@ export function createYoutubeUI({ onBeforePlay = () => {}, onRender = () => {}, 
     const keyStatus = hasPersonalKey
       ? 'Clave personal en este dispositivo'
       : (hasDefaultKey ? 'Búsqueda integrada activa (sin cuenta)' : 'Sin clave (solo enlaces)');
-    return `<div class="gtitle">YouTube (oficial)</div>
+    return `<div class="gtitle">Tu cuenta</div>
     <div class="group">
-      <div class="it"><b>Sesión de YouTube (anuncios / Premium)</b><span>Opcional</span></div>
+      <div class="it"><b>Iniciar sesión para usar Premium</b><span>Opcional</span></div>
       <div class="btnrow">
         <a class="btn ghost" href="${esc(YT_ACCOUNT_URL)}" target="_blank" rel="noopener">Iniciar sesión en YouTube</a>
       </div>
+    </div>
+    <p>${hasPersonalKey || hasDefaultKey ? 'Puedes buscar videos sin iniciar sesión.' : 'Para encontrar un video, pega su enlace de YouTube.'} Si tienes Premium, inicia sesión en este navegador.</p>
+    <details class="group"><summary class="it">Configuración avanzada de búsqueda</summary>
       <div class="it"><b>Buscador Data API v3</b><span>${keyStatus}</span></div>
       <div class="btnrow">
         <button type="button" class="btn ghost" data-yt="setKey">${hasPersonalKey ? 'Cambiar clave personal' : 'Usar clave personal'}</button>
@@ -613,8 +616,7 @@ export function createYoutubeUI({ onBeforePlay = () => {}, onRender = () => {}, 
         ${hasClientId && !hasOAuth ? `<button type="button" class="btn" data-yt="oauthConnect">Conectar con Google</button>` : ''}
         ${hasOAuth ? `<button type="button" class="btn ghost" data-yt="oauthDisconnect">Desconectar</button>` : ''}
       </div>
-      <div class="it" style="display:block;color:var(--tx2);font-size:.8125rem">Busca sin cuenta. Si inicias sesión en YouTube en tu navegador/WebView, el reproductor oficial respeta automáticamente tu plan (Premium sin anuncios o gratis con anuncios).</div>
-    </div>`;
+    </details>`;
   }
 
   function handleClick(e, { goSettings } = {}) {
