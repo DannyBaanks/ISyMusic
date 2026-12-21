@@ -23,7 +23,7 @@ import { validateCatalogBackup } from './backup.js';
 import { createYoutubeUI } from './youtube-ui.js';
 import { createCompanionM0b, COMPANION_SCHEME_HELLO } from './companion-m0b.js';
 import { createLifecycleDiag } from './lifecycle-diag.js';
-import { paletteFromImage } from './cover-palette.js';
+import { paletteFromImage, paletteForSelection, carryManualChoice, pixelsFromBlob, analyzeCoverPixels, artworkHash, PALETTE_VERSION } from './cover-palette.js';
 import {
   VISUAL_DIRECTIONS, PLAYER_ENVIRONMENTS, QUALITY_TIERS, LIBRARY_VIEW_MODES,
   loadVisualPrefs, saveVisualPref, extractTrackAtmosphere,
@@ -683,6 +683,7 @@ async function importBatch(files) {
     }
   }
   clearInterval(spinT);
+  scanPalettes();
   const r = S.importing; S.importing = null;
   const added = r.done - r.dup - r.errors.length;
   toast(`${Math.max(0, added)} añadidas${r.dup ? ` · ${r.dup} duplicadas omitidas` : ''}${r.errors.length ? ` · ${r.errors.length} con error` : ''}`);
@@ -852,7 +853,7 @@ const wallFrame = (() => {
   const on = () => editing && player.classList.contains('open') && S.vis.environment === 'cover_wall';
   const dist = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
   const mid = (t) => ({ x: (t[0].clientX + t[1].clientX) / 2, y: (t[0].clientY + t[1].clientY) / 2 });
-  const blocked = (el) => !!el?.closest?.('button,input,a,.p-sheet,.p-env-dock,.p-frame-bar');
+  const blocked = (el) => !!el?.closest?.('button,input,a,.p-sheet,.p-env-dock,.p-frame-bar,.p-menu,.p-swatches');
   const size = () => { const el = bg(); return { w: el?.clientWidth || player.clientWidth || 1, h: el?.clientHeight || player.clientHeight || 1 }; };
   function setEditing(v) {
     v = !!v && S.vis.environment === 'cover_wall';
@@ -929,7 +930,39 @@ const wallFrame = (() => {
 function setImmersive(on) {
   player.classList.toggle('immersive', on);
   player.querySelectorAll('header [data-act=immersive]').forEach((b) => b.setAttribute('aria-pressed', String(on)));
-  if (on) { setEnvDock(false); if (wallFrame.editing) wallFrame.setEditing(false); }
+  const item = $('[data-p-imm] span', player); if (item) item.textContent = on ? 'Volver al modo normal' : 'Pantalla completa';
+  if (on) { setEnvDock(false); setSwatchBar(false); if (wallFrame.editing) wallFrame.setEditing(false); }
+}
+// La V de la esquina abre las opciones del reproductor (para cerrarlo basta deslizar hacia abajo).
+const pMenu = $('.p-menu', player), swatchBar = $('.p-swatches', player);
+function setPlayerMenu(openIt) {
+  const btn = $('.p-menu-btn', player), hadFocus = pMenu.contains(document.activeElement);
+  if (openIt) {
+    setEnvDock(false);
+    const fr = $('[data-p-frame]', pMenu); if (fr) fr.hidden = player.dataset.env !== 'cover_wall';
+  }
+  pMenu.hidden = !openIt;
+  btn.setAttribute('aria-expanded', String(openIt));
+  if (openIt) pMenu.querySelector('button:not([hidden])')?.focus({ preventScroll: true });
+  else if (hadFocus) btn.focus({ preventScroll: true });
+}
+pMenu.addEventListener('keydown', (e) => {
+  if (!['ArrowDown', 'ArrowUp'].includes(e.key)) return;
+  e.preventDefault();
+  const items = [...pMenu.querySelectorAll('button:not([hidden])')], i = items.indexOf(document.activeElement);
+  items[(i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]?.focus();
+});
+// Barra de colores: círculos con los tonos de la portada de la canción que suena.
+function setSwatchBar(openIt) {
+  const t = cur();
+  if (openIt && t?.hasCover) {
+    if (wallFrame.editing) wallFrame.setEditing(false);
+    const box = $('.swatches', swatchBar); box.dataset.swatches = t.id; box.innerHTML = '<i class="sw-wait"></i>';
+    swatchBar.hidden = false; fillSwatches(swatchBar, t);
+  } else {
+    swatchBar.hidden = true;
+    if (openIt) toast('Esta canción no tiene portada propia');
+  }
 }
 let currentSignal = computeRealWaveformSignal(null, 0, false);
 // Señal por frame: el pulso real de la canción en audio.currentTime (fondo y bola comparten la
@@ -1004,6 +1037,7 @@ envDock.innerHTML = PLAYER_ENVIRONMENTS.map((e) => `<button type="button" class=
   <span class="p-env-swatch" aria-hidden="true">${envGlyphSVG(e.id)}</span><span>${esc(e.name)}</span><svg class="p-env-check" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4 10-10"/></svg></button>`).join('');
 function setEnvDock(openIt) {
   const btn = $('.p-mode', player), hadFocus = envDock.contains(document.activeElement);
+  if (openIt) setPlayerMenu(false);
   envDock.hidden = !openIt;
   btn.setAttribute('aria-expanded', String(openIt));
   player.classList.toggle('dock-open', openIt);
@@ -1064,10 +1098,78 @@ function transitionAtmosphere(target) {
   };
   atmAnim = requestAnimationFrame(step);
 }
+// ---------------- paleta guardada por canción ----------------
+// La paleta de cada portada se analiza una vez y se guarda en la biblioteca local junto a la canción
+// (t.palette). Canciones con la misma imagen (misma huella SHA-256) comparten el análisis; la elección
+// manual es de cada canción y se respeta siempre. Si la portada cambia, se recalcula. Si la imagen no
+// se pudo leer no se guarda nada: nunca un color de respaldo como si fuera de la portada.
+const PAL_SHARED = new Map(); // huella -> { colors, roles }
+const palInflight = new Map();
+const validPalette = (p) => p && p.version === PALETTE_VERSION && Array.isArray(p.roles) && p.roles.length >= 3 && Array.isArray(p.colors);
+function trackPalette(t) {
+  if (!t?.hasCover) return Promise.resolve(null);
+  let job = palInflight.get(t.id); if (job) return job;
+  job = (async () => {
+    const blob = await db.get('covers', t.id).catch(() => null);
+    if (!blob) return null;
+    const hash = await artworkHash(blob).catch(() => null);
+    if (!hash) return null;
+    const prev = t.palette;
+    if (validPalette(prev) && prev.artworkHash === hash) { if (!PAL_SHARED.has(hash)) PAL_SHARED.set(hash, prev); return prev; }
+    let base = PAL_SHARED.get(hash);
+    if (!base) {
+      const twin = list().find((x) => x !== t && validPalette(x.palette) && x.palette.artworkHash === hash);
+      if (twin) base = twin.palette;
+      else {
+        const px = await pixelsFromBlob(blob).catch(() => null);
+        base = px && analyzeCoverPixels(px);
+        if (!base) return null; // no se pudo leer: se reintenta la próxima vez
+      }
+      PAL_SHARED.set(hash, base);
+    }
+    const fresh = { colors: base.colors, roles: base.roles, selected: base.roles[0], manual: false, artworkHash: hash, version: PALETTE_VERSION };
+    const pal = carryManualChoice(prev, fresh);
+    if (S.tracks.get(t.id) === t) await savePalette(t, pal);
+    return pal;
+  })().finally(() => palInflight.delete(t.id));
+  palInflight.set(t.id, job);
+  return job;
+}
+async function savePalette(t, pal) {
+  t.palette = pal;
+  await db.changeTrack(t.id, (latest) => { latest.palette = pal; return latest; }).catch((e) => console.warn('paleta', e));
+}
+// Analiza en segundo plano las portadas que aún no tienen paleta guardada (al importar y al abrir).
+let palScanQueue = [], palScanRunning = false;
+function scanPalettes(ids = null) {
+  const want = (ids || list().map((t) => t.id)).filter((id) => { const t = S.tracks.get(id); return t?.hasCover && !validPalette(t.palette); });
+  palScanQueue.push(...want.filter((id) => !palScanQueue.includes(id)));
+  if (palScanRunning) return;
+  palScanRunning = true;
+  (async () => {
+    while (palScanQueue.length) {
+      const t = S.tracks.get(palScanQueue.shift());
+      if (t) await trackPalette(t).catch(() => null);
+      await new Promise((r) => (globalThis.requestIdleCallback ? requestIdleCallback(r, { timeout: 400 }) : setTimeout(r, 30)));
+    }
+  })().finally(() => { palScanRunning = false; });
+}
+// Elegir un color de la portada para esta canción (null = automático).
+async function choosePaletteColor(t, hex) {
+  const pal = validPalette(t?.palette) ? t.palette : await trackPalette(t);
+  if (!pal) return;
+  const next = hex ? { ...pal, selected: hex, manual: true } : { ...pal, selected: pal.roles[0], manual: false };
+  await savePalette(t, next);
+  if (cur()?.id === t.id) {
+    const atm = extractTrackAtmosphere(t, paletteForSelection(next));
+    transitionAtmosphere(atm);
+  }
+}
 async function applyTrackAtmosphere(t, coverUrl = '', { paletteFromCover = true } = {}) {
   let rawPal = null;
   if (coverUrl && paletteFromCover) {
-    try { rawPal = await paletteFromImage(coverUrl); } catch {}
+    rawPal = paletteForSelection(await trackPalette(t).catch(() => null));
+    if (!rawPal) { try { rawPal = await paletteFromImage(coverUrl); } catch {} }
   }
   if (t && cur()?.id !== t.id) return;
   const atm = extractTrackAtmosphere(t, rawPal);
@@ -1125,6 +1227,7 @@ player.addEventListener('pointerup', (e) => {
 player.addEventListener('pointercancel', () => { swipe = null; }, { passive: true });
 document.addEventListener('pointerdown', (e) => {
   if (!envDock.hidden && !e.target.closest?.('.p-env-dock, .p-mode')) setEnvDock(false);
+  if (!pMenu.hidden && !e.target.closest?.('.p-menu, .p-menu-btn')) setPlayerMenu(false);
 }, { passive: true, capture: true });
 player.addEventListener('pointerdown', (e) => {
   if (!player.classList.contains('open') || e.button > 0 || !e.isPrimary) return;
@@ -1193,6 +1296,7 @@ async function updateUI() {
   if (mini.dataset.id !== t.id) {
     mini.dataset.id = t.id;
     wallFrame.setTrack(t);
+    if (!swatchBar.hidden) setSwatchBar(true);
     ensureWave(t);
     pulseReader.set(PULSES.get(t.id)); // pulso ya conocido de esta canción (o ninguno hasta analizarla)
     paintCover($('.mini-cover', mini), t);
@@ -1290,7 +1394,7 @@ function openPlayer() {
   player.classList.toggle('stage-live', stageVis.running);
 
 }
-function closePlayer() { setImmersive(false); wallFrame.setEditing(false); player.classList.remove('open'); player.inert = true; player.setAttribute('aria-hidden', 'true'); $('.p-sheet').hidden = true; setEnvDock(false); stageVis.setOpen(false); ribbon.setOpen(false); coverFx.setOpen(false); }
+function closePlayer() { setImmersive(false); wallFrame.setEditing(false); setPlayerMenu(false); setSwatchBar(false); player.classList.remove('open'); player.inert = true; player.setAttribute('aria-hidden', 'true'); $('.p-sheet').hidden = true; setEnvDock(false); stageVis.setOpen(false); ribbon.setOpen(false); coverFx.setOpen(false); }
 
 function showQueue() {
   const sheet = $('.p-sheet'); sheet.hidden = false; sheet.dataset.kind = 'queue';
@@ -1305,14 +1409,16 @@ function showQueue() {
 function showInfo() {
   const t = cur(); if (!t) return;
   const sheet = $('.p-sheet'); sheet.hidden = false; sheet.dataset.kind = 'info';
-  sheet.innerHTML = `<h4>Información del archivo <button class="ic sm" data-act="sheetClose" aria-label="Cerrar"><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button></h4>
-  <dl><dt>Título</dt><dd>${esc(t.title)}</dd><dt>Artista</dt><dd>${esc(t.artist || '—')}</dd><dt>Álbum</dt><dd>${esc(t.album || '—')}</dd>
-  ${t.genre ? `<dt>Género</dt><dd>${esc(t.genre)}</dd>` : ''}<dt>Duración</dt><dd>${fmt(audio.duration || t.duration)}</dd><dt>Formato</dt><dd>${esc(t.format.toUpperCase())} · ${bytes(t.size)}</dd>
-  <dt>Archivo</dt><dd>${esc(t.fileName)}</dd><dt>Añadida</dt><dd>${new Date(t.addedAt).toLocaleString()}</dd><dt>Reproducciones</dt><dd>${t.plays || 0}</dd>
+  sheet.innerHTML = `<h4>${esc(t.title)} <button class="ic sm" data-act="sheetClose" aria-label="Cerrar"><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button></h4>
+  <dl><dt>Artista</dt><dd>${esc(t.artist || '—')}</dd><dt>Álbum</dt><dd>${esc(t.album || '—')}</dd>
+  ${t.year ? `<dt>Año</dt><dd>${esc(String(t.year))}</dd>` : ''}${t.genre ? `<dt>Género</dt><dd>${esc(t.genre)}</dd>` : ''}<dt>Duración</dt><dd>${fmt(audio.duration || t.duration)}</dd>
+  <dt>Escuchada</dt><dd>${t.plays || 0} ${t.plays === 1 ? 'vez' : 'veces'}</dd><dt>Añadida</dt><dd>${new Date(t.addedAt).toLocaleDateString()}</dd></dl>
+  <details class="tech"><summary>Detalles técnicos</summary><dl><dt>Formato</dt><dd>${esc(t.format.toUpperCase())} · ${bytes(t.size)}</dd>
+  <dt>Archivo</dt><dd>${esc(t.fileName)}</dd>
   ${t.sourceId ? `<dt>Origen</dt><dd>${esc(t.sourceId)}</dd>` : ''}<dt>SHA-256</dt><dd style="font-family:var(--mono);font-size:11px">${t.id}</dd>
   ${t.userEdited ? `<dt>Etiquetas</dt><dd>${t.tagsNote ? `Editadas solo en la biblioteca<br><span class="sub">${esc(t.tagsNote)}</span>` : t.tagsWrittenAt ? 'Editadas en la biblioteca y en el archivo' : 'Editadas en la biblioteca'}</dd>` : ''}
-  ${t.prevIds?.length ? `<dt>SHA anterior</dt><dd style="font-family:var(--mono);font-size:11px">${esc(t.prevIds[t.prevIds.length - 1])}</dd>` : ''}</dl>
-  <div class="btnrow" style="margin-top:12px"><button class="btn ghost" data-act="editCur">${I.edit} Editar información</button></div>`;
+  ${t.prevIds?.length ? `<dt>SHA anterior</dt><dd style="font-family:var(--mono);font-size:11px">${esc(t.prevIds[t.prevIds.length - 1])}</dd>` : ''}</dl></details>
+  <div class="btnrow" style="margin-top:12px"><button class="btn ghost" data-act="editCur">${I.edit} Editar título y artista</button></div>`;
 }
 
 // ---------------- menús ----------------
@@ -1336,31 +1442,58 @@ function closeMenus() {
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   if (!envDock.hidden) { e.preventDefault(); setEnvDock(false); return; }
+  if (!pMenu.hidden) { e.preventDefault(); setPlayerMenu(false); return; }
+  if (!swatchBar.hidden) { e.preventDefault(); setSwatchBar(false); return; }
   if (closeMenus()) { e.preventDefault(); return; }
   if (wallFrame.editing) { e.preventDefault(); wallFrame.setEditing(false); return; }
   if (player.classList.contains('immersive')) { e.preventDefault(); setImmersive(false); return; }
   if (player.classList.contains('open')) { e.preventDefault(); closePlayer(); }
 });
+// Círculos con los colores de la portada: cada uno es un tono que ocupa una parte visible de la
+// imagen (su tamaño sigue a cuánto ocupa). «Auto» deja que el reproductor elija.
+function swatchesHTML(t, pal) {
+  if (!pal) return '<span class="sw-none">No pude leer los colores de esta portada</span>';
+  const sel = pal.manual ? String(pal.selected).toUpperCase() : '';
+  const max = Math.max(...pal.colors.map((c) => c.weight || 0), 0.01);
+  return `<button type="button" class="sw auto" data-act="pickColor" data-track="${esc(t.id)}" data-hex="" aria-pressed="${!pal.manual}" aria-label="Color automático"><span>Auto</span></button>` +
+    pal.colors.map((c) => `<button type="button" class="sw" data-act="pickColor" data-track="${esc(t.id)}" data-hex="${esc(c.hex)}" style="--sw:${esc(c.hex)};--k:${(0.62 + 0.38 * Math.sqrt((c.weight || 0) / max)).toFixed(2)}" aria-pressed="${c.hex.toUpperCase() === sel}" aria-label="Usar este color (${Math.round((c.weight || 0) * 100)} % de la portada)"></button>`).join('');
+}
+async function fillSwatches(root, t) {
+  const box = root.querySelector(`[data-swatches="${CSS.escape(t.id)}"]`); if (!box) return;
+  const pal = await trackPalette(t).catch(() => null);
+  if (box.isConnected) box.innerHTML = swatchesHTML(t, pal);
+}
 function menu(t, opts = {}) {
   if (!t) return;
   const m = document.createElement('div'); m.className = 'menu';
   const isCur = cur()?.id === t.id;
-  m.innerHTML = `<div><div class="mh">${coverHTML(t)}<div><b>${esc(t.title)}</b><span>${esc(t.artist || 'Artista desconocido')}</span></div></div>
-    ${isCur ? `<button class="mi" data-m="toggle">${audio.paused ? I.play : I.pause} ${audio.paused ? 'Reanudar' : 'Pausar'}</button>` : `<button class="mi" data-m="now">${I.play} Reproducir ahora</button>`}
-    ${opts.player ? `<button class="mi" data-m="open">${I.up} Abrir reproductor</button><button class="mi" data-m="queue">${I.list} Ver cola de reproducción</button>` : ''}
-    ${t.artist ? `<button class="mi" data-m="radio">${I.shuffle} Aleatorio de ${esc(t.artist)}</button>` : ''}
-    <button class="mi" data-m="next">${I.queue} Reproducir a continuación</button>
-    <button class="mi" data-m="last">${I.list} Añadir al final de la cola</button>
-    <button class="mi" data-m="fav">${I.heart} ${t.fav ? 'Quitar de favoritos' : 'Añadir a favoritos'}</button>
-    <button class="mi" data-m="pl">${I.plus} Añadir a playlist</button>
-    ${t.artist ? `<button class="mi" data-m="artist">${I.user} Ir al artista</button>` : ''}
-    ${t.album ? `<button class="mi" data-m="album">${I.disc} Ir al álbum</button>` : ''}
-    ${S.sub?.kind === 'playlist' ? `<button class="mi" data-m="unpl">${I.trash} Quitar de esta playlist</button>` : ''}
-    <button class="mi" data-m="edit">${I.edit} Editar información</button>
-    <button class="mi" data-m="cover">${I.disc} Cambiar portada (desde Fotos)</button>
-    <button class="mi" data-m="mb">${I.info} Buscar metadatos y portada</button>
-    ${t.orig ? `<button class="mi" data-m="orig">${I.info} Restaurar información original</button>` : ''}
-    <button class="mi" data-m="del" style="color:var(--danger)">${I.trash} Quitar de la biblioteca</button></div>`;
+  m.classList.add('track-menu');
+  const tile = (k, icon, full, short, on = false) => `<button class="mi mt${on ? ' on' : ''}" data-m="${k}" aria-label="${esc(full)}">${icon}<span class="sr-only">${esc(full)}</span><span aria-hidden="true">${esc(short)}</span></button>`;
+  const sub = [t.album, t.year].filter(Boolean).join(' · ');
+  m.innerHTML = `<div><div class="mh hero">${coverHTML(t)}<div><b>${esc(t.title)}</b><span>${esc(t.artist || 'Artista desconocido')}</span>${sub ? `<small>${esc(sub)}</small>` : ''}</div>
+      ${isCur ? `<button class="mplay" data-m="toggle" aria-label="${audio.paused ? 'Reanudar' : 'Pausar'}">${audio.paused ? I.play : I.pause}<span class="sr-only">${audio.paused ? 'Reanudar' : 'Pausar'}</span></button>` : `<button class="mplay" data-m="now" aria-label="Reproducir ahora">${I.play}<span class="sr-only">Reproducir ahora</span></button>`}</div>
+    <div class="mtiles">
+      ${tile('next', I.queue, 'Reproducir a continuación', 'Siguiente')}
+      ${tile('last', I.list, 'Añadir al final de la cola', 'Al final')}
+      ${tile('fav', I.heart, t.fav ? 'Quitar de favoritos' : 'Añadir a favoritos', t.fav ? 'Favorita' : 'Favorito', !!t.fav)}
+      ${tile('pl', I.plus, 'Añadir a playlist', 'Playlist')}
+    </div>
+    ${t.hasCover ? `<div class="msec"><span>Color del reproductor</span><div class="swatches" data-swatches="${esc(t.id)}"><i class="sw-wait"></i></div></div>` : ''}
+    <div class="mgroup">
+      ${opts.player ? `<button class="mi" data-m="open">${I.up} Abrir reproductor</button><button class="mi" data-m="queue">${I.list} Ver cola de reproducción</button>` : ''}
+      ${t.artist ? `<button class="mi" data-m="radio">${I.shuffle} Aleatorio de ${esc(t.artist)}</button>` : ''}
+      ${t.artist ? `<button class="mi" data-m="artist">${I.user} Ir al artista</button>` : ''}
+      ${t.album ? `<button class="mi" data-m="album">${I.disc} Ir al álbum</button>` : ''}
+    </div>
+    <div class="mgroup">
+      <button class="mi" data-m="edit">${I.edit} Editar título y artista</button>
+      <button class="mi" data-m="cover">${I.disc} Cambiar portada</button>
+      <button class="mi" data-m="mb">${I.info} Completar datos y portada</button>
+      ${t.orig ? `<button class="mi" data-m="orig">${I.info} Volver a los datos originales</button>` : ''}
+      ${S.sub?.kind === 'playlist' ? `<button class="mi" data-m="unpl">${I.trash} Quitar de esta playlist</button>` : ''}
+    </div>
+    <div class="mgroup"><button class="mi danger" data-m="del">${I.trash} Quitar de la biblioteca</button></div></div>`;
+  if (t.hasCover) fillSwatches(m, t);
   document.body.append(m); hydrate(m); focusMenu(m);
   m.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-m]'); if (!b && e.target !== m) return; m.remove(); if (!b) return;
@@ -1421,15 +1554,20 @@ function groupMenu(kind, key) {
   const label = { artist: 'Artista', album: 'Álbum', folder: 'Carpeta', playlist: 'Playlist' }[kind] || '';
   const artist = kind === 'album' ? (lead.albumArtist || lead.artist) : '';
   const m = document.createElement('div'); m.className = 'menu';
-  m.innerHTML = `<div><div class="mh">${coverHTML(lead, kind === 'artist' ? 'round' : '')}<div><b>${esc(name)}</b><span>${label} · ${ts.length} ${ts.length === 1 ? 'canción' : 'canciones'} · ${fmt(ts.reduce((a, t) => a + (t.duration || 0), 0))}</span></div></div>
-    <button class="mi" data-m="play">${I.play} Reproducir</button>
-    <button class="mi" data-m="shuffle">${I.shuffle} Reproducir en aleatorio</button>
-    <button class="mi" data-m="next">${I.queue} Reproducir a continuación</button>
-    <button class="mi" data-m="last">${I.list} Añadir al final de la cola</button>
-    <button class="mi" data-m="pl">${I.plus} Añadir todo a una playlist</button>
-    <button class="mi" data-m="open">${kind === 'artist' ? I.user : I.disc} Abrir ${label.toLowerCase()}</button>
-    ${artist ? `<button class="mi" data-m="artist">${I.user} Ir al artista</button>` : ''}
-    ${kind === 'playlist' ? `<button class="mi" data-m="delpl" style="color:var(--danger)">${I.trash} Borrar playlist</button>` : ''}</div>`;
+  const tile = (k, icon, full, short) => `<button class="mi mt" data-m="${k}" aria-label="${esc(full)}">${icon}<span class="sr-only">${esc(full)}</span><span aria-hidden="true">${esc(short)}</span></button>`;
+  m.innerHTML = `<div><div class="mh hero">${coverHTML(lead, kind === 'artist' ? 'round' : '')}<div><b>${esc(name)}</b><span>${label} · ${ts.length} ${ts.length === 1 ? 'canción' : 'canciones'}</span><small>${fmt(ts.reduce((a, t) => a + (t.duration || 0), 0))}</small></div>
+      <button class="mplay" data-m="play" aria-label="Reproducir">${I.play}<span class="sr-only">Reproducir</span></button></div>
+    <div class="mtiles">
+      ${tile('shuffle', I.shuffle, 'Reproducir en aleatorio', 'Aleatorio')}
+      ${tile('next', I.queue, 'Reproducir a continuación', 'Siguiente')}
+      ${tile('last', I.list, 'Añadir al final de la cola', 'Al final')}
+      ${tile('pl', I.plus, 'Añadir todo a una playlist', 'Playlist')}
+    </div>
+    <div class="mgroup">
+      <button class="mi" data-m="open">${kind === 'artist' ? I.user : I.disc} Abrir ${label.toLowerCase()}</button>
+      ${artist ? `<button class="mi" data-m="artist">${I.user} Ir al artista</button>` : ''}
+    </div>
+    ${kind === 'playlist' ? `<div class="mgroup"><button class="mi danger" data-m="delpl">${I.trash} Borrar playlist</button></div>` : ''}</div>`;
   document.body.append(m); hydrate(m); focusMenu(m);
   m.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-m]'); if (!b && e.target !== m) return; m.remove(); if (!b) return;
@@ -1577,6 +1715,7 @@ document.addEventListener('click', async (e) => {
   if (e.target.closest('#mini') && !e.target.closest('[data-act]')) return openPlayer();
   const a = e.target.closest('[data-act]'); if (!a) return;
   const act = a.dataset.act;
+  if (a.closest('.p-menu')) setPlayerMenu(false);
   ({
     import: () => $('#picker').click(),
     toggle, next: () => next(false), prev, close: closePlayer, fav: () => cur() && toggleFav(cur().id),
@@ -1584,7 +1723,15 @@ document.addEventListener('click', async (e) => {
     sheetClose: () => { $('.p-sheet').hidden = true; },
     envDock: () => toggleEnvDock(),
     immersive: () => setImmersive(!player.classList.contains('immersive')),
-    frame: () => wallFrame.setEditing(!wallFrame.editing),
+    frame: () => { setSwatchBar(false); wallFrame.setEditing(!wallFrame.editing); },
+    colors: () => setSwatchBar(swatchBar.hidden),
+    colorsDone: () => setSwatchBar(false),
+    pMenu: () => setPlayerMenu(pMenu.hidden),
+    pickColor: async () => {
+      const t = S.tracks.get(a.dataset.track); if (!t) return;
+      await choosePaletteColor(t, a.dataset.hex || null);
+      document.querySelectorAll(`[data-swatches="${CSS.escape(t.id)}"]`).forEach((box) => { box.innerHTML = swatchesHTML(t, t.palette); });
+    },
     frameDone: () => wallFrame.setEditing(false),
     frameReset: () => wallFrame.reset(),
     c3dReset: () => const3d?.reset(),
@@ -1741,7 +1888,7 @@ $('#restore').addEventListener('change', async (e) => { const f = e.target.files
 
 // ---------------- respaldo ----------------
 function exportCatalog() {
-  const data = { app: 'isymusic', version: 1, exportedAt: new Date().toISOString(), tracks: list().map(strip), playlists: S.playlists, history: S.history };
+  const data = { app: 'isymusic', version: 1, exportedAt: new Date().toISOString(), tracks: list().map((t) => { const x = strip(t); if (x.palette && !x.palette.manual) delete x.palette; return x; }), playlists: S.playlists, history: S.history }; // la paleta automática se recalcula; solo viaja la elegida a mano
   const a = document.createElement('a');
   const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' }));
   a.href = url;
@@ -2132,7 +2279,7 @@ async function applyMatch(t, data, signal) {
   if (!updated) return false;
   if (S.tracks.get(t.id) !== t) return false;
   Object.assign(t, updated); t._n = searchKey(t);
-  if (usedCover) dropCover(t.id);
+  if (usedCover) { dropCover(t.id); scanPalettes([t.id]); }
   return true;
 }
 async function runEnrich() {
@@ -2394,6 +2541,7 @@ Object.assign(ACTIONS_EXTRA, {
   render();
   if (E.queue.length && !E.paused) runEnrich(); updateUI();
   setTimeout(() => $('#splash').classList.add('out'), 250);
+  setTimeout(() => scanPalettes(), 4000);
   // Restaurar cola, pista y posición. La posición solo se aplica si pertenece a esa misma pista.
   if (st && cur()) {
     const samePos = !st.trackId || st.trackId === cur().id;

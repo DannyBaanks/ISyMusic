@@ -126,6 +126,8 @@ export async function analyzeCover(url, palette = ['#ff5e3a', '#7b3fe4', '#14213
     try {
       const img = new Image();
       await new Promise((ok, ko) => { img.onload = ok; img.onerror = ko; img.src = url; });
+      // En iPhone, onload puede llegar antes de que la imagen esté decodificada y se dibujaría vacía.
+      if (img.decode) await img.decode().catch(() => {});
       // Recorte centrado a cuadrado (portadas no cuadradas de YouTube/vídeo).
       const s = Math.min(img.naturalWidth || img.width, img.naturalHeight || img.height) || 1;
       const sx = ((img.naturalWidth || img.width) - s) / 2, sy = ((img.naturalHeight || img.height) - s) / 2;

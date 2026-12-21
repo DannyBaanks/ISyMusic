@@ -180,7 +180,7 @@ try {
   check('el escenario nace de la portada (origen y estadísticas de portada)', SW.origin && SW.origin[1] > 0.15 && SW.origin[1] < 0.6 && SW.cs && typeof SW.cs.lum === 'number', JSON.stringify(SW));
   await page.click('#player .p-mode'); await settle(300);
   await page.click('#player .p-env-dock [data-vis-env=liquid_crystal]'); await settle(200);
-  await page.click('#player [data-act=close]'); await settle(500);
+  await page.click('#player [data-act=pMenu]'); await settle(150); await page.click('#player .p-menu [data-act=close]'); await settle(500);
   // Fila que suena: con el reproductor abierto, el tiempo se pintaba DENTRO de la fila (bug «0:02»).
   await page.waitForFunction(() => document.querySelector('.row.cur .wave.real'), null, { timeout: 12000 }).catch(() => {});
   const NOW = await dbg(() => { const r = document.querySelector('.row.cur'); return r && { wave: !!r.querySelector('.wave'), real: !!r.querySelector('.wave.real'), cover: !!r.querySelector('.cover'), live: r.querySelector('.live')?.textContent, more: !!r.querySelector('.more'), sr: r.querySelector('.sr')?.textContent, p: r.querySelector('.wave')?.style.getPropertyValue('--p'), player: document.querySelector('#player .times .cur').textContent }; });
@@ -215,7 +215,7 @@ try {
   check('panel de error con Reintentar y Copiar', await page.isVisible('.p-err [data-act=errRetry]') && await page.isVisible('.p-err [data-act=errCopy]'));
   await page.click('#player [data-act=next]'); await settle(800);
   check('error obsoleto desaparece al cambiar de pista', await page.isHidden('.p-err'));
-  await page.click('#player [data-act=close]'); await settle(400);
+  await page.click('#player [data-act=pMenu]'); await settle(150); await page.click('#player .p-menu [data-act=close]'); await settle(400);
 
   // ---------- 5b. editar título y artista (archivo + SHA nuevo) mientras suena ----------
   await page.click('.row[data-play] >> text=Tono Agudo'); await page.waitForFunction(() => { const a = document.querySelector('#audio'); const l = ISyMusicDebug.loaded(); return l.title === 'Tono Agudo' && l.id === l.cur && a.currentTime > 0.5 && !a.paused; }, null, { timeout: 10000 });
@@ -325,7 +325,7 @@ try {
     check('el mini player no se abrió al soltar', !(await page.evaluate(() => document.querySelector('#player').classList.contains('open'))));
     await page.click('.menu [data-m=open]'); await settle(500);
     check('«Abrir reproductor» abre el reproductor', await page.evaluate(() => document.querySelector('#player').classList.contains('open')));
-    await page.click('#player [data-act=close]'); await settle(400);
+    await page.click('#player [data-act=pMenu]'); await settle(150); await page.click('#player .p-menu [data-act=close]'); await settle(400);
     await tab('search');
     const us = await page.evaluate(() => ({ tile: getComputedStyle(document.querySelector('.tile')).webkitUserSelect || getComputedStyle(document.querySelector('.tile')).userSelect, input: getComputedStyle(document.querySelector('#q')).webkitUserSelect || getComputedStyle(document.querySelector('#q')).userSelect }));
     check('tarjetas sin selección de texto; el buscador sigue editable', us.tile === 'none' && us.input !== 'none', JSON.stringify(us));
@@ -626,7 +626,7 @@ try {
     await page.click('#player .p-mode'); await page.keyboard.press('Escape');
     check('ambientes: Escape cierra lista y conserva reproductor', await dbg(() => document.querySelector('.p-env-dock').hidden && document.querySelector('#player').classList.contains('open') && document.activeElement.matches('.p-mode')));
     await page.click('#player .p-mode'); await shot(page, '13-lista-ambientes'); await page.keyboard.press('Escape');
-    await page.click('#player [data-act=close]'); await settle(400);
+    await page.click('#player [data-act=pMenu]'); await settle(150); await page.click('#player .p-menu [data-act=close]'); await settle(400);
   }
 
   // ---------- 12. safe areas ----------
