@@ -127,7 +127,7 @@ void main() {
     vec2 g = vec2(hx - h, hy - h) / e;
     vec3 N = normalize(vec3(-g * 0.55, 1.0));
     vec3 base = cover(p + g * 0.05, 2.2);
-    base = mix(base, base * (0.6 + u_c2 * 0.9), 0.3);
+    base = mix(base, base * (0.5 + u_c1 * 0.55 + u_c2 * 0.55), 0.4);
     float spec = pow(max(dot(reflect(-L, N), vec3(0.0, 0.0, 1.0)), 0.0), 34.0);
     float caustic = pow(clamp(1.0 - abs(h) * 5.0, 0.0, 1.0), 10.0) * clamp(length(g) * 0.6, 0.0, 1.0);
     col = base * (0.62 + bass * 0.25) + spec * (0.45 + high * 0.7) * mix(vec3(1.0), u_c1, 0.35);
@@ -171,7 +171,8 @@ void main() {
     float flash = step(1.0 - pulse * 0.32, hash(cid + floor(t * 2.7)));
     col += cellCol * flash * 0.9;
     col *= smoothstep(0.0, 0.07, edge);
-    vec3 molten = mix(u_c1, vec3(1.0, 0.52, 0.2), 0.45);
+    // Las grietas brillan con los colores de la portada, no con un naranja fijo.
+    vec3 molten = mix(u_c1, u_c2, 0.3) * 1.3;
     col += molten * smoothstep(0.1, 0.0, edge) * (0.12 + bass * 0.95);
     col += mix(vec3(1.0), u_c1, 0.25) * crack * 1.6;
     col *= 0.85;
@@ -212,6 +213,7 @@ void main() {
     vec2 lensed = d0 * (1.0 - rs * rs / (r0 * r0 + 0.003));
     vec2 rdir = normalize(lensed + 0.0001);
     vec3 neb = cover(O + lensed * 1.15, 4.5) * fbm(lensed * 2.2 + t * 0.025);
+    neb = mix(neb, neb * (u_c1 + u_c2) * 1.15, 0.4);
     col = neb * (0.55 + mid * 0.35) + u_c3 * 0.05;
     for (int l = 0; l < 3; l++) {
       float fl = float(l);
@@ -266,9 +268,11 @@ void main() {
     float fres = pow(1.0 - N.z, 2.2);
     float spec = pow(max(dot(reflect(-L, N), vec3(0.0, 0.0, 1.0)), 0.0), 70.0);
     col = metal * 0.78 + spec * (0.7 + high * 0.9) + fres * mix(u_c1, vec3(1.0), 0.4) * 0.65;
-    col = mix(col, col * (0.4 + u_c1 * 1.1), 0.15);
+    col = mix(col, col * (0.35 + u_c1 * 0.9 + u_c2 * 0.4), 0.32);
   }
 
+  // Halo con la paleta de la portada en todos los ambientes: el fondo toma sus colores.
+  col += mix(u_c1, u_c2, smoothstep(0.0, 1.6, r0)) * exp(-r0 * 1.4) * (0.06 + bass * 0.06);
   // Viñeta centrada a medio camino entre la portada y el centro: protege los controles de abajo.
   col *= smoothstep(1.95, 0.25, length(p - O * 0.55));
   gl_FragColor = vec4(col, 1.0);
