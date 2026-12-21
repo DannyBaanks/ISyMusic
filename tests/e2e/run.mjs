@@ -171,8 +171,10 @@ try {
   check('ambiente Humo: anima con el pulso y recibe el toque', await dbg(() => { const v = ISyMusicDebug.visual(); return v.environment === 'procedural_smoke' && v.stageRunning && v.stage.taps >= 2; }));
   // Deslizar el fondo cambia de ambiente (1 gesto) y la portada es el origen del escenario.
   const swY = await dbg(() => { const r = document.querySelector('.p-meta').getBoundingClientRect(); return r.top + r.height / 2; });
+  // El gesto cuenta solo si dura menos de 800 ms (app.js). Con Humo por WebGL de software en CI el
+  // navegador va lento y 6 pasos de arrastre podían pasar de ese límite; 2 bastan para medir dx.
   await page.mouse.move(box.x + box.width * 0.97, swY); await page.mouse.down();
-  await page.mouse.move(box.x + box.width * 0.25, swY, { steps: 6 }); await page.mouse.up(); await settle(400);
+  await page.mouse.move(box.x + box.width * 0.25, swY, { steps: 2 }); await page.mouse.up(); await settle(400);
   const SW = await dbg(() => { const v = ISyMusicDebug.visual(); return { env: v.environment, origin: v.origin, cs: v.coverStats }; });
   check('deslizar el fondo pasa al ambiente siguiente', SW.env === 'deep_space', JSON.stringify(SW.env));
   check('el escenario nace de la portada (origen y estadísticas de portada)', SW.origin && SW.origin[1] > 0.15 && SW.origin[1] < 0.6 && SW.cs && typeof SW.cs.lum === 'number', JSON.stringify(SW));
