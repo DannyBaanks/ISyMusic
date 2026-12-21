@@ -1,0 +1,1 @@
+{"name":"isychat-probe","private":true,"type":"module","dependencies":{"@modelcontextprotocol/ext-apps":"2.2.0","openai":"7.80.0","openid-client":"6.9.1"}}

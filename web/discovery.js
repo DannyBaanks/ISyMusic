@@ -112,6 +112,20 @@ function makeExec(ctx) {
 }
 const low = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
 
+// A narrow, read-only adapter for chat clients. Recheck consent on each call.
+export function discoveryReader(ctx) {
+  const exec = makeExec(ctx);
+  const allowed = new Set(['library_query', 'taste_profile']);
+  return {
+    tools: TOOLS.filter(t => allowed.has(t.function.name)).map(t => structuredClone(t.function)),
+    async call(name, args) {
+      if (!allowed.has(name)) throw new Error('UNKNOWN_TOOL');
+      validate(name, args);
+      return exec[name](args);
+    },
+  };
+}
+
 async function chat(cfg, messages, signal) {
   for (let attempt = 0; attempt < 3; attempt++) {
     const r = await fetch(cfg.relay.replace(/\/$/, '') + '/v1/chat/completions', {
