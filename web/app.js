@@ -2040,6 +2040,27 @@ audio.addEventListener('loadedmetadata', async () => {
 audio.addEventListener('ended', () => { closeSession(true); next(true); });
 // Escucha real: acumula segundos solo con avance continuo (ignora seeks/pausas); 1 sesión por carga de pista.
 const musicSync = createMusicSync({
+  details: t => ({ pulse:PULSES.get(t.id), candidates:E.review.find(e=>e.id===t.id)?.candidates }),
+  queue: () => S.queue.slice(S.qi + 1, S.qi + 26),
+  edit: work => importLock.run(async () => {
+    if (E.running) throw Error('enrichment');
+    const rows = await work();
+    for (const row of rows) {
+      const t = S.tracks.get(row.id);
+      if (!t) continue;
+      for (const field of ['title','artist','album','year','genre','remix','collaborators','mood','energy','catalogStamp','userEdited','hasCover','coverSource','coverStamp'])
+        t[field] = row[field];
+      t._n = searchKey(t);
+      dropCover(t.id);
+    }
+    if (rows.length) {
+      mini.dataset.id = '';
+      updateUI();
+      if (cur()) setMediaSession(cur());
+      render(true);
+    }
+    return true;
+  }),
   db, tracks: list, notify: toast, stats: () => !DS.statsOff,
   current: () => {
     const t = cur();
@@ -2050,6 +2071,20 @@ const musicSync = createMusicSync({
       bpm: bpm >= 40 && bpm <= 240 ? Math.round(bpm) : null };
   },
   execute: async cmd => {
+    if (cmd.action === 'favorite' && typeof cmd.value === 'boolean') {
+      if (!!cur().fav !== cmd.value) await toggleFav(cmd.trackId);
+      musicSync.dirty();
+      return !!cur()?.fav === cmd.value && cur()?.id === cmd.trackId;
+    }
+    if (cmd.action === 'next' || cmd.action === 'previous') {
+      const index = S.qi + (cmd.action === 'next' ? 1 : -1);
+      if (index < 0 || index >= S.queue.length || !S.tracks.has(S.queue[index])) return false;
+      S.qi = index;
+      const target = cur();
+      saveSoon();
+      await loadTrack(target);
+      return loader.owns(target.id) && !audio.paused;
+    }
     if (cmd.action === 'pause') { audio.pause(); return audio.paused; }
     if (cmd.action === 'resume') { if (audio.paused) await audio.play(); return !audio.paused && loader.owns(cmd.trackId); }
     if (cmd.action === 'seek' && cmd.seconds >= 0 && cmd.seconds <= audio.duration) {
@@ -2180,7 +2215,7 @@ function pickCover(t) {
     if (!blob) return toast('No se pudo procesar la imagen');
     if (!t.orig) t.orig = { title: t.title, artist: t.artist, album: t.album, year: t.year };
     t.origHadCover = t.origHadCover ?? (t.hasCover && !t.coverSource);
-    await db.put('covers', blob, t.id); t.hasCover = true; t.coverSource = 'user'; dropCover(t.id);
+    await db.put('covers', blob, t.id); t.hasCover = true; t.coverSource = 'user'; t.coverStamp = crypto.randomUUID(); dropCover(t.id);
     await db.replaceTrack(strip(t)); mini.dataset.id = ''; updateUI(); if (cur()?.id === t.id) setMediaSession(t); render(true); toast('Portada actualizada');
   };
   inp.click();

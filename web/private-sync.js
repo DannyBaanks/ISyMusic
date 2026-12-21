@@ -1,3 +1,4 @@
+import { describeTrack, thumbnail, applyEdit } from './catalog-sync.js';
 import { scanPair } from './pair-camera.js';
 
 // Only metadata explicitly selected below leaves the PWA. Audio, paths,
@@ -14,8 +15,9 @@ export function parsePair(text) {
   return match && { url: match[1], key: match[2] };
 }
 
-export function createMusicSync({ db, tracks, current, stats, execute, notify }) {
+export function createMusicSync({ db, tracks, current, stats, execute, notify, details, queue, edit }) {
   let config, pending, timer, lastCatalog, lastScan = 0, lastSuccess, failure, ack;
+  let editAck, photos = [];
   let revision = 0, initialized = false;
   const status = () => failure || (lastSuccess ? 'Sincronizado a las ' + lastSuccess.toLocaleTimeString() : 'Conectando…');
   function paint() {
@@ -33,14 +35,22 @@ export function createMusicSync({ db, tracks, current, stats, execute, notify })
     const request = new AbortController();
     pending = request;
     const timeout = setTimeout(() => request.abort(), 12000);
-    let delay = cfg.control && !document.hidden ? 3000 : 9000;
+    let delay = (cfg.control || cfg.write) && !document.hidden ? 3000 : 9000;
     try {
       const plays = stats() ? await db.pendingPlays() : [];
       const body = { device: cfg.device, current: current(), control: cfg.control && !document.hidden,
         stats: stats(), plays, ack };
+      if (cfg.extended) Object.assign(body, { extended:true, write:!!cfg.write, queue:queue(), editAck, photos });
       let serialized;
       if (!lastScan || Date.now() - lastScan > 60000) {
-        const catalog = tracks().map(metadata);
+        const catalog = tracks().map(t => {
+          const base = metadata(t);
+          if (cfg.extended) {
+            const { pulse, candidates } = details(t);
+            base.details = describeTrack(t, pulse, candidates);
+          }
+          return base;
+        });
         if (catalog.length > 10000) throw new Error('limit');
         serialized = JSON.stringify(catalog);
         if (serialized !== lastCatalog) body.tracks = catalog;
@@ -63,6 +73,19 @@ export function createMusicSync({ db, tracks, current, stats, execute, notify })
       if (data.needTracks) { lastCatalog = undefined; lastScan = 0; }
       failure = ''; lastSuccess = new Date(); ack = undefined;
       if (plays.length === 100 || data.needTracks || revision !== scan) delay = 0;
+      photos = [];
+      editAck = undefined;
+      if (cfg.extended && cfg.write && data.edit) {
+        let ok = false;
+        try {
+          ok = !!(await edit(() => applyEdit(db, data.edit, () => cfg === config && cfg.write)));
+        } catch { notify('Conflicto de edición. Revisa la selección.'); }
+        if (config !== cfg) return;
+        editAck = { id:data.edit.id, ok };
+        lastScan = 0;
+        lastCatalog = undefined;
+        delay = 0;
+      }
       const cmd = data.command;
       if (cmd) {
         let ok = false;
@@ -72,6 +95,16 @@ export function createMusicSync({ db, tracks, current, stats, execute, notify })
         if (config !== cfg) return;
         ack = { id: cmd.id, ok: !!ok };
         delay = 0;
+      } else if (cfg.extended && !data.edit && data.wants?.length) {
+        const library = new Map(tracks().map(t => [t.id, t]));
+        const images = [];
+        for (const id of data.wants.slice(0,3)) {
+          const image = await thumbnail(db, library.get(id)).catch(() => null);
+          if (image) images.push(image);
+        }
+        if (config !== cfg) return;
+        photos = images;
+        if (photos.length) delay = 0;
       }
     } catch (e) {
       if (config !== cfg) return;
@@ -89,6 +122,7 @@ export function createMusicSync({ db, tracks, current, stats, execute, notify })
     if (next) await db.put('kv', next, settingsKey);
     else await db.dropMusicSync();
     config = next;
+    editAck = undefined; photos = [];
     pending?.abort();
     lastCatalog = lastSuccess = ack = undefined;
     failure = '';
@@ -108,6 +142,8 @@ export function createMusicSync({ db, tracks, current, stats, execute, notify })
       await db.put('kv', device, deviceKey);
       await change({ ...pair, device, control: false });
     } else if (name === 'disconnect') await change(null);
+    else if (name === 'extended' && config) await change({ ...config, extended: !config.extended, write:false });
+    else if (name === 'write' && config?.extended) await change({ ...config, write: !config.write });
     else if (name === 'control' && config) await change({ ...config, control: !config.control });
     else if (name === 'retry') dirty();
   }
@@ -116,8 +152,12 @@ export function createMusicSync({ db, tracks, current, stats, execute, notify })
     return `<div class="gtitle">Mi servidor · ISyMCP</div><div class="group">
       <div class="it" style="display:block;color:var(--tx2);font-size:.85rem">Comparte títulos, artistas, fechas de alta, escuchas nuevas y reproductor con tu PC y la cuenta vinculada a ISyMCP. El audio permanece aquí.</div>
       ${config ? `<div class="it"><b data-sync-status>${status()}</b></div>
+        <button class="it" data-sync="extended" aria-pressed="${!!config.extended}"><b>Ficha musical y portadas</b><span>${config.extended ? 'Activada' : 'Desactivada'}</span></button>
+        <div class="it" style="display:block;color:var(--tx2);font-size:.85rem">Comparte con tu PC metadatos, favoritos, próximas canciones y miniaturas locales a petición. Requiere el servidor actualizado.</div>
+        ${config.extended ? `<button class="it" data-sync="write" aria-pressed="${!!config.write}"><b>Editar metadatos</b><span>${config.write ? 'Activado' : 'Desactivado'}</span></button>
+        <div class="it" style="display:block;color:var(--tx2);font-size:.85rem">Permite aplicar cambios del catálogo confirmados en la tarjeta, sin modificar archivos de audio.</div>` : ''}
         <button class="it" data-sync="control" aria-pressed="${config.control}"><b>Control desde ChatGPT</b><span>${config.control ? 'Activado' : 'Desactivado'}</span></button>
-        <div class="it" style="display:block;color:var(--tx2);font-size:.85rem">Permite pausar, reanudar y mover la posición con la app visible. Desvincular descarta escuchas pendientes y conserva los datos ya enviados en tu PC.</div>
+        <div class="it" style="display:block;color:var(--tx2);font-size:.85rem">Permite controlar la reproducción con la app visible. Con la ficha activa también permite cambiar de pista y marcar favoritos. Desvincular descarta escuchas pendientes y conserva los datos ya enviados en tu PC.</div>
         <div class="btnrow"><button class="btn" data-sync="retry">Sincronizar</button><button class="btn ghost" data-sync="disconnect">Desvincular</button></div>`
         : `<label class="it"><input type="password" style="width:100%;font-size:16px" autocomplete="off" spellcheck="false" data-sync-key placeholder="Pega la línea de Vincular.txt" aria-label="Configuración privada de ISyMCP"></label>
           <div class="btnrow"><button class="btn ghost" data-sync="scan">Escanear QR</button><button class="btn" data-sync="connect">Vincular mi PC</button></div>`}
