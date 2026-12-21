@@ -48,9 +48,21 @@ export function curlNoise(x, y, t, out = [0, 0]) {
   return out;
 }
 
-export function createPhotoSmoke({ grid = 48, dye = 112, margin = 0.22, radius = 0.06 } = {}) {
+export const SMOKE_FADE = 0.10;
+
+// La portada sigue en [0,1]². Pasamos parte del margen lateral oculto a la
+// columna de aire superior, con celdas cuadradas y sin estirar la textura.
+// Bloques de 8 filas mantienen la correspondencia entre las tres rejillas.
+export function smokeLayout(above) {
+  const grid = 40, dye = 95, margin = 0.10, bottom = 0.16, width = 240;
+  const cell = (1 + 2 * margin) / grid;
+  const rows = Math.max(64, Math.ceil((1 + bottom + above + SMOKE_FADE + 0.02) / (8 * cell)) * 8);
+  return { grid, dye, margin, rows, top: rows * cell - 1 - bottom, width, height: width * rows / grid };
+}
+
+export function createPhotoSmoke({ grid = 48, dye = 112, margin = 0.22, radius = 0.06, rows = grid, top = margin } = {}) {
   const N = grid, D = dye, span = 1 + 2 * margin, h = span / N, hd = span / D;
-  const LN = N * N, LD = D * D;
+  const NR = rows, DR = Math.round(D * NR / N), LN = N * NR, LD = D * DR;
   // Velocidad (unidades de portada por segundo), presión, calor, vorticidad: rejilla N.
   const u = new Float32Array(LN), v = new Float32Array(LN), u0 = new Float32Array(LN), v0 = new Float32Array(LN);
   const p = new Float32Array(LN), div = new Float32Array(LN), curl = new Float32Array(LN);
@@ -62,16 +74,18 @@ export function createPhotoSmoke({ grid = 48, dye = 112, margin = 0.22, radius =
   let time = 0, stir = 0, rad = radius;
   const stats = { steps: 0, touches: 0, maxSpeed: 0 };
 
+  const yD = (i) => -top + (i + 0.5) * hd;
+  const yN = (i) => -top + (i + 0.5) * h;
   const posD = (i) => -margin + (i + 0.5) * hd;       // centro de la celda i (rejilla D) en unidades de portada
   const posN = (i) => -margin + (i + 0.5) * h;
   function buildRest() {
-    for (let y = 0; y < D; y++) for (let x = 0; x < D; x++) {
-      const i = x + y * D, cx = posD(x), cy = posD(y);
+    for (let y = 0; y < DR; y++) for (let x = 0; x < D; x++) {
+      const i = x + y * D, cx = posD(x), cy = yD(y);
       X0[i] = cx; Y0[i] = cy; R0[i] = restDensity(cx, cy, rad, hd * 0.9);
     }
     // Franja de evaporación: justo bajo el borde de arriba de la foto.
-    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-      const cx = posN(x), cy = posN(y);
+    for (let y = 0; y < NR; y++) for (let x = 0; x < N; x++) {
+      const cx = posN(x), cy = yN(y);
       topBand[x + y * N] = cx > 0.02 && cx < 0.98 ? Math.exp(-(((cy - 0.04) / 0.045) ** 2)) : 0;
     }
   }
@@ -81,31 +95,32 @@ export function createPhotoSmoke({ grid = 48, dye = 112, margin = 0.22, radius =
   }
   buildRest(); reset();
 
-  // Muestreo bilineal en coordenadas de celda (fx, fy) de una rejilla n×n; fuera se pega al borde.
+  // Muestreo bilineal en coordenadas de celda (fx, fy) de una rejilla de ancho n; fuera se pega al borde.
   function bilerp(a, n, fx, fy) {
-    fx = fx < 0 ? 0 : fx > n - 1.001 ? n - 1.001 : fx; fy = fy < 0 ? 0 : fy > n - 1.001 ? n - 1.001 : fy;
+    const rows = n === N ? NR : DR;
+    fx = fx < 0 ? 0 : fx > n - 1.001 ? n - 1.001 : fx; fy = fy < 0 ? 0 : fy > rows - 1.001 ? rows - 1.001 : fy;
     const x0 = fx | 0, y0 = fy | 0, tx = fx - x0, ty = fy - y0, i = x0 + y0 * n;
     return (a[i] * (1 - tx) + a[i + 1] * tx) * (1 - ty) + (a[i + n] * (1 - tx) + a[i + n + 1] * tx) * ty;
   }
   // Igual, pero fuera del dominio vale 0 (para la materia: lo que entra de fuera es aire limpio).
-  function bilerp0(a, n, fx, fy) {
-    if (fx < -0.5 || fy < -0.5 || fx > n - 0.5 || fy > n - 0.5) return 0;
-    return bilerp(a, n, fx, fy);
+  function bilerp0(a, fx, fy) {
+    if (fx < -0.5 || fy < -0.5 || fx > D - 0.5 || fy > DR - 0.5) return 0;
+    return bilerp(a, D, fx, fy);
   }
 
   function project() {
     const k = 0.5 / h;
-    for (let y = 1; y < N - 1; y++) for (let x = 1; x < N - 1; x++) {
+    for (let y = 1; y < NR - 1; y++) for (let x = 1; x < N - 1; x++) {
       const i = x + y * N;
       div[i] = (u[i + 1] - u[i - 1] + v[i + N] - v[i - N]) * k;
     }
     p.fill(0);
     const h2 = h * h;
-    for (let it = 0; it < 18; it++) for (let y = 1; y < N - 1; y++) for (let x = 1; x < N - 1; x++) {
+    for (let it = 0; it < 18; it++) for (let y = 1; y < NR - 1; y++) for (let x = 1; x < N - 1; x++) {
       const i = x + y * N;
       p[i] = (p[i - 1] + p[i + 1] + p[i - N] + p[i + N] - h2 * div[i]) * 0.25;
     }
-    for (let y = 1; y < N - 1; y++) for (let x = 1; x < N - 1; x++) {
+    for (let y = 1; y < NR - 1; y++) for (let x = 1; x < N - 1; x++) {
       const i = x + y * N;
       u[i] -= (p[i + 1] - p[i - 1]) * k; v[i] -= (p[i + N] - p[i - N]) * k;
     }
@@ -123,12 +138,12 @@ export function createPhotoSmoke({ grid = 48, dye = 112, margin = 0.22, radius =
     stir = Math.max(0, stir - dt * 0.4);
     // Densidad media en cada celda de velocidad (para la flotación).
     const f = D / N;
-    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) rhoN[x + y * N] = bilerp(R, D, (x + 0.5) * f - 0.5, (y + 0.5) * f - 0.5);
+    for (let y = 0; y < NR; y++) for (let x = 0; x < N; x++) rhoN[x + y * N] = bilerp(R, D, (x + 0.5) * f - 0.5, (y + 0.5) * f - 0.5);
     // Fuerzas: turbulencia + flotación + fuente de calor en el borde de arriba.
     const turb = 0.22 + 0.55 * energy + 0.35 * bass, buoy = 2.2, evap = 0.6 + 1.1 * energy + 1.4 * beat;
     const tn = [0, 0];
-    for (let y = 1; y < N - 1; y++) for (let x = 1; x < N - 1; x++) {
-      const i = x + y * N, cx = posN(x), cy = posN(y);
+    for (let y = 1; y < NR - 1; y++) for (let x = 1; x < N - 1; x++) {
+      const i = x + y * N, cx = posN(x), cy = yN(y);
       curlNoise(cx, cy, time, tn);
       u[i] += dt * turb * tn[0];
       v[i] += dt * turb * tn[1];
@@ -138,18 +153,18 @@ export function createPhotoSmoke({ grid = 48, dye = 112, margin = 0.22, radius =
     if (beat > 0) {
       // El golpe calienta una franja ancha de la foto: sube en bloque y se deshilacha.
       const at = 0.15 + Math.random() * 0.7;
-      for (let y = 1; y < N - 1; y++) for (let x = 1; x < N - 1; x++) {
-        const i = x + y * N, cx = posN(x), cy = posN(y);
+      for (let y = 1; y < NR - 1; y++) for (let x = 1; x < N - 1; x++) {
+        const i = x + y * N, cx = posN(x), cy = yN(y);
         T[i] += beat * 0.3 * Math.exp(-(((cx - at) / 0.22) ** 2) - (((cy - 0.3) / 0.25) ** 2)) * rhoN[i];
       }
     }
     // Confinamiento de vorticidad.
-    for (let y = 1; y < N - 1; y++) for (let x = 1; x < N - 1; x++) {
+    for (let y = 1; y < NR - 1; y++) for (let x = 1; x < N - 1; x++) {
       const i = x + y * N;
       curl[i] = (v[i + 1] - v[i - 1] - (u[i + N] - u[i - N])) / (2 * h);
     }
     const eps = 0.3 + 0.3 * energy;
-    for (let y = 2; y < N - 2; y++) for (let x = 2; x < N - 2; x++) {
+    for (let y = 2; y < NR - 2; y++) for (let x = 2; x < N - 2; x++) {
       const i = x + y * N;
       const gx = Math.abs(curl[i + 1]) - Math.abs(curl[i - 1]), gy = Math.abs(curl[i + N]) - Math.abs(curl[i - N]);
       const len = Math.hypot(gx, gy) + 1e-6, w = curl[i];
@@ -160,17 +175,17 @@ export function createPhotoSmoke({ grid = 48, dye = 112, margin = 0.22, radius =
     u0.set(u); v0.set(v); T0.set(T);
     const drag = Math.exp(-dt * 1.4), cool = Math.exp(-dt * 1.1);
     let vmax = 0;
-    for (let y = 1; y < N - 1; y++) for (let x = 1; x < N - 1; x++) {
+    for (let y = 1; y < NR - 1; y++) for (let x = 1; x < N - 1; x++) {
       const i = x + y * N, bx = x - (dt * u0[i]) / h, by = y - (dt * v0[i]) / h;
       u[i] = bilerp(u0, N, bx, by) * drag; v[i] = bilerp(v0, N, bx, by) * drag; T[i] = bilerp(T0, N, bx, by) * cool;
       const sp = Math.abs(u[i]) + Math.abs(v[i]); if (sp > vmax) vmax = sp;
     }
     project();
     // Advección de la materia (densidad + coordenadas de origen premultiplicadas).
-    for (let y = 0; y < D; y++) for (let x = 0; x < D; x++) {
+    for (let y = 0; y < DR; y++) for (let x = 0; x < D; x++) {
       const i = x + y * D, gx = (x + 0.5) / f - 0.5, gy = (y + 0.5) / f - 0.5;
       const bx = x - (dt * bilerp(u, N, gx, gy)) / hd, by = y - (dt * bilerp(v, N, gx, gy)) / hd;
-      R1[i] = bilerp0(R, D, bx, by); PX1[i] = bilerp0(PX, D, bx, by); PY1[i] = bilerp0(PY, D, bx, by);
+      R1[i] = bilerp0(R, bx, by); PX1[i] = bilerp0(PX, bx, by); PY1[i] = bilerp0(PY, bx, by);
     }
     // Recondensación: la foto vuelve a su sitio; fuera de ella el humo se disipa.
     const calm = Math.max(0.06, 1 - 0.92 * stir - 0.1 * energy);
@@ -204,8 +219,8 @@ export function createPhotoSmoke({ grid = 48, dye = 112, margin = 0.22, radius =
     s = Math.max(0, Math.min(2, Number.isFinite(s) ? s : 1));
     stir = Math.min(1, stir + 0.85 * s);
     const rr = 0.22, push = 0.16 * s;
-    for (let y = 0; y < D; y++) for (let x = 0; x < D; x++) {
-      const i = x + y * D, dx = posD(x) - tu, dy = posD(y) - tv, d = Math.hypot(dx, dy);
+    for (let y = 0; y < DR; y++) for (let x = 0; x < D; x++) {
+      const i = x + y * D, dx = posD(x) - tu, dy = yD(y) - tv, d = Math.hypot(dx, dy);
       let bx = x, by = y;
       if (d < rr * 2.5 && d > 1e-6) {
         // Inversa del mapa r → r + push·g(r): de dónde viene la materia que acaba aquí.
@@ -215,12 +230,12 @@ export function createPhotoSmoke({ grid = 48, dye = 112, margin = 0.22, radius =
       // Al estirarse, la materia se adelgaza (2D: densidad ∝ 1/área): en el centro queda un hueco
       // por el que se ve el fondo y la materia se amontona en un anillo.
       const thin = 1 - 0.9 * Math.min(1, s) * Math.exp(-(d * d) / ((rr * 0.55) ** 2));
-      R1[i] = bilerp0(R, D, bx, by) * thin; PX1[i] = bilerp0(PX, D, bx, by) * thin; PY1[i] = bilerp0(PY, D, bx, by) * thin;
+      R1[i] = bilerp0(R, bx, by) * thin; PX1[i] = bilerp0(PX, bx, by) * thin; PY1[i] = bilerp0(PY, bx, by) * thin;
     }
     R.set(R1); PX.set(PX1); PY.set(PY1);
     const off = 0.1, w = 0.95 * s, rv = 0.1;
-    for (let y = 1; y < N - 1; y++) for (let x = 1; x < N - 1; x++) {
-      const i = x + y * N, cx = posN(x), cy = posN(y);
+    for (let y = 1; y < NR - 1; y++) for (let x = 1; x < N - 1; x++) {
+      const i = x + y * N, cx = posN(x), cy = yN(y);
       for (const side of [-1, 1]) {
         const dx = cx - (tu + side * off), dy = cy - tv, g = Math.exp(-(dx * dx + dy * dy) / (rv * rv)) * w / rv;
         // Izquierdo horario y derecho antihorario: entre los dos el aire sube.
@@ -232,18 +247,22 @@ export function createPhotoSmoke({ grid = 48, dye = 112, margin = 0.22, radius =
   }
 
   /**
-   * Pinta la materia en `px` (RGBA, w×w) para el dominio completo. `sharp` y `soft` son fotos
+   * Pinta la materia en `px` (RGBA, ancho w) para el dominio completo. `sharp` y `soft` son fotos
    * {size, rgb}: la nítida para la foto en su sitio, la difusa para las volutas finas y desplazadas.
    */
   function render(px, w, sharp, soft, { lift = 0.08 } = {}) {
     const f = D / w, ns = sharp.size, nb = soft.size, A = sharp.rgb, B = soft.rgb;
-    for (let y = 0; y < w; y++) {
-      const gy = (y + 0.5) * f - 0.5, hy = -margin + ((y + 0.5) / w) * span;
+    const height = px.length / (4 * w);
+    for (let y = 0; y < height; y++) {
+      const gy = (y + 0.5) * f - 0.5, hy = -top + ((y + 0.5) / w) * span;
+      // Desvanecer solo las últimas filas de aire, nunca la foto.
+      const edge = clamp01(Math.min(y, height - 1 - y) * span / (w * SMOKE_FADE));
+      const fade = edge * edge * (3 - 2 * edge);
       for (let x = 0; x < w; x++) {
         const o = (x + y * w) * 4, gx = (x + 0.5) * f - 0.5;
-        const r = bilerp0(R, D, gx, gy);
+        const r = bilerp0(R, gx, gy);
         if (r < 0.004) { px[o + 3] = 0; continue; }
-        const X = bilerp0(PX, D, gx, gy) / r, Y = bilerp0(PY, D, gx, gy) / r;
+        const X = bilerp0(PX, gx, gy) / r, Y = bilerp0(PY, gx, gy) / r;
         const hx = -margin + ((x + 0.5) / w) * span, disp = Math.abs(X - hx) + Math.abs(Y - hy);
         const m = clamp01(disp * 9 + (1 - r) * 1.3);
         // Foto nítida y difusa en (X, Y), bilineal.
@@ -259,13 +278,13 @@ export function createPhotoSmoke({ grid = 48, dye = 112, margin = 0.22, radius =
           px[o + c] = col + (255 - col) * thin;
         }
         const al = r >= 1 ? 1 : 1 - (1 - r) * (1 - r);
-        px[o + 3] = al * 255;
+        px[o + 3] = al * fade * 255;
       }
     }
   }
 
   return {
-    grid: N, dye: D, margin, span,
+    grid: N, dye: D, margin, span, top, rows,
     R, PX, PY, R0, u, v, T,
     step, touch, render, reset,
     setRadius(r) { if (Number.isFinite(r) && Math.abs(r - rad) > 1e-3) { rad = Math.max(0, Math.min(0.5, r)); buildRest(); } },

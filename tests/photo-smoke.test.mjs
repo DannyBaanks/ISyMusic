@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createPhotoSmoke, restDensity, curlNoise } from '../web/photo-smoke.js';
+import { createPhotoSmoke, restDensity, curlNoise, smokeLayout } from '../web/photo-smoke.js';
 
 // Foto sintética: cuatro cuadrantes de colores puros (rojo, verde, azul, amarillo).
 function quadPhoto(n) {
@@ -83,4 +83,39 @@ test('un toque deshace la foto y luego vuelve a formarse', () => {
   const healed = gap();
   assert.ok(healed < broken * 0.4, `se rehace (${broken.toFixed(1)} → ${healed.toFixed(1)})`);
   for (const arr of [sm.R, sm.PX, sm.PY, sm.u, sm.v, sm.T]) assert.ok(arr.every(Number.isFinite));
+});
+
+test('el límite del humo y su degradado quedan por encima de la pantalla', () => {
+  for (const [side, y] of [[320, 110], [390, 171], [430, 202], [440, 258], [390, 340], [844, -227]]) {
+    const cfg = smokeLayout(y / side);
+    assert.ok(y - (cfg.top - 0.10) * side < 0, `portada de ${side}px a ${y}px del borde`);
+    assert.equal(cfg.height * cfg.grid, cfg.width * cfg.rows);
+    assert.equal(cfg.width / (1 + 2 * cfg.margin), 200, 'misma resolución de portada');
+  }
+});
+
+test('la foto queda en su sitio y el humo puede cruzar el borde superior del iPhone', () => {
+  const above = 171 / 390, cfg = smokeLayout(above), sm = createPhotoSmoke(cfg);
+  const { width, height } = cfg, scale = width / sm.span;
+  const buf = new Uint8ClampedArray(width * height * 4);
+  const pixel = (u, v) => {
+    const x = Math.floor((u + sm.margin) * scale), y = Math.floor((v + sm.top) * scale);
+    const i = (x + y * width) * 4;
+    return Array.from(buf.subarray(i, i + 4));
+  };
+  sm.render(buf, width, sharp, soft);
+  assert.deepEqual(pixel(0.25, 0.25), [255, 0, 0, 255]);
+  assert.deepEqual(pixel(0.75, 0.75), [255, 255, 0, 255]);
+  assert.equal(pixel(0.5, -0.04)[3], 0);
+  for (let k = 0; k < 60; k++) {
+    if (k % 30 === 0) sm.touch(0.5, 0.03, 1.4);
+    sm.step(1 / 30, { energy: 0.8, bass: 0.7 });
+  }
+  sm.render(buf, width, sharp, soft);
+  const screen = Math.floor((sm.top - above) * scale);
+  const beyond = buf.subarray(0, screen * width * 4);
+  assert.ok(beyond.some((v, i) => i % 4 === 3 && v > 20), 'hay humo más allá del área visible');
+  for (const y of [0, height - 1]) {
+    for (let x = 0; x < width; x++) assert.equal(buf[4 * (y * width + x) + 3], 0);
+  }
 });
