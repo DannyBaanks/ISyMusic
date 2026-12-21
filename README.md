@@ -162,6 +162,9 @@ Al vincular, tu PC recibe el catálogo básico, la pista actual y las nuevas esc
 | **Ficha musical y portadas** | Comparte detalles, favoritos, la cola y las miniaturas que pida la tarjeta. |
 | **Editar metadatos** | Con la ficha activa, permite revisar, aplicar y deshacer cambios en el catálogo. Conserva las etiquetas del archivo de audio. |
 | **Control desde ChatGPT** | Permite pausar, reanudar y saltar a otra posición con la app visible. Funciona independientemente del permiso de edición. |
+| **Recibir de ISyTube** | Incorpora al iPhone las descargas autorizadas desde la tarjeta, con la PWA visible. |
+
+Pide un álbum con `music_match_tracks` para ver qué canciones ya tienes, escuchar una copia web o reproducir en el iPhone. Si falta una imagen, `music_suggest_cover` propone una portada que puedes revisar y guardar. La búsqueda e importación requieren ISyTube en la PC. [Cómo usar la tarjeta de álbum](GUIA.md#álbumes-portadas-y-reproducción-desde-el-chat).
 
 Consulta la [guía de sincronización y recuperación](GUIA.md#sincronizar-con-tu-pc-por-tailscale) si iOS suspende la app o si quieres desvincular el teléfono. Los datos ya sincronizados permanecen en la PC.
 

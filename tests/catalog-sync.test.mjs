@@ -38,3 +38,16 @@ test('rejects a mismatched or non-image cover before touching the catalogue',asy
     assert.deepEqual(await db.get('tracks','z'),t);
   }
 });
+
+test('an incoming cover cannot replace an existing picture or use a mismatched digest', async()=>{
+  const t={id:'cover-target',title:'Test',plays:9};
+  await db.put('tracks',t);
+  const digest='a'.repeat(64);
+  const change={id:t.id,before:describeTrack(t).tags,stamp:'',cover:'',patch:{},coverFrom:'proposal:'+digest,digest,jpeg:'YWJj'};
+  const edit={id:randomUUID(),items:[change]};
+  await assert.rejects(applyEdit(db,edit,()=>true),/cover changed/);
+  await db.put('covers',new Blob(['old'],{type:'image/jpeg'}),t.id);
+  await assert.rejects(applyEdit(db,edit,()=>true),/cover changed/);
+  assert.equal(await (await db.get('covers',t.id)).text(),'old');
+  assert.deepEqual(await db.get('tracks',t.id),t);
+});

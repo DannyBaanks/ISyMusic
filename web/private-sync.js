@@ -15,10 +15,10 @@ export function parsePair(text) {
   return match && { url: match[1], key: match[2] };
 }
 
-export function createMusicSync({ db, tracks, current, stats, execute, notify, details, queue, edit }) {
+export function createMusicSync({ db, tracks, current, stats, execute, notify, details, queue, edit, receive }) {
   let config, pending, timer, lastCatalog, lastScan = 0, lastSuccess, failure, ack;
-  let editAck, photos = [];
-  let revision = 0, initialized = false;
+  let importAck, editAck, photos = [];
+  let dataVersion = 0, revision = 0, initialized = false;
   const status = () => failure || (lastSuccess ? 'Sincronizado a las ' + lastSuccess.toLocaleTimeString() : 'Conectando…');
   function paint() {
     const line = document.querySelector('[data-sync-status]');
@@ -35,11 +35,12 @@ export function createMusicSync({ db, tracks, current, stats, execute, notify, d
     const request = new AbortController();
     pending = request;
     const timeout = setTimeout(() => request.abort(), 12000);
-    let delay = (cfg.control || cfg.write) && !document.hidden ? 3000 : 9000;
+    let delay = (cfg.control || cfg.write || cfg.imports) && !document.hidden ? 3000 : 9000;
     try {
       const plays = stats() ? await db.pendingPlays() : [];
       const body = { device: cfg.device, current: current(), control: cfg.control && !document.hidden,
         stats: stats(), plays, ack };
+      if (dataVersion >= 3) Object.assign(body, { albumPlayer:true, imports:!!cfg.imports && !document.hidden, importAck });
       if (cfg.extended) Object.assign(body, { extended:true, write:!!cfg.write, queue:queue(), editAck, photos });
       let serialized;
       if (!lastScan || Date.now() - lastScan > 60000) {
@@ -63,9 +64,13 @@ export function createMusicSync({ db, tracks, current, stats, execute, notify, d
         headers: { Authorization: 'Bearer ' + cfg.key, 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
       });
-      if (!response.ok) throw new Error(String(response.status));
+      if (!response.ok) {
+        if (response.status === 400 && dataVersion) dataVersion = 0;
+        throw new Error(String(response.status));
+      }
       const data = await response.json();
       if (config !== cfg) return;
+      if (data.protocol >= 3 && !dataVersion) { dataVersion = 3; delay = 0; }
       const received = new Set(data.received);
       await db.ackPlays(plays.filter(e => received.has(e.event)).map(e => e.event));
       if (config !== cfg) return;
@@ -75,6 +80,18 @@ export function createMusicSync({ db, tracks, current, stats, execute, notify, d
       if (plays.length === 100 || data.needTracks || revision !== scan) delay = 0;
       photos = [];
       editAck = undefined;
+      importAck = undefined;
+      if (data.delivery && cfg.imports && !document.hidden) {
+        const delivery = data.delivery;
+        let ok = false;
+        try { ok = await receive(delivery, () => cfg === config && cfg.imports && !document.hidden); }
+        catch { notify('No se pudo importar la pista de ISyTube.'); }
+        if (config !== cfg) return;
+        importAck = { id:delivery.id, ok:!!ok };
+        lastCatalog = undefined;
+        lastScan = 0;
+        delay = 0;
+      }
       if (cfg.extended && cfg.write && data.edit) {
         let ok = false;
         try {
@@ -89,7 +106,10 @@ export function createMusicSync({ db, tracks, current, stats, execute, notify, d
       const cmd = data.command;
       if (cmd) {
         let ok = false;
-        if (cfg.control && !document.hidden && performance.now() - start < cmd.ttl && current()?.id === cmd.trackId) {
+        const sameTrack = cmd.action === 'play'
+          ? dataVersion >= 3 && (current()?.id ?? null) === cmd.from
+          : current()?.id === cmd.trackId;
+        if (cfg.control && !document.hidden && performance.now() - start < cmd.ttl && sameTrack) {
           try { ok = await execute(cmd); } catch { /* autoplay can require a gesture */ }
         }
         if (config !== cfg) return;
@@ -121,8 +141,9 @@ export function createMusicSync({ db, tracks, current, stats, execute, notify, d
   async function change(next) {
     if (next) await db.put('kv', next, settingsKey);
     else await db.dropMusicSync();
+    if (!next || next.url !== config?.url) dataVersion = 0;
     config = next;
-    editAck = undefined; photos = [];
+    importAck = undefined; editAck = undefined; photos = [];
     pending?.abort();
     lastCatalog = lastSuccess = ack = undefined;
     failure = '';
@@ -144,6 +165,7 @@ export function createMusicSync({ db, tracks, current, stats, execute, notify, d
     } else if (name === 'disconnect') await change(null);
     else if (name === 'extended' && config) await change({ ...config, extended: !config.extended, write:false });
     else if (name === 'write' && config?.extended) await change({ ...config, write: !config.write });
+    else if (name === 'imports' && config) await change({ ...config, imports: !config.imports });
     else if (name === 'control' && config) await change({ ...config, control: !config.control });
     else if (name === 'retry') dirty();
   }
@@ -156,6 +178,8 @@ export function createMusicSync({ db, tracks, current, stats, execute, notify, d
         <div class="it" style="display:block;color:var(--tx2);font-size:.85rem">Comparte con tu PC metadatos, favoritos, próximas canciones y miniaturas locales a petición. Requiere el servidor actualizado.</div>
         ${config.extended ? `<button class="it" data-sync="write" aria-pressed="${!!config.write}"><b>Editar metadatos</b><span>${config.write ? 'Activado' : 'Desactivado'}</span></button>
         <div class="it" style="display:block;color:var(--tx2);font-size:.85rem">Permite aplicar cambios del catálogo confirmados en la tarjeta, sin modificar archivos de audio.</div>` : ''}
+        <button class="it" data-sync="imports" aria-pressed="${!!config.imports}"><b>Recibir de ISyTube</b><span>${config.imports ? 'Activado' : 'Desactivado'}</span></button>
+        <div class="it" style="display:block;color:var(--tx2);font-size:.85rem">Importa las pistas que confirmes en la tarjeta mientras la app esté visible. Usa datos y espacio del teléfono.</div>
         <button class="it" data-sync="control" aria-pressed="${config.control}"><b>Control desde ChatGPT</b><span>${config.control ? 'Activado' : 'Desactivado'}</span></button>
         <div class="it" style="display:block;color:var(--tx2);font-size:.85rem">Permite controlar la reproducción con la app visible. Con la ficha activa también permite cambiar de pista y marcar favoritos. Desvincular descarta escuchas pendientes y conserva los datos ya enviados en tu PC.</div>
         <div class="btnrow"><button class="btn" data-sync="retry">Sincronizar</button><button class="btn ghost" data-sync="disconnect">Desvincular</button></div>`

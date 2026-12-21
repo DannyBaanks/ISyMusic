@@ -793,7 +793,9 @@ function playList(ids, start = 0, shuffle = false) {
   S.origQueue = ids.slice();
   if (shuffle) { const rest = ids.slice(); const first = rest.splice(start, 1)[0]; for (let i = rest.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [rest[i], rest[j]] = [rest[j], rest[i]]; } S.queue = [first, ...rest]; S.qi = 0; }
   else { S.queue = ids.slice(); S.qi = start; }
-  loadTrack(cur()); saveSoon();
+  const loaded = loadTrack(cur());
+  saveSoon();
+  return loaded;
 }
 function next(auto) {
   if (!S.queue.length) return;
@@ -2070,7 +2072,33 @@ const musicSync = createMusicSync({
       position: Math.max(0, audio.currentTime || 0), duration: Number.isFinite(audio.duration) ? audio.duration : 0,
       bpm: bpm >= 40 && bpm <= 240 ? Math.round(bpm) : null };
   },
+  receive: async (delivery, allowed) => {
+    if (typeof delivery.audio !== 'string' || delivery.audio.length > 24 * 1024 * 1024 ||
+        !/^[a-f0-9]{64}$/.test(delivery.hash) || !/^[a-zA-Z0-9_-]{11}$/.test(delivery.videoId)) return false;
+    const bytes = Uint8Array.from(atob(delivery.audio), c => c.charCodeAt(0));
+    if (String.fromCharCode(...bytes.subarray(4,8)) !== 'ftyp') return false;
+    const file = new File([bytes], 'ISyTube [' + delivery.videoId + '].m4a', {type:'audio/mp4'});
+    if (await sha256(file) !== delivery.hash || !allowed()) return false;
+    if (!S.tracks.has(delivery.hash)) await importFiles([file]);
+    return S.tracks.has(delivery.hash);
+  },
   execute: async cmd => {
+    if (cmd.action === 'play') {
+      if (!S.tracks.has(cmd.trackId)) return false;
+      if (cur()?.id === cmd.trackId && loader.owns(cmd.trackId)) {
+        if (audio.paused) await audio.play();
+      } else if (S.queue.includes(cmd.trackId)) {
+        S.qi = S.queue.indexOf(cmd.trackId);
+        saveSoon();
+        await loadTrack(cur());
+      } else {
+        const next = S.queue.slice();
+        const index = Math.max(0, S.qi + 1);
+        next.splice(index, 0, cmd.trackId);
+        await playList(next, index);
+      }
+      return loader.owns(cmd.trackId) && !audio.paused;
+    }
     if (cmd.action === 'favorite' && typeof cmd.value === 'boolean') {
       if (!!cur().fav !== cmd.value) await toggleFav(cmd.trackId);
       musicSync.dirty();
