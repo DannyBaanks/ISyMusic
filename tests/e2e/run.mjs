@@ -241,6 +241,40 @@ try {
   check('error obsoleto desaparece al cambiar de pista', await page.isHidden('.p-err'));
   await page.click('#player [data-act=pMenu]'); await settle(150); await page.click('#player .p-menu [data-act=close]'); await settle(400);
 
+  // Chromium emulation halves the sandboxed frame viewport at emulated DPR 2
+  // on a DPR 1 host. Keep physical and emulated scale together for touch targets.
+  const chatContext = await browser.newContext({ viewport: iphone.viewport, isMobile: true,
+    hasTouch: true, userAgent: iphone.userAgent, locale: 'es-ES', deviceScaleFactor: 1 });
+  try {
+    const preview = await chatContext.newPage();
+    preview.on('pageerror', e => R.consoleErrors.push('pageerror: ' + e.message));
+    await preview.goto(APP);
+    await preview.evaluate(() => navigator.serviceWorker.ready);
+    await preview.reload();
+    await preview.waitForFunction(() => !!navigator.serviceWorker.controller);
+    await chatContext.setOffline(true);
+    await preview.tap('[data-tab="discovery"]');
+    await preview.tap('[data-act="chatDemo"]');
+    await preview.tap('#isychat .chat-prompt');
+    const demo = preview.frameLocator('#isychat iframe');
+    await demo.getByRole('heading', {name: 'Mr. Foolish'}).waitFor({timeout: 10000});
+    const phoneDest = demo.getByRole('button', {name: 'iPhone', exact: true});
+    await phoneDest.tap();
+    await demo.locator('.dest button[aria-pressed="true"]').filter({hasText:'iPhone'}).waitFor({timeout: 3000});
+    check('ISyChat muestra el álbum de ejemplo y desactiva el iPhone de prueba',
+      await phoneDest.getAttribute('aria-pressed') === 'true' &&
+      await demo.getByRole('button', {name: /Reproducir en el iPhone/}).isDisabled());
+    await demo.getByRole('button', {name:'Reproductor web'}).tap();
+    await shot(preview, '05b-isychat');
+    await preview.tap('#isychat .ic');
+    await preview.tap('[data-act="chatDemo"]');
+    check('ISyChat conserva el destino al volver a abrirse',
+      await demo.getByRole('button', {name:'Reproductor web'}).getAttribute('aria-pressed') === 'true');
+    await preview.tap('#isychat .ic');
+  } finally {
+    await chatContext.close();
+  }
+
   // ---------- 5b. editar título y artista (archivo + SHA nuevo) mientras suena ----------
   await page.click('.row[data-play] >> text=Tono Agudo'); await page.waitForFunction(() => { const a = document.querySelector('#audio'); const l = ISyMusicDebug.loaded(); return l.title === 'Tono Agudo' && l.id === l.cur && a.currentTime > 0.5 && !a.paused; }, null, { timeout: 10000 });
   const before5 = await dbg(() => ISyMusicDebug.loaded());

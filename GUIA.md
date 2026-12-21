@@ -10,6 +10,12 @@ Elige **V → Mostrar FPS**. Espera un par de segundos. El contador muestra por 
 
 Para comparar, usa la misma canción y calidad, prueba **Cristal líquido** y **Cromo** y toca la portada. Con **V → Ocultar FPS** se apaga el contador. La app recuerda la elección en ese dispositivo.
 
+## Probar ISyChat
+
+Abre **Discovery → ISyChat · Demo**, arriba a la derecha. Toca **¿De qué álbum es In The Zone?** para ver la tarjeta de *Mr. Foolish*. Alterna entre **iPhone** y **Reproductor web**. Si cierras la demo con la X y vuelves a abrirla, conserva el destino hasta que recargues la aplicación.
+
+Es una prueba de la interfaz con una canción de ejemplo. Funciona sin configurar NVIDIA ni iniciar sesión. El iPhone de la tarjeta figura como desconectado a propósito. La demo no reproduce audio, no consulta tu biblioteca ni envía mensajes a GPT.
+
 ## Explorar géneros en Discovery
 
 Abre **Discovery → Todos los géneros**. Junto al selector verás cuántas canciones tienen género. Una canción con varias etiquetas aparece en cada género, pero cuenta una sola vez en ese total.

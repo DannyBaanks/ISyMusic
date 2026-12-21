@@ -1,0 +1,746 @@
+<!doctype html><html lang="es"><head>
+<!-- ISyMCP src/music/view.ts, exported by prototype/isychat/export-album.mjs
+MIT License
+
+Copyright (c) 2026 Danny Baanks
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+-->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ISyMusic</title>
+<style>
+:root{background:transparent;--ink:#171717;--dim:#616161;--line:#0002;--signal:#08734a;--inverse:white}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--ink:#f5f5f5;--dim:#aeaeae;--line:#ffffff30;--signal:#6ce5af;--inverse:black}}
+:root[data-theme=dark]{--ink:#f5f5f5;--dim:#aeaeae;--line:#ffffff30;--signal:#6ce5af;--inverse:black}
+*{box-sizing:border-box}body{margin:0;padding:4px 2px;color:var(--ink);font:14px/1.38 var(--font-sans,system-ui,sans-serif)}
+input,select{color-scheme:light dark}button,input,select{font:inherit;color:inherit;background:transparent;border:1px solid var(--line);border-radius:12px;padding:8px 12px;min-height:40px;max-width:100%}
+button{cursor:pointer;display:inline-flex;justify-content:center;align-items:center;gap:6px;white-space:nowrap}
+button:hover:enabled{background:var(--line)}button:disabled,input:disabled{cursor:default;opacity:.48}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--signal);outline-offset:2px}
+button[aria-pressed=true],.primary,.primary:hover:enabled{background:var(--ink);color:var(--inverse);border-color:transparent}
+svg{width:20px;height:20px;flex-shrink:0} .icon{border:none;padding:0;width:40px;border-radius:100%}
+[hidden]{display:none!important}.row,header,nav,.actions{display:flex;align-items:center;gap:9px;min-width:0}
+header{padding-bottom:8px;border-bottom:1px solid var(--line)}header strong{font-size:15px;letter-spacing:-.35px}
+.grow{flex:1;min-width:0}.small,small{font-size:12px;color:var(--dim)}.green{color:var(--signal)}
+#hero{display:grid;grid-template-columns:clamp(116px,25%,158px) minmax(0,1fr);align-items:center;gap:21px;padding:18px 0}
+.art{width:100%;aspect-ratio:1;object-fit:cover;border-radius:12%;display:block;flex-shrink:0}
+.record{display:grid;place-items:center;background:repeating-radial-gradient(circle,#0000 0 2px,#ffffff24 2.5px 3px),conic-gradient(from 44deg,#202021,#626264 12%,#181818 24%,#111 49%,#68686b 63%,#252525 74%,#202021);border-radius:50%;border:1px solid #7777}
+.record:after{content:"";width:37%;aspect-ratio:1;background:radial-gradient(circle,#151515 8%,#ffc481 9% 11%,#ec854e 12% 55%,#ffbf72 56% 59%,#cd6439 60%);border-radius:50%}
+.line{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block}
+h1,h2,p{margin:0}h1{font-size:clamp(20px,3.4vw,28px);line-height:1.2;letter-spacing:-.7px;margin:6px 0 3px}h2{font-size:16px;margin:8px 0}
+#sub{font-size:15px}#facts{margin-top:7px;color:var(--dim);font-size:13px}
+#mode{font-size:12px;font-weight:600;display:flex;align-items:center;gap:6px}
+#seek{display:block;width:100%;appearance:none;margin:0;height:24px;min-height:0;padding:0;border:0;background:linear-gradient(to right,var(--ink) var(--progress),var(--line) var(--progress)) center/100% 4px no-repeat;opacity:1}
+#seek::-webkit-slider-thumb{appearance:none;background:var(--ink);width:11px;height:11px;border-radius:50%}
+#seek::-moz-range-thumb{background:var(--ink);width:11px;height:11px;border:0;border-radius:50%}
+.clocks{display:flex;justify-content:space-between;font-variant-numeric:tabular-nums}
+.actions{justify-content:space-between;margin:4px 0 10px}.actions .row{gap:14px}.play{width:46px;height:46px}
+.permission{display:grid;gap:6px;justify-items:start;margin:10px 0}.permission small{text-align:left;line-height:1.45}.permission button{white-space:normal;min-height:42px}#perm{text-align:center;margin-bottom:10px}nav{flex-wrap:wrap;border-top:1px solid var(--line);padding-top:10px;gap:4px;overflow:auto;scrollbar-width:thin}
+nav button{border:0;border-radius:30px;font-size:13px;min-height:36px;padding:7px 11px}
+#panel{margin:12px 0 5px}#panel:empty,#message:empty{display:none}
+#message{padding:9px 0;color:var(--dim)}.wrap{flex-wrap:wrap}
+.item{padding:10px 0;border-bottom:1px solid var(--line);gap:12px}.item .art{width:46px}.diff .art{width:66px}
+.item input[type=checkbox]{width:19px;accent-color:var(--ink);margin:0}
+#panel form,.bar{margin:12px 0}form input{min-width:0}
+.field{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:8px 0}
+.field label{min-width:0;color:var(--dim);font-size:12px}.field input{width:100%;margin-top:5px;color:var(--ink);font-size:16px}
+.deck{flex:1;text-align:center;min-width:0}.deck .art{max-width:130px;margin:12px auto}.deck strong{display:block;font-size:20px;margin:12px 0}
+.diff{border-bottom:1px solid var(--line);padding:12px 0;overflow-wrap:anywhere}.diff p{margin:6px 0}
+ins{color:var(--signal);text-decoration:none;font-weight:600}del{color:var(--dim)}
+@media(max-width:465px){#hero{grid-template-columns:88px minmax(0,1fr);gap:14px;padding:13px 0}#sub{font-size:14px}#facts{font-size:12px}.actions .row{gap:5px}header .small{font-size:11px}nav button{padding-inline:10px;flex:1 0 26%}.selection .grow{flex-basis:100%}.selection button{padding:7px 10px}.row{gap:7px}.field{grid-template-columns:1fr}}
+#toPlayer{border:none;padding:0 3px;font-size:12px;color:var(--dim)}
+
+.release{display:grid;grid-template-columns:clamp(92px,21%,132px) minmax(0,1fr);gap:18px;align-items:center;margin:17px 0}
+.release h1,.trackinfo strong{overflow-wrap:anywhere}.release .art{border-radius:12px}
+.dest{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
+.dest button,.coverAction{border-radius:30px;font-size:13px;min-height:36px}
+.track{padding:5px 0;min-height:55px;border-bottom:1px solid var(--line)}
+.track .index,.runtime{font-size:12px;color:var(--dim);font-variant-numeric:tabular-nums}
+.index{text-align:center;width:22px}
+.track .icon{width:40px;height:40px;flex-shrink:0}
+.track .icon svg{width:23px;height:23px}
+.trackinfo{flex:1;min-width:0;line-height:1.45}.trackinfo strong{font-weight:520}.trackinfo small{display:block}
+.available,.available strong{color:var(--signal)}
+.trackinfo .coverAction{font-size:12px;padding:4px 9px;margin-top:4px}
+#listen{margin:12px 0}#listen audio{width:100%}
+.sourcebox{margin:12px 0;display:grid;gap:10px}.sourcebox button{white-space:normal;overflow-wrap:anywhere}
+.sourcebox input{width:19px;margin:0;accent-color:var(--ink)}
+@media(max-width:425px){.release{gap:12px}.track .index{width:14px}.trackinfo{font-size:13px}.dest button{padding:7px 11px}}
+
+header,#panel>small,.track button[aria-label^="Elegir copia"]{display:none}
+.dest button{min-height:44px}
+.dest button[aria-pressed="true"]:hover{background:var(--ink)}
+</style></head><body>
+<header><strong>ISyMusic</strong><button id="toPlayer" hidden>Reproductor</button><span class="grow"></span><span id="sync" class="small">Conectando…</span><button class="icon" id="refresh" aria-label="Actualizar"></button></header>
+<section id="hero" hidden><div id="album"></div><div class="grow"><div id="mode"></div><h1 id="title" class="line"></h1><div id="sub" class="line"></div><div id="facts"></div><div id="coverAction"></div></div></section>
+<div id="transport" hidden>
+<input id="seek" type="range" min="0" max="1" step="0.1" aria-label="Posición de la pista">
+<div class="small clocks"><span id="elapsed"></span><span id="duration"></span></div>
+<div class="actions"><button class="icon" id="heart"></button><div class="row"><button class="icon" id="previous"></button><button class="icon primary play" id="play"></button><button class="icon" id="next"></button></div><button class="icon" id="queue"></button></div>
+<div id="perm" class="small"></div>
+</div>
+<section id="listen" hidden><strong id="playingWeb" class="line"></strong><div id="webStatus" role="status" class="small"></div><audio id="audio" controls></audio></section>
+<nav id="nav" aria-label="Vistas de ISyMusic"></nav>
+<div id="message" role="status"></div><main id="panel"></main>
+<script>
+const ccApp = (() => {
+  const embedded = window.parent !== window;
+  let connection;
+  let sequence = 0;
+  const requests = new Map();
+  const prefix = 'isymcp-control-' + Math.random().toString(36).slice(2) + '-';
+
+  function ccHostTheme(context) {
+    if (context?.theme) document.documentElement.setAttribute('data-theme', context.theme);
+    for (const [key, value] of Object.entries(context?.styles?.variables || {})) {
+      if (key.startsWith('--') && typeof value === 'string') document.documentElement.style.setProperty(key, value);
+    }
+    const fontCss = context?.styles?.css?.fonts;
+    if (fontCss) {
+      let style = document.getElementById('cc-host-fonts');
+      if (!style) { style = document.createElement('style'); style.id = 'cc-host-fonts'; document.head.appendChild(style); }
+      style.textContent = fontCss;
+    }
+  }
+
+  if (embedded) window.addEventListener('message', (event) => {
+    if (event.source !== window.parent || event.data?.jsonrpc !== '2.0') return;
+    const message = event.data;
+    if (message.method === 'ui/notifications/tool-input') activateTab(message.params?.arguments?.tab);
+    if (message.method === 'ui/notifications/tool-result') activateTab(message.params?._meta?.['ui.initialTab']);
+    if (message.method === 'ui/notifications/host-context-changed') ccHostTheme(message.params);
+    const request = requests.get(message.id);
+    if (!request || !('result' in message || 'error' in message)) return;
+    requests.delete(message.id);
+    clearTimeout(request.timer);
+    if (message.error) request.reject(new Error('ChatGPT no pudo completar la solicitud.'));
+    else request.resolve(message.result);
+  });
+
+  function rpc(method, params, timeout = 120000) {
+    return new Promise((resolve, reject) => {
+      const id = prefix + (++sequence);
+      const timer = setTimeout(() => {
+        requests.delete(id);
+        reject(new Error('La conexi\u00F3n con ChatGPT tard\u00F3 demasiado. Int\u00E9ntalo de nuevo.'));
+      }, timeout);
+      requests.set(id, { resolve, reject, timer });
+      window.parent.postMessage({ jsonrpc: '2.0', id, method, params }, '*');
+    });
+  }
+
+  function connect() {
+    connection ??= rpc('ui/initialize', {
+      protocolVersion: '2026-01-26',
+      appInfo: { name: 'ISyMCP', version: '1.1.0' }, appCapabilities: {"availableDisplayModes":["inline","fullscreen"]},
+    }, 15000).then(result => {
+      window.parent.postMessage({ jsonrpc: '2.0', method: 'ui/notifications/initialized', params: {} }, '*');
+      ccHostTheme(result?.hostContext);
+      return result;
+    }, error => { connection = undefined; throw error; });
+    return connection;
+  }
+
+  async function call(name, args, path) {
+    let response;
+    if (!embedded && path) {
+      const res = await fetch(path, {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(args),
+      });
+      if (res.status === 401) throw new Error('Inicia sesi\u00F3n en el panel para continuar.');
+      response = await res.json();
+    } else if (typeof window.openai?.callTool === 'function') {
+      response = await window.openai.callTool(name, args);
+    } else {
+      await connect();
+      response = await rpc('tools/call', { name, arguments: args });
+    }
+    if (response?.isError) throw new Error(response.content?.[0]?.text || 'No se pudo completar la solicitud.');
+    return response;
+  }
+
+
+  function activateTab(tab) {
+    if (['dashboard', 'cli', 'catalog', 'monitor', 'tui', 'github', 'media', 'comfy', 'fuzz'].includes(tab)) {
+      ccNavToTab(tab === 'cli' ? 'cc-cli-deck' : 'cc-' + tab);
+    }
+  }
+
+  function start() {
+    // ChatGPT can expose callTool while still requiring the MCP Apps handshake.
+    if (embedded) void connect().catch(() => {});
+    activateTab(window.openai?.toolInput?.tab);
+  }
+
+  return { embedded, connect, rpc, call, start };
+})();
+
+
+const $=id=>document.getElementById(id);
+const icons={
+ folder:'<path d="M2 6h8l3 3h9v11H2z"/>',
+ plus:'<circle cx="12" cy="12" r="9"/><path d="M8 12h8m-4-4v8"/>',
+ search:'<circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/>',
+ play:'<path fill="currentColor" d="M6 3L21 12 6 21Z"/>',
+ pause:'<path stroke-width="5" stroke-linecap="butt" d="M7 4v16M17 4v16"/>',
+ previous:'<path d="M5 5v14"/><path fill="currentColor" d="M19 5L8 12l11 7Z"/>',
+ next:'<path d="M19 5v14"/><path fill="currentColor" d="M5 5l11 7-11 7Z"/>',
+ heart:'<path d="M12 21L3 12C-3 4 7 0 12 7c5-7 15-3 9 5Z"/>',
+ queue:'<path d="M3 5h18M3 12h10M3 19h10"/><path fill="currentColor" d="M17 11l5 4-5 4Z"/>',
+ refresh:'<path d="M20 10a8 8 0 1 0 0 5M20 4v6h-6"/>',
+ wave:'<path d="M2 11v3M6 7v10M10 3v18M14 8v9M18 6v11M22 11v3"/>'
+};
+function icon(id,kind,label,disabled=false){
+ const b=$(id);
+ b.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.7" aria-hidden="true">'+icons[kind]+'</svg>';
+ b.title=label;b.setAttribute('aria-label',label);b.disabled=disabled;
+}
+const node=(tag,text='',cls='')=>{const e=document.createElement(tag);e.className=cls;e.textContent=text;return e};
+const button=(label,fn,cls='')=>{const b=node('button',label,cls);b.onclick=fn;return b};
+const panel=$('panel'),seek=$('seek'),message=t=>$('message').textContent=t;
+const clock=n=>Number.isFinite(n)?Math.floor(n/60)+':'+String(Math.floor(n%60)).padStart(2,'0'):'\u2014';
+const when=d=>new Date(d).toLocaleTimeString('es',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+let state, busy=false, editMode=false, dragging=false, visible=true, fetched=0, initial=false, coverSource=null;
+const selected=new Map();
+const ready=ccApp.connect();
+ready.catch(()=>message('Abre la tarjeta de nuevo para conectar con ChatGPT.'));
+const labels={album:'\u00C1lbum',player:'Reproductor',library:'Biblioteca',today:'Hoy',favorites:'Favoritos',missing:'Incompletas',dj:'DJ',queue:'Cola',review:'Revisi\u00F3n'};
+const fields={title:'T\u00EDtulo',artist:'Artista',album:'\u00C1lbum',date:'Fecha',genre:'G\u00E9nero',remix:'Remix',collaborators:'Colaboradores',mood:'Ambiente',energy:'Energ\u00EDa',cover:'Portada'};
+
+let destination=null, reviewing=null, currentAlbum=null, webGeneration=0;
+const headphone=()=>active()&&state.control&&state.albumPlayer;
+const webAudio=$('audio');
+function coverAction(t,id=t.trackId){
+ const suggested=state.proofs?.[id];
+ const b=button(suggested?'Guardar portada':'Elegir portada',async()=>{
+  if(!state.albumPlayer)return message('En ISyMusic \u2192 Ajustes \u2192 Actualizaciones, busca la \u00FAltima versi\u00F3n.');
+  if(!state.extended)return message('En ISyMusic, abre Ajustes \u2192 Asistente de IA y activa \u00ABCompartir detalles y portadas\u00BB.');
+  if(!t.revision)return message('Actualiza la tarjeta para obtener los datos de la canci\u00F3n.');
+  const preview=args=>run(()=>invoke('music_cover_preview',{trackId:id,revision:t.revision,...args}));
+  if(suggested)return preview({digest:suggested});
+  const input=node('input');input.type='file';input.accept='image/png,image/jpeg,image/webp';
+  input.onchange=async()=>{
+   const file=input.files?.[0];if(!file)return;
+   try{
+    if(file.size>8388608)throw Error();
+    const bmp=await createImageBitmap(file),c=node('canvas');
+    const side=Math.min(bmp.width,bmp.height);
+    c.width=c.height=540;
+    c.getContext('2d').drawImage(bmp,(bmp.width-side)/2,(bmp.height-side)/2,side,side,0,0,540,540);
+    bmp.close();preview({jpeg:c.toDataURL('image/jpeg',.84).split(',')[1]});
+   }catch{message('Elige una imagen de hasta 8 MiB.')}
+  };input.click();
+ },'coverAction');
+ b.setAttribute('aria-label',b.textContent+' \u00B7 '+t.title);
+ return b;
+}
+function setDestination(to){
+ if(to==='phone')stopWeb();
+ destination=to;reviewing=null;renderPanel();
+}
+const pieceBytes=196608;
+let webTransfer=null;
+function stopWeb(){
+ webGeneration++;
+ if(webTransfer)webTransfer.loading=false;
+ webAudio.pause();webAudio.removeAttribute('src');webAudio.load();$('listen').hidden=true;
+ $('webStatus').textContent='';
+}
+function progress(text){
+ $('webStatus').textContent=text;
+ const row=document.querySelector('[data-loading]');
+ if(row)row.textContent=text;
+}
+async function fetchAudio(t,gen){
+ if(webTransfer?.hash!==t.hash)webTransfer={hash:t.hash,parts:[],loaded:0,wide:true};
+ const cache=webTransfer;
+ cache.loading=true;
+ const count=Math.ceil(t.size/pieceBytes);
+ const update=()=>progress('Cargando en la web \u00B7 '+Math.floor(100*cache.loaded/t.size)+' %');
+ update();
+ async function part(i,wide){
+  const offset=i*pieceBytes;
+  const r=await invoke('music_audio_part',{id:t.job,offset,...(wide?{wide:true}:{})});
+  const b64=r._meta?.part;
+  if(!b64)throw Error('No lleg\u00F3 el audio.');
+  const bytes=Uint8Array.from(atob(b64),c=>c.charCodeAt(0));
+  const expected=Math.min(t.size-offset,pieceBytes*(wide?3:1));
+  if(bytes.length!==expected)throw Error('Copia incompleta.');
+  if(gen!==webGeneration)return;
+  for(let n=0;n<bytes.length;n+=pieceBytes){
+   cache.parts[i+n/pieceBytes]=bytes.subarray(n,n+pieceBytes);
+  }
+  cache.loaded+=bytes.length;
+  update();
+ }
+ // Two in-flight requests. A smaller retry also works with older servers.
+ let next=0;
+ async function worker(){
+  while(gen===webGeneration&&next<count){
+   const i=next;
+   if(cache.parts[i]){next++;continue}
+   const wide=cache.wide&&count-i>1&&!cache.parts[i+1]&&!cache.parts[i+2];
+   next+=wide?3:1;
+   try{await part(i,wide)}
+   catch(e){
+    if(gen!==webGeneration)return;
+    if(wide)cache.wide=false;
+    for(let j=i;j<Math.min(count,i+(wide?3:1))&&gen===webGeneration;j++)await part(j,false);
+   }
+  }
+ }
+ await Promise.all([worker(),worker()]);
+ if(gen===webGeneration)return new Blob(cache.parts,{type:'audio/mp4'});
+}
+async function listen(t,local){
+ if(!local&&webTransfer?.hash===t.hash&&webTransfer.loading)return;
+ stopWeb();
+ const gen=webGeneration,hash=local?t.trackId:t.hash;
+ $('listen').hidden=false;webAudio.hidden=true;
+ $('playingWeb').textContent=t.title+' \u00B7 '+t.artist;
+ try{
+  const file=local||await fetchAudio(t,gen);
+  if(gen!==webGeneration)return;
+  const digest=await crypto.subtle.digest('SHA-256',await file.arrayBuffer());
+  if(gen!==webGeneration)return;
+  if([...new Uint8Array(digest)].map(x=>x.toString(16).padStart(2,'0')).join('')!==hash){
+   webTransfer=null;
+   throw Error('El archivo no coincide con la pista.');
+  }
+  const reader=new FileReader();
+  const url=await new Promise((resolve,reject)=>{
+   reader.onload=()=>resolve(reader.result);
+   reader.onerror=()=>reject(Error('No se pudo abrir el audio.'));
+   reader.readAsDataURL(file);
+  });
+  if(gen!==webGeneration)return;
+  if(webTransfer)webTransfer.loading=false;
+  webAudio.hidden=false;webAudio.src=url;
+  progress('Copia verificada \u00B7 Reproductor web');
+  try{await webAudio.play()}
+  catch(e){
+   if(gen===webGeneration)progress(e.name==='NotAllowedError'?'Pulsa \u25B6 en el reproductor web.':'Este navegador no pudo reproducir la copia. Prueba en el iPhone.');
+  }
+ }catch(e){
+  if(gen!==webGeneration)return;
+  webGeneration++;
+  if(webTransfer)webTransfer.loading=false;
+  progress(e.message+(local?'':' Pulsa \u25B6 para reintentar.'));
+ }
+}
+function localFile(t){
+ const input=node('input');input.type='file';input.accept='audio/*';
+ input.onchange=()=>{const f=input.files?.[0];if(!f)return;if(f.size>64*1024*1024)return message('Elige una copia de hasta 64 MiB.');listen(t,f)};
+ input.click();
+}
+function openYouTube(t){
+ const url=t.videoId?'https://www.youtube.com/watch?v='+t.videoId:'https://www.youtube.com/results?search_query='+encodeURIComponent(t.artist+' '+t.title);
+ if(window.openai?.openExternal)return window.openai.openExternal({href:url});
+ ccApp.rpc('ui/open-link',{url},7000).catch(()=>message('Abre YouTube desde un cliente compatible.'));
+}
+function sourceBox(t,index){
+ const box=node('div','','sourcebox');
+ const source=node('div','','row wrap');
+ source.append(button(t.videoId?'Ver en YouTube':'Buscar en YouTube',()=>openYouTube(t)),button('Cancelar',()=>{reviewing=null;renderPanel()}));
+ box.append(source);
+ if(t.videoId){
+  box.append(node('small','YouTube \u00B7 '+t.videoId+' \u00B7 '+t.artist+' / '+t.title));
+  const label=node('label','Tengo autorizaci\u00F3n para descargar esta versi\u00F3n.','row');
+  const check=node('input');check.type='checkbox';label.prepend(check);
+  const send=button('Importar con ISyTube',()=>{
+   if(!check.checked||busy)return;
+   send.disabled=true;
+   run(async()=>{
+    const result=await invoke('tube_import_audio',{albumId:state.album.albumId,proof:state.album.albumProof,index,videoId:t.videoId,rightsConfirmed:true});
+    reviewing=null;return result;
+   }).finally(()=>send.disabled=false);
+  },'primary');
+  send.disabled=true;check.onchange=()=>send.disabled=!check.checked;
+  box.append(label,node('small','Se guardar\u00E1 una copia web en la PC. Con \u00ABRecibir canciones nuevas\u00BB activo, tambi\u00E9n se importar\u00E1 en el iPhone.'),send);
+ }else{
+  const find=button('Buscar versiones en ISyTube',async()=>{
+   find.disabled=true;
+   try{
+    const result=await invoke('tube_resolve_source',{query:(t.artist+' '+t.title).slice(0,180)});
+    const entries=JSON.parse(result.content[0].text).entries;
+    if(!entries.length)throw Error('No hay versiones disponibles.');
+    find.hidden=true;
+    for(const v of entries)box.append(button(v.title+' \u00B7 '+v.channel+' \u00B7 '+clock(v.duration),()=>{
+     box.replaceWith(sourceBox({...t,videoId:v.id},index));
+    }));
+   }catch(e){message(e.message);find.disabled=false}
+  });
+  box.append(find);
+ }
+ return box;
+}
+function release(){
+ const a=state.album;
+ if(!a)return panel.append(node('p','Vuelve a abrir el \u00E1lbum con music_match_tracks.'));
+ currentAlbum=a.albumId;
+ const dest=destination||(headphone()?'phone':'web');
+ const intro=node('div','','release'),info=node('div');
+ let cover;
+ if(a.jpeg){cover=node('img','','art');cover.src='data:image/jpeg;base64,'+a.jpeg;cover.alt='Portada de '+a.album}
+ else cover=art(a.tracks.find(t=>t.trackId)?.trackId);
+ const have=a.tracks.filter(t=>t.trackId).length;
+ info.append(node('small',a.year?String(a.year):'ISyMusic'),node('h1',a.album),node('div',a.artist,'line'),
+  node('small',have+' de '+a.tracks.length+' en tu biblioteca'));
+ intro.append(cover,info);panel.append(intro);
+ const modes=node('div','','dest');
+ for(const [v,label] of [['phone','iPhone'],['web','Reproductor web']]){
+  const b=button(label,()=>setDestination(v));b.setAttribute('aria-pressed',String(v===dest));modes.append(b);
+ }
+ panel.append(modes);
+ const pending=a.tracks.some(t=>t.status==='web'&&!t.onPhone);
+ if(!active()&&(pending||dest==='phone'))panel.append(node('small','Abre ISyMusic en el iPhone y pulsa Actualizar.'));
+ if(active()&&pending&&!state.imports)panel.append(permissionHelp('imports'));
+ if(dest==='phone'&&active()&&!headphone())panel.append(!state.albumPlayer?node('small','Actualiza ISyMusic en Ajustes \u2192 Actualizaciones.'):permissionHelp('control'));
+ if(dest==='web'&&have&&a.tracks.some(t=>t.trackId&&!t.size))panel.append(node('small','Para pistas solo en el iPhone, elige una copia local. El archivo se queda en el navegador.'));
+ for(const [i,t] of a.tracks.entries()){
+  const row=node('div','','row track'),body=node('div','','trackinfo');
+  const status={starting:'Preparando\u2026',downloading:'Descargando\u2026',failed:'Revisa ISyTube',web:state.imports&&active()?'Esperando al iPhone':'Copia web disponible',rejected:'El iPhone rechaz\u00F3 la copia',saved:'Copia web disponible'};
+  const phoneId=t.trackId||(t.onPhone?t.hash:null);
+  const text=t.trackId?(state.current?.id===t.trackId&&active()&&state.current.playing?'Reproduciendo en el iPhone':'En tu biblioteca'):t.onPhone?'Copia en iPhone \u00B7 Revisar versi\u00F3n':t.ambiguous?'Revisar coincidencia':status[t.status];
+  body.append(node('strong',t.title,t.trackId?'available':''));
+  if(text||t.artist!==a.artist)body.append(node('small',[t.artist!==a.artist?t.artist:'',text].filter(Boolean).join(' \u00B7 ')));
+  if(webTransfer?.loading&&t.hash===webTransfer.hash){
+   const loading=node('small',$('webStatus').textContent);loading.dataset.loading='';body.append(loading);
+  }
+  if(t.trackId&&t.missingCover&&a.jpeg&&t.artProof){
+   const b=button('Guardar portada',()=>run(()=>invoke('music_cover_preview',{trackId:t.trackId,revision:t.revision,digest:t.artProof,albumId:a.albumId})),'coverAction');
+   b.setAttribute('aria-label','Guardar portada \u00B7 '+t.title);body.append(b);
+  }
+  const b=button('',null,'icon'),phone=dest==='phone'&&!!phoneId,web=dest==='web'&&t.size;
+  let label,kind;
+  if(phone){
+   label=t.trackId?'Reproducir en el iPhone':'Reproducir copia importada en el iPhone';kind='play';b.disabled=!headphone();
+   b.onclick=()=>run(async()=>{
+    stopWeb();await invoke('music_play_track',{trackId:phoneId});return view();
+   });
+  }else if(web){
+   label='Reproducir en la web';kind='play';b.onclick=()=>{listen(t);renderPanel()};
+  }else if(t.trackId){
+   label='Elegir copia local';kind='folder';b.onclick=()=>localFile(t);
+  }else if(t.ambiguous){
+   label='Revisar en Biblioteca';kind='search';b.onclick=()=>go({tab:'library',query:t.title,offset:0});
+  }else if(t.size){
+   label='Reproducir en la web';kind='play';b.onclick=()=>{listen(t);setDestination('web')};
+   body.append(node('small','\u25B6 Solo web'));
+  }else{
+   label=t.videoId?'Ver opciones de importaci\u00F3n':'Buscar versiones';kind=t.videoId?'plus':'search';
+   b.disabled=['starting','downloading'].includes(t.status);
+   b.onclick=()=>{reviewing=reviewing===i?null:i;renderPanel()};
+  }
+  b.setAttribute('aria-label',label+' \u00B7 '+t.title);b.title=label;
+  b.innerHTML='<svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" fill="none">'+icons[kind]+'</svg>';
+  row.append(node('span',String(i+1),'index'),body,node('span',clock(t.duration),'runtime'),b);
+  panel.append(row);
+  if(reviewing===i)panel.append(sourceBox(t,i));
+ }
+}
+
+const art=(id,original=false)=>{
+ const image=state.images?.[id]||(!original&&state.suggestions?.[id]);
+ if(!image){const n=node('span','','art record');n.title='Sin miniatura compartida';return n}
+ const img=node('img','','art');img.alt=state.suggestions?.[id]?'Portada propuesta':'Portada de la biblioteca';img.src='data:image/jpeg;base64,'+image;return img;
+};
+const active=()=>state?.online && Date.now()-Date.parse(state.asOf)<13000;
+function tick(){
+ if(!state?.current||dragging||state.tab==='album')return;
+ const t=state.current;
+ const advance=t.playing&&active()?Math.max(0,Date.now()-Date.parse(state.asOf))/1000:0;
+ seek.max=t.duration||1;seek.value=Math.min(t.duration||t.position,t.position+advance);
+ seek.style.setProperty('--progress',100*Number(seek.value)/Number(seek.max)+'%');
+ $('elapsed').textContent=(advance?'\u2248 ':'')+clock(t.duration?+seek.value:t.position);
+ if(!active() && $('sync').textContent.startsWith('iPhone'))transport();
+}
+function permissionHelp(key){
+ const [section,option]={
+  control:['Asistente de IA','Permitir que ChatGPT controle mi m\u00FAsica'],
+  extended:['Asistente de IA','Compartir detalles y portadas'],
+  write:['Asistente de IA','Permitir cambios en mi biblioteca'],
+  imports:['Descargas','Recibir canciones nuevas']
+ }[key];
+ const wrap=node('div','','permission');
+ wrap.append(node('small','En el iPhone, abre ISyMusic \u2192 Ajustes \u2192 '+section+' y activa \u00AB'+option+'\u00BB. Deja la app en pantalla y pulsa Actualizar.'));
+ const url='https://dannybaanks.github.io/ISyMusic/#ajustes/'+key;
+ wrap.append(button('Abrir '+section+' en este navegador',async()=>{
+  try{
+   if(window.openai?.openExternal)await window.openai.openExternal({href:url});
+   else await ccApp.rpc('ui/open-link',{url},7000);
+  }catch{message('Abre el ajuste en la app donde tienes tu biblioteca.')}
+ },'coverAction'));
+ return wrap;
+}
+function transport(){
+ const t=state.current,live=active(),can=live&&state.control&&!busy;
+ $('sync').textContent=(live?'iPhone conectado':'\u00DAltima sincronizaci\u00F3n')+' \u00B7 '+when(state.asOf);
+ $('hero').hidden=state.tab==='album';
+ if(state.tab==='album'){$('transport').hidden=true;return}
+ $('coverAction').replaceChildren();
+ if(t&&!t.cover?.source&&state.tab!=='review'){
+  if(state.suggestions?.[t.id])$('coverAction').append(node('small','Portada propuesta \u00B7 '));
+  $('coverAction').append(coverAction(t,t.id));
+ }
+ $('transport').hidden=!t;
+ $('title').textContent=t?.title||'Sin pista activa';$('title').title=$('title').textContent;
+ $('sub').textContent=t?[t.artist,t.album].filter(Boolean).join(' / '):'Elige una canci\u00F3n en ISyMusic';
+ $('mode').textContent=!live?'\u00DAltimo estado recibido':!t?'ISyMusic':t.playing?'Reproduciendo':'En pausa';
+ $('mode').className=live&&t?.playing?'green':'small';
+ if(live&&t?.playing)$('mode').insertAdjacentHTML('afterbegin','<svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">'+icons.wave+'</svg>');
+ $('album').replaceChildren(art(t?.id));
+ $('facts').textContent=t?[(t.bpm||t.bpmEstimate)?(t.bpm||t.bpmEstimate)+' BPM estimados':'BPM sin datos',t.keyEstimate||'Tonalidad sin datos'].join(' \u00B7 '):'';
+ if(!t)return;
+ icon('play',t.playing?'pause':'play',t.playing?'Pausar':'Reanudar',!can);
+ icon('heart','heart',t.favorite?'Quitar de favoritos':'A\u00F1adir a favoritos',!can||!state.extended);
+ if(t.favorite)$('heart').firstChild.setAttribute('fill','currentColor');
+ icon('previous','previous','Anterior',!can||!state.extended);
+ icon('next','next','Siguiente',!can||!state.extended||!state.queue?.length);
+ icon('queue','queue','Ver cola',busy);
+ $('duration').textContent=clock(t.duration);
+ $('perm').replaceChildren(!live?'Abre ISyMusic en el iPhone y pulsa Actualizar.':!state.control?permissionHelp('control'):!state.extended?permissionHelp('extended'):'Control en el iPhone');
+ seek.disabled=!can||!t.duration;
+}
+function draw(next){
+ state=next;fetched=Date.now();message('');
+ for(const id of state.selected||[])if(!selected.has(id)){
+  const row=state.picks?.find(t=>t.trackId===id);if(row)selected.set(id,row);
+ }
+ transport();tick();
+ $('nav').replaceChildren();
+ $('nav').hidden=state.tab==='album';
+ $('toPlayer').hidden=state.tab!=='album';
+ for(const tab of Object.keys(labels)){
+  if(tab==='album'&&!currentAlbum&&!state.album||tab==='queue'&&state.tab!=='queue'||tab==='review'&&!state.receipt)continue;
+  const b=button(labels[tab],()=>go({tab,query:'',offset:0}));
+  b.setAttribute('aria-pressed',String(tab===state.tab));$('nav').append(b);
+ }
+ renderPanel();
+}
+async function invoke(name,args){
+ const cap=(await ready).hostCapabilities||{};
+ const r=!cap.serverTools&&window.openai?.callTool?await window.openai.callTool(name,args):
+   await ccApp.rpc('tools/call',{name,arguments:args},16000);
+ if(!r||r.isError)throw Error(r?.content?.[0]?.text||'No se recibi\u00F3 confirmaci\u00F3n.');
+ return r;
+}
+function view(args={}){
+ if((args.tab||state.tab)==='album'&&currentAlbum)return invoke('music_import_status',{albumId:currentAlbum});
+ return invoke('music_player_view',{tab:state.tab,offset:state.page.offset,query:state.query,receipt:state.receipt?.id,selected:[...selected.keys()],...args});
+}
+async function run(fn){
+ if(busy||!state)return;
+ busy=true;
+ try{
+  const r=await fn();
+  if(!r?._meta?.player)throw Error('Actualiza la tarjeta para consultar el estado.');
+  busy=false;draw(r._meta.player);
+ }catch(e){message(e.message);busy=false;transport();}
+}
+function go(args={}){reviewing=null;editMode=false;run(()=>view(args))}
+function command(action,params={}){
+ if(!active()||!state.control||busy||!state.current)return;
+ const trackId=state.current.id;
+ run(async()=>{
+  const r=await invoke('music_control',{trackId,action,...params});
+  if(!JSON.parse(r.content[0].text).confirmed)throw Error('Orden sin confirmar. Actualiza el estado.');
+  return view();
+ });
+}
+$('play').onclick=()=>command(state.current.playing?'pause':'resume');
+$('previous').onclick=()=>command('previous');
+$('next').onclick=()=>command('next');
+$('heart').onclick=()=>command('favorite',{value:!state.current.favorite});
+$('queue').onclick=()=>go({tab:'queue',offset:0});
+$('toPlayer').onclick=()=>go({tab:'player'});
+icon('refresh','refresh','Actualizar');$('refresh').onclick=()=>go();
+seek.oninput=()=>{dragging=true;$('elapsed').textContent=clock(+seek.value);seek.style.setProperty('--progress',100*seek.value/seek.max+'%')};
+seek.onchange=()=>{dragging=false;command('seek',{seconds:+seek.value})};
+seek.onpointercancel=seek.onblur=()=>{dragging=false};
+function renderPanel(){
+ panel.replaceChildren();
+ if(editMode)return editor();
+ const {tab,page}=state;
+ if(tab==='review'&&!state.receipt)return panel.append(node('p','Abre una propuesta de edici\u00F3n con su recibo.'));
+ if(tab==='review'&&state.receipt)return review();
+ if(tab==='dj')return dj();
+ if(tab==='album')return release();
+ if(tab==='player'){
+  for(const t of state.picks||[])if(t.trackId!==state.current?.id&&state.suggestions?.[t.trackId]){
+   const row=node('div','','item row wrap');row.append(art(t.trackId),node('strong',t.title,'grow'),node('small','Portada propuesta'),coverAction(t));panel.append(row);
+  }
+  return;
+ }
+ if(tab==='library'||tab==='missing'||tab==='favorites'){
+  const form=node('form','','row'),input=node('input','','grow');
+  input.type='search';input.placeholder='T\u00EDtulo, artista o \u00E1lbum';input.value=state.query||'';
+  form.append(input,node('button','Buscar'));form.onsubmit=e=>{e.preventDefault();go({query:input.value,offset:0})};panel.append(form);
+ }
+ const info=node('div','','row wrap selection');
+ info.append(node('strong',tab==='today'?state.today+(state.today===1?' escucha de hoy':' escuchas de hoy'):tab==='queue'?'A continuaci\u00F3n':page.total+(page.total===1?' canci\u00F3n':' canciones'),'grow'));
+ if(selected.size){
+  const source=[...selected.values()][0];
+  if(selected.size===1&&source.cover?.source?.startsWith('user')&&state.images[source.trackId]){
+   info.append(button('Usar portada',()=>{coverSource=source;selected.clear();renderPanel()}));
+  }
+  info.append(button('Editar ('+selected.size+')',()=>{editMode=true;editor()}),button('Limpiar',()=>{selected.clear();renderPanel()}));
+ }
+ panel.append(info);
+ if(coverSource){
+  const row=node('div','','item row');
+  row.append(art(coverSource.trackId),node('small','Portada de '+coverSource.title+'. Elige las pistas de destino.','grow'),button('Quitar',()=>{coverSource=null;renderPanel()}));panel.append(row);
+ }
+ if(tab==='today'&&state.daily){
+  const {songs,artists}=state.daily;
+  panel.append(node('p',songs+(songs===1?' canci\u00F3n':' canciones')+' \u00B7 '+artists+(artists===1?' artista':' artistas')+' \u00B7 '+state.timeZone,'small'));
+ }
+ if(!state.extended&&['queue','missing','favorites'].includes(tab))return panel.append(permissionHelp('extended'));
+ if(!page.items.length)panel.append(node('p','Sin resultados.','small'));
+ for(const t of page.items){
+  const row=node('label','','item row'),body=node('span','','grow');
+  body.append(node('b',t.title,'line'),node('small',[t.artist,t.album].filter(Boolean).join(' / '),'line'));
+  if(tab==='missing')body.append(node('small','Falta '+t.missing.map(k=>fields[k]).join(', '),'line'));
+  row.append(art(t.trackId),body,node('small',tab==='today'?when(t.at):clock(t.duration)));
+  if(t.revision&&state.extended&&tab!=='today'){
+   const pick=node('input');pick.type='checkbox';pick.checked=selected.has(t.trackId);
+   pick.setAttribute('aria-label','Seleccionar '+t.title);
+   pick.onchange=()=>{
+    if(pick.checked&&selected.size>=12){pick.checked=false;return message('Selecciona hasta 12 canciones.')}
+    if(pick.checked)selected.set(t.trackId,t);else selected.delete(t.trackId);
+    renderPanel();
+   };row.append(pick);
+  }
+  if(!t.cover?.source&&t.trackId&&tab!=='today'){
+   const group=node('div','','row wrap');row.classList.add('grow');group.append(row,coverAction(t));panel.append(group);
+  }else panel.append(row);
+ }
+ const pages=node('div','','row bar');
+ if(page.offset)pages.append(button('Anterior',()=>go({offset:Math.max(0,page.offset-6)})));
+ if(page.offset+6<page.total)pages.append(button('Siguiente',()=>go({offset:page.offset+6})));
+ panel.append(pages);
+}
+function editor(){
+ panel.replaceChildren(node('h2','Editar cat\u00E1logo'),node('p','Solo se proponen los campos que completes. El audio se conserva.','small'));
+ const form=node('form'),grid=node('div','','field');
+ for(const [k,v] of Object.entries(fields)){
+  if(k==='cover')continue;
+  const label=node('label',v),input=node('input');
+  input.name=k;input.maxLength=180;
+  input.placeholder=({date:'AAAA o AAAA-MM-DD',energy:'baja, media o alta'})[k]||'Sin cambios';
+  label.append(input);grid.append(label);
+ }
+ if(coverSource)form.append(node('p','Se propondr\u00E1 la portada personal de '+coverSource.title+'.'));
+ const candidates=new Map();
+ for(const t of selected.values()){
+  form.append(node('h2',t.title));
+  if(t.candidates.length){
+   const select=node('select');select.required=true;
+   select.add(new Option('Elige la grabaci\u00F3n de MusicBrainz',''));
+   for(const c of t.candidates)select.add(new Option([c.title,c.artist,c.album,clock(c.duration)].join(' / '),c.id));
+   candidates.set(t.trackId,select);form.append(select);
+  }
+ }
+ form.append(grid);
+ const controls=node('div','','row wrap');
+ const cancel=button('Cancelar',()=>{editMode=false;renderPanel()});cancel.type='button';
+ controls.append(node('button','Revisar cambios','primary'),cancel);form.append(controls);panel.append(form);
+ form.onsubmit=e=>{
+  e.preventDefault();
+  const patch=Object.fromEntries([...new FormData(form)].map(([k,v])=>[k,v.trim()]).filter(([,v])=>v));
+  if(!coverSource&&!Object.keys(patch).length)return message('Completa al menos un campo.');
+  const changes=[...selected.values()].map(t=>({trackId:t.trackId,revision:t.revision,patch,coverFrom:coverSource?.trackId,candidateId:candidates.get(t.trackId)?.value}));
+  run(async()=>{
+   const r=await invoke('music_preview_metadata',{changes});
+   editMode=false;return r;
+  });
+ };
+}
+function review(){
+ const r=state.receipt;
+ const titles={preview:'Revisa los cambios',pending:'Esperando al iPhone',applied:'Cambios guardados',reverted:'Cambios revertidos',conflict:'Conflicto de edici\u00F3n'};
+ panel.append(node('h2',titles[r.status]),node('small','Recibo '+r.id.slice(0,8)+' \u00B7 '+when(r.updated)));
+ for(const i of r.items){
+  const diff=node('div','','diff');diff.append(node('strong',i.before.title+' / '+i.before.artist));
+  for(const [k,v] of Object.entries(i.patch)){
+   const p=node('p',fields[k]+'  ');p.append(node('del',i.before[k]||'Vac\u00EDo'),document.createTextNode(' \u2192 '),node('ins',v||'Vac\u00EDo'));diff.append(p);
+  }
+  if(i.coverFrom){
+   const pair=node('div','','row');pair.append(art(i.id,true),node('span','\u2192'),art(i.coverFrom));
+   diff.append(node('p',r.status==='preview'?'Portada actual y propuesta':'Portada actual y referencia'),pair);
+  }
+  if(i.candidateId)diff.append(node('small','MusicBrainz \u00B7 '+i.candidateId));
+  panel.append(diff);
+ }
+ if(r.status==='conflict')return panel.append(node('p','Actualiza la biblioteca y prepara una nueva propuesta.'));
+ if(!['preview','applied'].includes(r.status))return;
+ const action=r.status==='applied'?'undo':'apply';
+ const coverApproval=action==='apply'&&r.items.some(i=>i.coverFrom);
+ const confirm=button(action==='apply'?'Aplicar al cat\u00E1logo':'Deshacer cambios',()=>{
+  run(async()=>{
+   const result=await invoke('music_confirm_metadata',{action,receipt:r.id,proof:r.proof,rightsConfirmed:coverApproval||undefined});
+   selected.clear();coverSource=null;return result;
+  });
+ },'primary');
+ confirm.disabled=!active()||!state.write;
+ if(confirm.disabled)panel.append(active()?permissionHelp(state.extended?'write':'extended'):node('p','Abre ISyMusic en el iPhone y pulsa Actualizar.','small'));
+ if(coverApproval){
+  const label=node('label','Tengo permiso para usar la portada','row'),check=node('input');check.type='checkbox';
+  const blocked=confirm.disabled;confirm.disabled=true;check.onchange=()=>confirm.disabled=blocked||!check.checked;
+  label.prepend(check);panel.append(label);
+ }
+ const row=node('div','','row bar wrap');row.append(confirm,button('Biblioteca',()=>go({tab:'library',receipt:undefined,offset:0})));panel.append(row);
+}
+function dj(){
+ const pair=[...selected.values()];
+ if(pair.length===1&&state.current&&pair[0].trackId!==state.current.id)pair.unshift(state.current);
+ if(pair.length!==2)return panel.append(node('p','Selecciona dos canciones en Biblioteca y vuelve a DJ para comparar sus tempos.'));
+ const decks=node('div','','row');
+ const bpm=t=>t.bpm||t.bpmEstimate;
+ for(const t of pair){
+  const col=node('div','','deck');col.append(art(t.trackId||t.id),node('b',t.title,'line'),node('small',t.artist,'line'),node('strong',bpm(t)?bpm(t)+' BPM':'Sin tempo'));decks.append(col);
+ }
+ panel.append(decks);
+ const a=bpm(pair[0]),b=bpm(pair[1]);
+ panel.append(node('p',a&&b?'Diferencia de '+Math.abs(a-b)+' BPM estimados.':'Falta el an\u00E1lisis de tempo.','small'),node('small','Tonalidad sin verificar. La comparaci\u00F3n no cambia la reproducci\u00F3n.'));
+ if(a&&b&&pair.every(t=>t.artist)){
+  const plan=button('Preparar transici\u00F3n',async()=>{
+   plan.disabled=true;
+   try{
+    const [start,end]=pair.map(t=>({title:t.title,artist:t.artist,bpm:bpm(t)}));
+    const res=await invoke('music_dj_generate_set',{mode:'tempo',start,candidates:[end],targetBpm:end.bpm,maxStep:4});
+    const result=JSON.parse(res.content[0].text);
+    if(state.tab==='dj')message(result.reached?'Transici\u00F3n de '+a+' a '+b+' BPM. No se inici\u00F3 la mezcla.':'Busca una pista intermedia a menos de 4 BPM del inicio.');
+   }catch(e){message(e.message)}finally{plan.disabled=false}
+  });
+  panel.append(plan);
+ }
+}
+function init(player){
+ if(!player||initial)return;
+ initial=true;draw(player);
+}
+window.addEventListener('message',e=>{
+ if(e.source===parent&&e.data?.method==='ui/notifications/tool-result')init(e.data.params?._meta?.player);
+});
+init(window.openai?.toolResponseMetadata?.player);
+new ResizeObserver(()=>parent.postMessage({jsonrpc:'2.0',method:'ui/notifications/size-changed',params:{height:Math.ceil(document.body.getBoundingClientRect().height)+10}},'*')).observe(document.body);
+new IntersectionObserver(([e])=>visible=e.isIntersecting).observe(document.body);
+</script></body></html>
