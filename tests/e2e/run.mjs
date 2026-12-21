@@ -118,7 +118,9 @@ try {
   // ---------- 3. reproducción convencional ----------
   await page.click('.row[data-play] >> text=Tono Grave'); await page.waitForFunction(() => { const a = document.querySelector('#audio'); return a.currentTime > 0.3 && !a.paused; }, null, { timeout: 10000 });
   check('reproduce M4A sintético (modo directo)', true, await dbg(() => ISyMusicDebug.engine()));
-  await page.click('#mini'); await settle(700); await shot(page, '02-reproductor');
+  await page.tap('#mini button.mini-open .t'); await settle(700);
+  check('un toque sobre el título del mini abre el reproductor', await page.isVisible('#player.open'));
+  await shot(page, '02-reproductor');
   // Motor visual: el pulso se calcula del audio real (sin Web Audio en vivo) y mueve fondo y bola.
   await page.waitForFunction(() => ISyMusicDebug.visual().pulse, null, { timeout: 15000 }).catch(() => {});
   await settle(2500);

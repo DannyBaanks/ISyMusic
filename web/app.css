@@ -75,7 +75,7 @@ h3 button{font-size:13px;color:var(--tx2);font-weight:560}
 .cover{container-type:inline-size}
 
 /* Hero Atelier Sonoro */
-.atelier-hero{position:relative;display:flex;align-items:center;gap:18px;padding:18px;margin:0 0 18px;border-radius:calc(var(--r) + 6px);background:linear-gradient(135deg,color-mix(in srgb,var(--bg2) 94%,var(--vis-c1) 6%),var(--bg2));border:1px solid var(--line);overflow:hidden;cursor:pointer;box-shadow:0 14px 34px rgba(0,0,0,.3)}
+.atelier-hero{position:relative;width:100%;text-align:left;display:flex;align-items:center;gap:18px;padding:18px;margin:0 0 18px;border-radius:calc(var(--r) + 6px);background:linear-gradient(135deg,color-mix(in srgb,var(--bg2) 94%,var(--vis-c1) 6%),var(--bg2));border:1px solid var(--line);overflow:hidden;cursor:pointer;box-shadow:0 14px 34px rgba(0,0,0,.3)}
 .atelier-hero-glow{position:absolute;right:-20%;top:-35%;width:240px;height:240px;border-radius:50%;background:radial-gradient(circle,color-mix(in srgb,var(--vis-c1) 14%,transparent),transparent 70%);pointer-events:none;filter:blur(24px)}
 .atelier-hero-cover{width:96px;border-radius:calc(var(--r) + 2px);box-shadow:0 12px 28px rgba(0,0,0,.48)}
 .atelier-hero-body{flex:1;min-width:0;position:relative;z-index:1}
@@ -172,7 +172,7 @@ h3 button{font-size:13px;color:var(--tx2);font-weight:560}
 .chip.on{background:var(--tx);color:var(--bg);border-color:var(--tx);font-weight:650}
 .tools{display:flex;justify-content:space-between;align-items:center;gap:6px 10px;flex-wrap:wrap;margin-bottom:10px;color:var(--tx2);font-size:12.5px}
 .tools>span{white-space:nowrap}
-.tools select{background:var(--bg2);color:var(--tx);border:1px solid var(--line);border-radius:9px;padding:7px 10px;font:inherit;font-size:12px;min-height:32px}
+.tools select{-webkit-appearance:none;appearance:none;background:var(--bg2) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m4 6 4 4 4-4' fill='none' stroke='%23b8b8bd' stroke-width='1.6'/%3E%3C/svg%3E") right 9px center/16px no-repeat;color:var(--tx);border:1px solid var(--line);border-radius:9px;padding:7px 30px 7px 10px;font:inherit;font-size:12px;min-height:32px}
 .lib-view-modes{display:inline-flex;background:var(--bg2);border:1px solid var(--line);border-radius:9px;padding:2px;gap:2px;flex-shrink:0}
 .lib-mode-btn{font-size:12px;padding:7px 10px;min-height:30px;border-radius:7px;color:var(--tx2);font-weight:560}
 .lib-mode-btn.on{background:var(--bg3);color:var(--tx)}
@@ -267,10 +267,12 @@ details pre{white-space:pre-wrap;font-family:var(--mono)}
 
 /* minirreproductor escultórico flotante */
 #mini{position:fixed;z-index:21;left:10px;right:10px;bottom:calc(var(--nav) + var(--tb) + 8px);height:var(--mini);background:color-mix(in srgb,var(--bg3) 92%,transparent);-webkit-backdrop-filter:blur(24px);backdrop-filter:blur(24px);border:1px solid var(--line);border-radius:calc(var(--r) + 4px);display:flex;align-items:center;gap:12px;padding:0 8px 0 10px;overflow:hidden;box-shadow:0 14px 36px rgba(0,0,0,.55)}
+#mini .mini-open{display:flex;align-items:center;gap:12px;flex:1;min-width:0;height:100%;text-align:left}
+#mini .mini-text b{color:var(--tx)}
 #mini .mini-cover{width:46px;border-radius:calc(var(--r) - 4px)}
 #mini .mini-text{flex:1;min-width:0}
-#mini b,#mini span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#mini b{font-size:14.5px;font-weight:640;letter-spacing:-.01em}#mini span{font-size:12.5px;color:var(--tx2)}
+#mini b,#mini .mini-text,#mini .a{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#mini b{font-size:14.5px;font-weight:640;letter-spacing:-.01em}#mini .a{font-size:12.5px;color:var(--tx2)}
 .mini-progress{position:absolute;left:12px;right:12px;bottom:0;height:2.5px;background:rgba(255,255,255,.1)}
 .mini-progress span{display:block;height:100%;width:0;background:var(--ac)}
 

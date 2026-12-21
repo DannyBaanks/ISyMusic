@@ -374,7 +374,7 @@ function homeStatus(active) {
 function homeHero(lead) {
   const active = cur()?.id === lead.id;
   const playing = active && !audio.paused;
-  return `<section class="atelier-hero" data-play="${esc(lead.id)}" data-ctx="added" role="button" aria-label="${playing ? 'Pausar' : 'Escuchar'} ${esc(lead.title)}">
+  return `<button type="button" class="atelier-hero" data-play="${esc(lead.id)}" data-ctx="added" aria-label="${playing ? 'Pausar' : 'Escuchar'} ${esc(lead.title)}">
       <div class="atelier-hero-glow" aria-hidden="true"></div>
       ${coverHTML(lead, 'atelier-hero-cover')}
       <div class="atelier-hero-body">
@@ -385,7 +385,7 @@ function homeHero(lead) {
           <span>${songCount(S.tracks.size)}</span>
         </div>
       </div>
-    </section>`;
+    </button>`;
 }
 function renderHome() {
   const all = list();
@@ -1317,6 +1317,7 @@ async function updateUI() {
   mini.hidden = !t;
   if (!t) return;
   const playing = !audio.paused;
+  $('.mini-open', mini).setAttribute('aria-label', 'Abrir reproductor, ' + t.title);
   $('.t', mini).textContent = t.title; $('.a', mini).textContent = t.artist || 'Artista desconocido';
   mini.querySelector('[data-act=toggle]').innerHTML = playing ? I.pause : I.play;
   mini.querySelector('[data-act=next]').innerHTML = I.next;
