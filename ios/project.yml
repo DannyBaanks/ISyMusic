@@ -22,13 +22,12 @@ targets:
     sources:
       - path: Sources
       - path: Assets.xcassets
-    info:
-      path: Info.plist
     settings:
       base:
         PRODUCT_NAME: ISyMusic
         PRODUCT_BUNDLE_IDENTIFIER: dev.isyco.isymusic
         GENERATE_INFOPLIST_FILE: NO
+        # Info.plist propio (no `info:` de XcodeGen, que lo reescribiría sin audio de fondo).
         INFOPLIST_FILE: Info.plist
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
