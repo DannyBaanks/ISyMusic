@@ -12,7 +12,7 @@ import { BUILD } from './build-info.js';
 import { createLoader, sniffContainer, classify, explain, buildDiagnostic, formatDiagnostic, pushBounded } from './playback.js';
 import { createUpdater, describeUpdate, busyReason, BUSY_TEXT } from './update.js';
 import { createMbCache, cachedIdentify } from './mb-cache.js';
-import { createExclusive, commitTrack } from './importer.js';
+import { createExclusive, commitTrack, hasSpace } from './importer.js';
 import { installViewportFix } from './viewport.js';
 import { placeholderPeaks, waveMask, decodeLowRate, peaksFromChannels } from './wave.js';
 import { createSeekRibbon, clockWatchStep, createDisplayClock } from './seek-ribbon.js';
@@ -546,8 +546,8 @@ async function renderSettings() {
   <div class="group">
     <div class="it"><b>Usado por la app</b><span>${est.usage ? bytes(est.usage) : '—'} de ${est.quota ? bytes(est.quota) : '—'}</span></div>
     <div class="bar"><i style="width:${pct}%"></i></div>
-    <div class="it"><b>Almacenamiento persistente</b><span>${persisted ? 'Concedido' : 'No concedido'}</span></div>
-    ${persisted ? '' : `<button class="it" data-act="persist"><b>Solicitar persistencia</b><span>Pedir a Safari</span></button>`}
+    <div class="it"><b>Almacenamiento persistente</b><span>${persisted ? 'Concedido' : navigator.storage?.persist ? 'No concedido' : 'No disponible'}</span></div>
+    ${persisted || !navigator.storage?.persist ? '' : `<button class="it" data-act="persist"><b>Solicitar persistencia</b><span>Pedir a Safari</span></button>`}
     <div class="it"><b>Almacenamiento de audio</b><span>${backend === 'opfs' ? 'Archivos privados (OPFS)' : 'IndexedDB'}</span></div>
   </div>
   ${FEATURES.dsp ? eqHTML() : ''}
@@ -676,7 +676,7 @@ async function importFiles(files) {
   return importLock.run(() => importBatch(files));
 }
 async function importBatch(files) {
-  try { await navigator.storage.persist?.(); } catch {}
+  try { await navigator.storage?.persist?.(); } catch {}
   S.importing = { done: 0, total: files.length, dup: 0, bad: 0, errors: [] };
   let f = 0; const spinT = setInterval(() => { const el = $('#spin'); if (el) el.textContent = SPIN[f++ % SPIN.length]; }, 90);
   render(true);
@@ -687,8 +687,7 @@ async function importBatch(files) {
       if (!/^audio\/|^video\/mp4/.test(file.type) && !/\.(m4a|mp3|mp4|aac|wav|flac|ogg|opus|alac|m4b)$/i.test(file.name)) { S.importing.bad++; S.importing.errors.push(`${file.name}: formato no reconocido`); continue; }
       const id = await sha256(file);
       if (S.tracks.has(id) || aliases.has(id)) { S.importing.dup++; continue; }
-      const est = await navigator.storage.estimate?.();
-      if (est && est.quota && est.usage + file.size * 1.1 > est.quota) throw new Error('Almacenamiento insuficiente');
+      if (!await hasSpace(navigator.storage, file.size)) throw new Error('Almacenamiento insuficiente');
       const m = await readMeta(file);
       const dir = (file.webkitRelativePath || '').split('/').slice(0, -1).join('/');
       const container = sniffContainer(new Uint8Array(await file.slice(0, 16).arrayBuffer()));
@@ -1788,7 +1787,7 @@ document.addEventListener('click', async (e) => {
     shuffleCtx: () => { const ids = ctxLists[a.dataset.ctx] || []; playList(ids, Math.floor(Math.random() * ids.length), true); },
     newPl: async () => { const p = await newPlaylist(); if (p) { S.sub = { kind: 'playlist', key: p.id }; render(); } },
     delPl: async () => { const p = S.playlists.find((x) => x.id === a.dataset.key); if (p && confirm(`¿Borrar la playlist «${p.name}»? Las canciones se quedan.`)) { await db.del('playlists', p.id); S.playlists = S.playlists.filter((x) => x !== p); S.sub = null; render(); } },
-    persist: async () => { const ok = await navigator.storage.persist?.(); toast(ok ? 'Persistencia concedida' : 'Safari no la concedió (instala la app en inicio y reintenta)'); render(true); },
+    persist: async () => { const ok = await navigator.storage?.persist?.(); toast(ok ? 'Persistencia concedida' : 'Safari no la concedió (instala la app en inicio y reintenta)'); render(true); },
     export: exportCatalog, restore: () => $('#restore').click(),
     dupes: showDupes,
     enrichMissing: () => startEnrich(list().filter((t) => !t.mb && (!t.album || !t.hasCover)).map((t) => t.id)),
@@ -2215,8 +2214,7 @@ async function writeFileTags(t) {
     // Verificación: el archivo nuevo debe releerse con lo que el usuario escribió.
     const back = await readMeta(new File([w.blob], t.fileName || 'x', { type: f.type }));
     if (back.title !== t.title || (t.artist && back.artist !== t.artist) || (t.album && back.album !== t.album)) return note('La verificación del archivo reescrito no coincidió; se conserva el original');
-    const est = await navigator.storage.estimate?.().catch(() => null);
-    if (est && est.quota && est.usage + w.blob.size * 1.1 > est.quota) return note('Almacenamiento insuficiente para reescribir el archivo');
+    if (!await hasSpace(navigator.storage, w.blob.size)) return note('Almacenamiento insuficiente para reescribir el archivo');
     const newId = await sha256(w.blob);
     const res = await rehashTrack({ track: strip(t), blob: w.blob, newId, deps: rehashDeps() });
     if (res.status === 'collision') return note('Ya existe en la biblioteca un archivo idéntico al resultado');

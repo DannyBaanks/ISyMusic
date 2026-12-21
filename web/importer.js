@@ -1,5 +1,14 @@
 // Importación: exclusión mutua y commit con reversión. Sin DOM; dependencias inyectadas.
 
+// La cuota es orientativa. Si WebKit no la expone, la escritura real decide
+// y commitTrack mantiene la reversión ante errores de almacenamiento.
+export async function hasSpace(storage, size) {
+  let est;
+  try { est = await storage?.estimate?.(); } catch { return true; }
+  if (!est?.quota || !Number.isFinite(est.usage)) return true;
+  return est.usage + size * 1.1 <= est.quota;
+}
+
 /** Un solo trabajo a la vez. run() devuelve null si ya hay uno en curso (no se encolan en silencio). */
 export function createExclusive() {
   let busy = null;
