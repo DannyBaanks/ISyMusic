@@ -10,7 +10,7 @@ const html = execFileSync('bun', ['-e', 'import {renderPlayer} from ' + JSON.str
 const content = execFileSync('bun', ['build', 'host.js', '--target=browser', '--format=iife'], { encoding: 'utf8', maxBuffer: 8e6 });
 const browser = await chromium.launch({ channel: process.env.E2E_CHANNEL || 'chrome' });
 try {
-  const page = await browser.newPage({ viewport: { width: 390, height: 620 }, colorScheme: 'dark' });
+  const page = await browser.newPage({ viewport: { width: 390, height: 620 }, colorScheme: 'dark', hasTouch: true });
   page.setDefaultTimeout(4000);
   const errors = [];
   page.on('pageerror', e => { errors.push(e.message); console.error(e.message); });
@@ -47,23 +47,23 @@ try {
         document.querySelector('p').hidden = false;
       };
     </script>`);
-  await page.locator('#open').click();
-  await page.locator('#ask').click();
+  await page.locator('#open').tap();
+  await page.locator('#ask').tap();
   await page.addScriptTag({ content });
   await page.evaluate(([html, track]) => window.mountAlbum(html, track), [html, track]);
   const card = page.frameLocator('iframe');
   await card.getByRole('heading', { name: track.album }).waitFor();
   await card.getByText(track.title, { exact: true }).waitFor();
   const phone = card.getByRole('button', { name: 'iPhone', exact: true });
-  await phone.click();
+  await phone.tap();
   assert.equal(await phone.getAttribute('aria-pressed'), 'true');
   assert(await card.getByRole('button', { name: 'Reproducir en el iPhone' }).isDisabled());
   const web = card.getByRole('button', { name: 'Reproductor web' });
-  await web.click();
+  await web.tap();
   assert.equal(await web.getAttribute('aria-pressed'), 'true');
   assert.deepEqual(errors, []);
-  await page.locator('#close').click();
-  await page.locator('#open').click();
+  await page.locator('#close').tap();
+  await page.locator('#open').tap();
   assert.equal(await web.getAttribute('aria-pressed'), 'true');
   await page.mouse.move(0, 0);
   if (process.argv[3]) await page.screenshot({ path: process.argv[3] });
