@@ -14,6 +14,7 @@
 //   el modo de calidad es 'minimal' o el usuario activa prefers-reduced-motion.
 
 import { DEFAULT_PALETTE } from './cover-palette.js';
+import { genreKey, genreNames } from './meta.js';
 import { createBeatFollower } from './pulse.js';
 import { PLAYER_ENVIRONMENTS, ENV_BY_ID, DEFAULT_ENVIRONMENT } from './stage-modes.js';
 import { VERTEX_SHADER_SRC, FRAGMENT_SHADER_SRC } from './stage-shader.js';
@@ -339,7 +340,7 @@ export function computeRealWaveformSignal(peaks, progress = 0, playing = false) 
  * 2) Recomendaciones reales devueltas por el motor NVIDIA Discovery (DS.recs), conectadas por su sección o artista semilla.
  * Nunca inventa conexiones musicales ficticias.
  */
-export function buildDiscoveryConstellation({ tracks = [], recommendations = [], width = 760, height = 420 } = {}) {
+export function buildDiscoveryConstellation({ tracks = [], recommendations = [], width = 760, height = 420, current = null, filterGenre = '' } = {}) {
   const nodes = [];
   const edges = [];
   const cx = width / 2;
@@ -348,11 +349,14 @@ export function buildDiscoveryConstellation({ tracks = [], recommendations = [],
   // Agrupar pistas reales por artista y género
   const artistMap = new Map();
   const genreMap = new Map();
+  const labels = new Map();
+  const artistOf = (t) => String(t.albumArtist || t.artist || '').trim() || 'Artista desconocido';
+  const currentArtist = current && artistOf(current);
+  const currentGenres = new Set(genreNames(current?.genre).map(genreKey));
 
   for (const t of tracks) {
     if (!t || typeof t !== 'object') continue;
-    const artist = String(t.albumArtist || t.artist || '').trim() || 'Artista local';
-    const genre = String(t.genre || '').trim();
+    const artist = artistOf(t);
     if (!artistMap.has(artist)) {
       artistMap.set(artist, { artist, tracks: [], plays: 0, favs: 0, genres: new Set(), sampleTrack: t });
     }
@@ -360,15 +364,32 @@ export function buildDiscoveryConstellation({ tracks = [], recommendations = [],
     entry.tracks.push(t);
     entry.plays += Number(t.plays || 0);
     if (t.fav) entry.favs++;
-    if (genre) {
+    for (const name of genreNames(t.genre)) {
+      const key = genreKey(name);
+      if (filterGenre && key !== genreKey(filterGenre)) continue;
+      if (!labels.has(key)) labels.set(key, filterGenre || name);
+      const genre = labels.get(key);
       entry.genres.add(genre);
       if (!genreMap.has(genre)) genreMap.set(genre, new Set());
       genreMap.get(genre).add(artist);
     }
   }
 
-  // 1. Nodos de Género reales (anillo interior)
-  const genres = [...genreMap.entries()].sort((a, b) => b[1].size - a[1].size).slice(0, 6);
+  // Seleccionar los dos anillos juntos. Antes podían quedar seis géneros sin
+  // ninguna arista si sus artistas no entraban en los catorce más escuchados.
+  const score = (a) => a.plays * 2 + a.favs * 3 + a.tracks.length;
+  const ranked = [...artistMap.values()].sort((a, b) => score(b) - score(a));
+  const priority = (name) => Number(currentGenres.has(genreKey(name)));
+  const genres = [...genreMap.entries()]
+    .sort((a, b) => priority(b[0]) - priority(a[0]) || b[1].size - a[1].size).slice(0, 6);
+  const selected = new Set();
+  if (artistMap.has(currentArtist)) selected.add(artistMap.get(currentArtist));
+  for (const [, members] of genres) selected.add(ranked.find((a) => members.has(a.artist)));
+  for (const a of ranked) {
+    if (selected.size >= 14) break;
+    selected.add(a);
+  }
+  const topArtists = ranked.filter((a) => selected.has(a));
   const genreNodeIds = new Map();
   genres.forEach(([genre, artistSet], i) => {
     const angle = (i / Math.max(1, genres.length)) * Math.PI * 2 - Math.PI / 2;
@@ -388,9 +409,6 @@ export function buildDiscoveryConstellation({ tracks = [], recommendations = [],
   });
 
   // 2. Nodos de Artistas reales de la biblioteca (anillo medio)
-  const topArtists = [...artistMap.values()]
-    .sort((a, b) => (b.plays * 2 + b.favs * 3 + b.tracks.length) - (a.plays * 2 + a.favs * 3 + a.tracks.length))
-    .slice(0, 14);
   const artistNodeIds = new Map();
 
   topArtists.forEach((a, i) => {
@@ -487,9 +505,12 @@ export function buildDiscoveryConstellation({ tracks = [], recommendations = [],
     height,
     nodes: Object.freeze(nodes),
     edges: Object.freeze(edges),
+    currentLinks: current ? [`artist:${currentArtist}`, ...genres.filter(([name]) => priority(name)).map(([name]) => genreNodeIds.get(name))] : null,
     stats: Object.freeze({
-      libraryArtists: topArtists.length,
-      libraryGenres: genres.length,
+      libraryArtists: artistMap.size,
+      libraryGenres: genreMap.size,
+      visibleArtists: topArtists.length,
+      visibleGenres: genres.length,
       recommendations: validRecs.length,
       verifiedConnections: edges.length,
     }),

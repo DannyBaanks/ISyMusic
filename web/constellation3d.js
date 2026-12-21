@@ -60,8 +60,10 @@ export function layoutConstellation3D(graph, { core = {} } = {}) {
   const edges = [];
   for (const e of edgesIn) if (byId.has(e.from) && byId.has(e.to)) edges.push({ from: e.from, to: e.to, relation: e.relation, label: e.label || '' });
   // El núcleo sostiene la capa interior: géneros, o artistas si no hay géneros. Los hallazgos sin semilla cuelgan del núcleo.
-  const inner = genres.length ? genres : artists;
-  for (const n of inner) edges.push({ from: 'core', to: n.id, relation: 'core', label: 'Tu biblioteca' });
+  const inner = graph?.currentLinks
+    ? graph.currentLinks.map((id) => byId.get(id)).filter(Boolean)
+    : (genres.length ? genres : artists);
+  for (const n of inner) edges.push({ from: 'core', to: n.id, relation: 'core', label: graph.currentLinks ? 'Canción actual' : 'Tu biblioteca' });
   for (const n of recs) if (!edgesIn.some((e) => e.to === n.id)) edges.push({ from: 'core', to: n.id, relation: 'discovery', label: 'Hallazgo Discovery' });
   return { nodes, edges };
 }

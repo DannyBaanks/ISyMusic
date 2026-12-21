@@ -1,6 +1,7 @@
 // Discovery: mini harness agéntico sobre NVIDIA NIM (tool calling nativo).
 // El modelo solo PROPONE llamadas; aquí se validan y ejecutan. Política fija, el modelo no puede cambiarla.
 import { mbFetch, escapeLucene } from './enrich.js';
+import { genreIndex } from './meta.js';
 
 export const MODEL = 'nvidia/nemotron-3.5-super-vl-120b-a12b';
 export const LIMITS = { toolCalls: 12, iterations: 8, maxTokens: 4096, timeoutMs: 90_000 };
@@ -65,9 +66,14 @@ function makeExec(ctx) {
   return {
     async library_query({ group_by, query, limit = 40 }) {
       if (!libraryAllowed()) return { denied: 'READ_LIBRARY_METADATA sin consentimiento' };
-      let ts = ctx.tracks; if (query) ts = ts.filter((t) => low(`${t.title} ${t.artist} ${t.album}`).includes(low(query)));
+      let ts = ctx.tracks; if (query) ts = ts.filter((t) => low(`${t.title} ${t.artist} ${t.album} ${t.genre || ''}`).includes(low(query)));
       if (group_by === 'track') return { total: ts.length, items: ts.slice(0, limit).map((t) => ({ title: t.title, artist: t.artist, album: t.album || undefined, genre: t.genre || undefined, fav: statsAllowed() ? (t.fav || undefined) : undefined })) };
-      const m = new Map(); for (const t of ts) { const k = (group_by === 'artist' ? t.artist : group_by === 'album' ? t.album : t.genre) || ''; if (k) m.set(k, (m.get(k) || 0) + 1); }
+      const m = new Map();
+      if (group_by === 'genre') {
+        for (const group of genreIndex(ts).groups.values()) m.set(group.name, group.tracks.length);
+      } else {
+        for (const t of ts) { const k = t[group_by]; if (k) m.set(k, (m.get(k) || 0) + 1); }
+      }
       return { total: m.size, items: [...m].sort((a, b) => b[1] - a[1]).slice(0, limit).map(([name, tracks]) => ({ name, tracks })) };
     },
     async taste_profile({ window_days = 3650, limit = 15 }) {
@@ -81,7 +87,7 @@ function makeExec(ctx) {
         favorites: ctx.tracks.filter((t) => t.fav).slice(0, limit).map((t) => `${t.artist} — ${t.title}`),
         often_skipped: ctx.tracks.filter((t) => (t.skips || 0) >= 2).slice(0, 10).map((t) => `${t.artist} — ${t.title}`),
         recent: [...new Set(ctx.history.slice(0, 30))].slice(0, 10).map((id) => ctx.tracks.find((t) => t.id === id)).filter(Boolean).map((t) => `${t.artist} — ${t.title}`),
-        favorite_genres: [...new Set(ctx.tracks.filter((t) => t.genre).map((t) => t.genre))].slice(0, 10),
+        favorite_genres: [...genreIndex(ts).groups.values()].sort((a, b) => b.tracks.length - a.tracks.length).slice(0, 10).map((g) => g.name),
         discovery_feedback: ctx.feedback, exploration_level: ctx.explore,
       };
     },

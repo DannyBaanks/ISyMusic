@@ -1,5 +1,5 @@
 import { db, saveAudio, loadAudio, deleteAudio, removeAudio, audioBackend, wipeLibraryData, setDbBlockedHandler } from './db.js';
-import { readMeta } from './meta.js';
+import { readMeta, genreIndex, genreKey, genreNames } from './meta.js';
 import { mergeMatch, isFetchedCover } from './enrich.js';
 import { createIdentifier, createCoverFetcher, acceptCached } from './sources.js';
 import { runDiscovery, testConnection, normalizeRelay, validMbid, POLICY } from './discovery.js';
@@ -627,6 +627,7 @@ async function render(keepScroll, origin) {
   const html = await r();
   if (my !== renderSeq) return; // un render más reciente ya tomó el control
   view.innerHTML = html;
+  document.body.classList.remove('c3d-lock');
   if (S.tab === 'search') { renderResults(); }
   hydrate(view);
   mountConstellation();
@@ -1345,6 +1346,7 @@ async function updateUI() {
     // Sin portada propia el reproductor muestra el logo; sus colores (negro y morado) no son los de la
     // canción, así que la paleta sale de la firma de la canción y no del logo.
     applyTrackAtmosphere(t, u, { paletteFromCover: !!(t.hasCover && u && u === coverURL.get(t.id)) });
+    if (S.tab === 'discovery' && constScene?.song !== t.id && !view.querySelector('input:focus')) render(true);
   }
   tick();
   const sheet = $('.p-sheet'); if (!sheet.hidden && sheet.dataset.kind === 'queue') showQueue();
@@ -1748,7 +1750,10 @@ document.addEventListener('click', async (e) => {
   if (cn) {
     const kind = cn.dataset.constKind;
     if (kind === 'library_artist' && cn.dataset.artist) return openGroup('artist', cn.dataset.artist);
-    if (kind === 'genre' && cn.dataset.genre) { S.q = cn.dataset.genre; YT.state.mode = 'local'; return go('search'); }
+    if (kind === 'genre' && cn.dataset.genre) {
+      genreFilter = 'g:' + genreKey(cn.dataset.genre);
+      return render(true).then(() => $('#genreSongs')?.scrollIntoView({ block: 'start' }));
+    }
     if (kind === 'recommendation' && cn.dataset.artist) {
       toast(`${cn.dataset.label} · ${cn.dataset.sub || 'Recomendación Discovery'}`);
     }
@@ -1781,6 +1786,7 @@ document.addEventListener('click', async (e) => {
     c3dReset: () => const3d?.reset(),
     c3dFull: () => { const sec = a.closest('.c3d'); if (!sec) return; const on = sec.classList.toggle('c3d-fullscreen'); document.body.classList.toggle('c3d-lock', on); a.setAttribute('aria-label', on ? 'Salir de pantalla completa' : 'Pantalla completa'); requestAnimationFrame(() => const3d?.resize()); },
     openPlayerFromGraph: () => openPlayer(),
+    readGenres: readMissingGenres,
     back: backToList,
     shuffleAll: () => { const ids = list().map((t) => t.id); playList(ids, Math.floor(Math.random() * ids.length), true); },
     favs: () => { S.libSeg = 'favs'; go('library', null); },
@@ -2352,7 +2358,7 @@ async function runEnrich() {
       E.force.delete(id); E.queue.shift(); saveEnrich();
       if (S.tab === 'settings') render(true);
     }
-  } finally { clearInterval(sp); E.running = false; saveEnrich(); if (S.tab === 'settings' || S.tab === 'library') render(true); }
+  } finally { clearInterval(sp); E.running = false; saveEnrich(); if (['settings', 'library', 'discovery'].includes(S.tab)) render(true); }
   if (!E.queue.length && E.total) toast(`Metadatos: ${E.ok} completadas · ${E.review.length} por revisar`);
 }
 function showReview() {
@@ -2405,9 +2411,56 @@ function dsRecsHTML(live) {
   }
   return h;
 }
+let genreFilter = '', readingGenres = false;
+document.addEventListener('change', (e) => {
+  if (!e.target.matches('[data-genre-filter]')) return;
+  genreFilter = e.target.value;
+  render(true);
+});
+
+// Bibliotecas importadas antes de que se leyeran los géneros. Solo se rellena
+// un dato ausente y se comprueba otra vez dentro de la transacción de escritura.
+async function readMissingGenres() {
+  if (readingGenres) return;
+  readingGenres = true;
+  let found = 0, failed = 0;
+  const { missing } = genreIndex(list());
+  try {
+    for (const [i, t] of missing.entries()) {
+      const button = $('[data-act=readGenres]');
+      if (button) { button.disabled = true; button.textContent = `Leyendo ${i + 1} de ${missing.length}…`; }
+      try {
+        const blob = await loadAudio(t);
+        if (!blob) { failed++; continue; }
+        const file = new File([blob], t.fileName || `audio.${t.format}`, { type: t.mime || blob.type });
+        const { genre } = await readMeta(file);
+        if (!genre || S.tracks.get(t.id) !== t) continue;
+        const updated = await db.changeTrack(t.id, (latest) => {
+          if (genreNames(latest.genre).length) return null;
+          latest.genre = genre;
+          return latest;
+        });
+        if (updated && S.tracks.get(t.id) === t) {
+          t.genre = genre; t._n = searchKey(t); found++;
+        }
+      } catch { failed++; }
+    }
+  } finally {
+    readingGenres = false;
+    if (S.tab === 'discovery' || S.tab === 'search') render(true);
+    toast(`Género recuperado en ${found} de ${missing.length}${failed ? ' · Sin leer ' + failed : ''}`);
+  }
+}
+
 function renderConstellationHTML() {
-  const activeRecs = DS.recs.filter((r) => !DS.hidden.includes(r.key));
-  const graph = buildDiscoveryConstellation({ tracks: list(), recommendations: activeRecs, width: 760, height: 390 });
+  const all = list(), { groups, missing } = genreIndex(all);
+  const group = genreFilter.startsWith('g:') && groups.get(genreFilter.slice(2));
+  const untagged = genreFilter === 'missing' && missing.length > 0;
+  if (!group && !untagged) genreFilter = '';
+  const tracks = group?.tracks || (untagged ? missing : all);
+  const activeRecs = genreFilter ? [] : DS.recs.filter((r) => !DS.hidden.includes(r.key));
+  const t = tracks.includes(cur()) ? cur() : null;
+  const graph = buildDiscoveryConstellation({ tracks, current: t, filterGenre: group?.name, recommendations: activeRecs, width: 760, height: 390 });
   if (!graph.nodes.length) {
     return `<section class="constellation-card empty-const">
       <div class="const-head">
@@ -2417,13 +2470,20 @@ function renderConstellationHTML() {
       <p class="const-note">El mapa espacial conecta tus artistas, géneros reales de tus archivos y descubrimientos verificados de NVIDIA Discovery. Importa canciones o ejecuta Discovery para poblar la constelación.</p>
     </section>`;
   }
-  const t = cur();
-  const core = t ? { label: t.title, sub: t.artist || 'Sonando ahora', coverUrl: coverURL.get(t.id) || '' } : { label: 'Tu biblioteca', sub: `${songCount(S.tracks.size)}` };
-  constScene = { graph, layout: layoutConstellation3D(graph, { core }) };
+  const core = t ? { label: t.title, sub: [t.artist, t.genre].filter(Boolean).join(' · '), coverUrl: coverURL.get(t.id) || '' } : { label: genreFilter ? 'Selección' : 'Tu biblioteca', sub: songCount(tracks.length) };
+  const options = [...groups.values()].sort((a, b) => a.name.localeCompare(b.name, 'es'));
+  constScene = { graph, song: cur()?.id, current: t, layout: layoutConstellation3D(graph, { core }) };
   return `<section class="constellation-card c3d" aria-label="Constelación sonora 3D">
     <div class="const-head">
-      <div><span class="atelier-kicker">CONSTELACIÓN SONORA · 3D · RELACIONES REALES</span><h3>${t ? 'Tu música, orbitando lo que suena' : 'Tu biblioteca en órbita'}</h3></div>
-      <span class="const-badge">${countLabel(graph.stats.libraryArtists, 'artista')} · ${countLabel(graph.stats.libraryGenres, 'género')} · ${countLabel(graph.stats.recommendations, 'hallazgo')}</span>
+      <div><span class="atelier-kicker">CONSTELACIÓN SONORA · 3D</span><h3>${t ? 'Tu música, orbitando lo que suena' : 'Tu biblioteca en órbita'}</h3></div>
+      ${all.length ? `<div class="genre-tools">
+        <select data-genre-filter aria-label="Filtrar constelación por género">
+          <option value="">Todos los géneros (${groups.size})</option>
+          ${options.map((g) => `<option value="g:${esc(g.key)}" ${g === group ? 'selected' : ''}>${esc(g.name)} (${g.tracks.length})</option>`).join('')}
+          ${missing.length ? `<option value="missing" ${untagged ? 'selected' : ''}>Sin género (${missing.length})</option>` : ''}
+        </select>
+        <small>${all.length - missing.length} de ${all.length} <br>con género</small>
+      </div>` : ''}
     </div>
     <div class="const-stage c3d-stage">
       <canvas class="c3d-canvas" tabindex="0" role="img" aria-label="Constelación 3D: arrastra para orbitar, pellizca para acercar, toca un nodo para ver sus conexiones. Flechas y +/- con teclado."></canvas>
@@ -2438,8 +2498,14 @@ function renderConstellationHTML() {
       <span><i class="lg-dot artist"></i> Artista local</span>
       <span><i class="lg-dot rec"></i> Hallazgo Discovery</span>
     </div>
+    <p class="const-note">En pantalla · ${countLabel(graph.stats.visibleArtists, 'artista')} · ${countLabel(graph.stats.visibleGenres, 'género')}${graph.stats.recommendations ? ' · ' + countLabel(graph.stats.recommendations, 'hallazgo') : ''}</p>
     <ul class="sr">${graph.nodes.map((n) => `<li><button type="button" data-const-kind="${esc(n.kind)}" ${n.artistKey ? `data-artist="${esc(n.artistKey)}"` : (n.artistName ? `data-artist="${esc(n.artistName)}"` : '')} ${n.kind === 'genre' ? `data-genre="${esc(n.label)}"` : ''} data-label="${esc(n.label)}" data-sub="${esc(n.sub || '')}">${esc(n.label)} · ${esc(n.sub || '')}</button></li>`).join('')}</ul>
-  </section>`;
+  </section>
+  ${!genreFilter ? '' : `<section id="genreSongs"><h3>${esc(group?.name || 'Sin género')} · ${songCount(tracks.length)}</h3>
+    ${untagged ? `<p class="const-note">Busca etiquetas en las copias de este dispositivo. Solo completa géneros vacíos.</p>
+    <button type="button" class="btn ghost" data-act="readGenres" ${readingGenres ? 'disabled' : ''}>${readingGenres ? 'Leyendo…' : 'Revisar archivos locales'}</button>` : ''}
+    ${rows(sorted(tracks, 'title'), 'genre')}
+  </section>`}`;
 }
 // ---------- Constelación 3D: se monta tras cada render de Discovery y conserva la cámara ----------
 let constScene = null, const3d = null;
@@ -2448,7 +2514,7 @@ const KIND_NAME = { core: 'Núcleo', genre: 'Género en tu biblioteca', library_
 function constCardHTML(n) {
   const data = `data-const-kind="${esc(n.kind)}" ${n.artistKey ? `data-artist="${esc(n.artistKey)}"` : (n.artistName ? `data-artist="${esc(n.artistName)}"` : '')} ${n.kind === 'genre' ? `data-genre="${esc(n.label)}"` : ''} data-label="${esc(n.label)}" data-sub="${esc(n.sub || '')}"`;
   const links = constScene?.layout.edges.filter((e) => e.from === n.id || e.to === n.id).length || 0;
-  const action = n.kind === 'library_artist' ? 'Abrir artista' : n.kind === 'genre' ? 'Buscar género' : n.kind === 'recommendation' ? 'Ver hallazgo' : (cur() ? 'Abrir reproductor' : '');
+  const action = n.kind === 'library_artist' ? 'Abrir artista' : n.kind === 'genre' ? 'Ver canciones' : n.kind === 'recommendation' ? 'Ver hallazgo' : (constScene?.current ? 'Abrir reproductor' : '');
   const btn = !action ? '' : n.kind === 'core' ? `<button type="button" class="c3d-go" data-act="openPlayerFromGraph">${action}</button>` : `<button type="button" class="c3d-go" ${data}>${action}</button>`;
   return `<i class="lg-dot ${n.kind === 'library_artist' ? 'artist' : n.kind === 'recommendation' ? 'rec' : esc(n.kind)}"></i>
     <div class="c3d-card-tx"><small>${esc(KIND_NAME[n.kind] || '')} · ${links} ${links === 1 ? 'conexión' : 'conexiones'}</small><b>${esc(n.label)}</b>${n.sub ? `<span>${esc(n.sub)}</span>` : ''}${n.reason ? `<em>${esc(n.reason)}</em>` : ''}</div>${btn}`;

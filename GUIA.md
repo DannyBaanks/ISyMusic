@@ -10,6 +10,14 @@ Elige **V → Mostrar FPS**. Espera un par de segundos. El contador muestra por 
 
 Para comparar, usa la misma canción y calidad, prueba **Cristal líquido** y **Cromo** y toca la portada. Con **V → Ocultar FPS** se apaga el contador. La app recuerda la elección en ese dispositivo.
 
+## Explorar géneros en Discovery
+
+Abre **Discovery → Todos los géneros**. Junto al selector verás cuántas canciones tienen género. Una canción con varias etiquetas aparece en cada género, pero cuenta una sola vez en ese total.
+
+El mapa dibuja hasta seis géneros y catorce artistas a la vez. El selector incluye todos los géneros. Elige uno para ver sus artistas y, debajo del mapa, reproducir sus canciones. También puedes tocar un género del mapa y elegir **Ver canciones**.
+
+Si faltan datos, entra en **Sin género → Revisar archivos locales**. La app vuelve a leer las etiquetas de las copias guardadas en el dispositivo y completa los huecos de la biblioteca. Conserva los géneros existentes y los archivos originales. Si una pista carece de etiqueta compatible seguirá en **Sin género**. Para usar el mapa local no necesitas configurar NVIDIA.
+
 ## Al volver del Centro de control
 
 Si el reproductor del sistema abre otra app, vuelve a ISyMusic desde su icono o el selector de apps. Evita reinstalar la PWA para cambiar su orden. La biblioteca se guarda en el dispositivo.

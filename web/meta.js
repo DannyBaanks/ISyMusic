@@ -72,14 +72,21 @@ async function readMP4(file) {
       const payload = u8.subarray(data.start + 8, data.end);
       if (item.type === 'covr') {
         out.cover = new Blob([payload.slice()], { type: kind === 14 ? 'image/png' : 'image/jpeg' });
-      } else if (item.type === 'gnre' && payload.length >= 2 && !out.genre) {
+      } else if (item.type === '\xa9gen') {
+        for (const d of children(u8, item.start, item.end)) {
+          if (d.type !== 'data') continue;
+          const text = td('utf-8').decode(u8.subarray(d.start + 8, d.end)).trim();
+          if (text) out.genre = out.genre ? out.genre + ', ' + text : text;
+        }
+      } else if (item.type === 'gnre' && payload.length >= 2) {
         // Género numérico de MP4: índice ID3v1 + 1.
-        out.genre = ID3V1_GENRES[((payload[0] << 8) | payload[1]) - 1] || undefined;
+        out.numericGenre = ID3V1_GENRES[((payload[0] << 8) | payload[1]) - 1];
       } else if (keys[item.type]) {
         out[keys[item.type]] = td('utf-8').decode(payload).trim();
       }
     }
   }
+  if (!out.genre) out.genre = out.numericGenre;
   return out;
 }
 
@@ -122,20 +129,55 @@ export function normalizeGenre(raw) {
   for (let part of parts) {
     let refined = '';
     const m = /^((?:\(\d+\)|\(RX\)|\(CR\))+)(.*)$/.exec(part);
-    if (m) { refined = m[2].replace(/^\(\(/, '(').trim(); part = m[1].match(/\((\d+|RX|CR)\)/)[1]; }
+    if (m) {
+      refined = m[2].replace(/^\(\(/, '(').trim();
+      if (!refined) {
+        for (const [, code] of m[1].matchAll(/\((\d+|RX|CR)\)/g)) {
+          const label = normalizeGenre(code);
+          if (label && !names.includes(label)) names.push(label);
+        }
+        continue;
+      }
+    }
     const name = refined || (part === 'RX' ? 'Remix' : part === 'CR' ? 'Cover' : /^\d+$/.test(part) ? ID3V1_GENRES[Number(part)] || '' : part);
     if (name && !names.includes(name)) names.push(name);
   }
   return names.join(', ');
 }
 
-function decText(enc, u8) {
+// Unificar etiquetas para Discovery sin cambiar la ortografía que muestra la biblioteca.
+export const genreKey = (s) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+export function genreNames(raw) {
+  const unique = new Map();
+  for (const part of String(raw || '').split(/[\0,;|]|\s+\/\s+/)) {
+    const name = part.trim().replace(/\s+/g, ' ');
+    const key = genreKey(name);
+    if (key && !unique.has(key)) unique.set(key, name);
+  }
+  return [...unique.values()];
+}
+
+export function genreIndex(tracks) {
+  const groups = new Map(), missing = [];
+  for (const t of tracks) {
+    const names = genreNames(t.genre);
+    if (!names.length) missing.push(t);
+    for (const name of names) {
+      const key = genreKey(name);
+      if (!groups.has(key)) groups.set(key, { key, name, tracks: [] });
+      groups.get(key).tracks.push(t);
+    }
+  }
+  return { groups, missing };
+}
+
+function decText(enc, u8, multiple = false) {
   let s;
   if (enc === 0) s = latin1(u8);
   else if (enc === 1) s = td('utf-16').decode(u8);
   else if (enc === 2) s = td('utf-16be').decode(u8);
   else s = td('utf-8').decode(u8);
-  return s.replace(/\0+$/, '').split('\0')[0].trim();
+  return (multiple ? s : s.split('\0')[0]).replace(/\0+$/, '').trim();
 }
 
 async function readID3(file) {
@@ -158,7 +200,10 @@ async function readID3(file) {
     const next = o + 10 + fs;
     if (next <= o || next > u8.length) break;
     const body = u8.subarray(o + 10, next);
-    if (map[id] && body.length > 0) out[map[id]] = decText(body[0], body.subarray(1));
+    if (id === 'TCON' && body.length) {
+      const genre = decText(body[0], body.subarray(1), true);
+      out.genre = out.genre ? out.genre + '\0' + genre : genre;
+    } else if (map[id] && body.length > 0) out[map[id]] = decText(body[0], body.subarray(1));
     else if (id === 'APIC' && !out.cover && body.length > 4) {
       const enc = body[0];
       let p = 1; while (p < body.length && body[p] !== 0) p++;
@@ -200,13 +245,17 @@ export async function readMeta(file) {
     tags = (await readID3(file)) || (/\.(m4a|mp4|m4b|aac|alac|mov)$/i.test(file.name) || /mp4|m4a/.test(file.type) ? await readMP4(file) : null);
   } catch (e) { tags = null; }
   tags = tags || {};
+  if (!tags.genre && file.size >= 128 && /\.mp3$/i.test(file.name)) {
+    const tail = await slice(file, file.size - 128, file.size).catch(() => null);
+    if (tail && latin1(tail.subarray(0, 3)) === 'TAG') tags.genre = ID3V1_GENRES[tail[127]];
+  }
   const fromName = parseFileName(file.name);
   return {
     title: cleanTitle(tags.title) || fromName.title || file.name,
     artist: tags.artist || fromName.artist || '',
     album: tags.album || '',
     albumArtist: tags.albumArtist || '',
-    genre: tags.genre || '',
+    genre: genreNames(tags.genre).join(', '),
     year: tags.year || '',
     duration: tags.duration || 0,
     cover: tags.cover && tags.cover.size > 100 ? tags.cover : null,
