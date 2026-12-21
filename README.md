@@ -11,13 +11,13 @@
 <p>
   <strong>Reproductor de música local para iPhone, instalable desde Safari. Sin cuentas, sin anuncios y sin servidores imprescindibles.</strong>
   <br />
-  <sub>HTML + CSS + JavaScript vanilla (módulos ES) &middot; cero dependencias de runtime &middot; IndexedDB + OPFS &middot; publicado en GitHub Pages</sub>
+  <sub>HTML + CSS + JavaScript vanilla (módulos ES) &middot; sin CDN de JavaScript &middot; IndexedDB + OPFS &middot; publicado en GitHub Pages</sub>
 </p>
 
 <p>
   <a href="https://dannybaanks.github.io/ISyMusic/"><img src="https://img.shields.io/badge/Abrir-dannybaanks.github.io%2FISyMusic-2FD36B?style=flat-square&labelColor=09090E" alt="Abrir la app" /></a>
   <img src="https://img.shields.io/badge/PWA-Safari%20iOS-0A84FF?style=flat-square&logo=safari&logoColor=white&labelColor=09090E" alt="PWA Safari iOS" />
-  <img src="https://img.shields.io/badge/Runtime-0%20dependencias-15151E?style=flat-square&labelColor=09090E&color=FFD23F" alt="0 dependencias" />
+  <img src="https://img.shields.io/badge/Audio-Local-15151E?style=flat-square&labelColor=09090E&color=FFD23F" alt="Audio local" />
   <a href="https://github.com/DannyBaanks/ISyMusic/actions/workflows/pages.yml"><img src="https://img.shields.io/github/actions/workflow/status/DannyBaanks/ISyMusic/pages.yml?branch=main&style=flat-square&label=CI&labelColor=09090E" alt="CI" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/Licencia-MIT-15151E?style=flat-square&labelColor=09090E" alt="MIT" /></a>
 </p>
@@ -26,6 +26,7 @@
   <a href="#que-incluye">Características</a> &nbsp;&middot;&nbsp;
   <a href="#capturas">Capturas</a> &nbsp;&middot;&nbsp;
   <a href="#instalacion-rapida">Instalación</a> &nbsp;&middot;&nbsp;
+  <a href="#isymcp">ChatGPT y QR</a> &nbsp;&middot;&nbsp;
   <a href="#guias-desplegables">Guía paso a paso</a> &nbsp;&middot;&nbsp;
   <a href="#arquitectura">Arquitectura</a> &nbsp;&middot;&nbsp;
   <a href="#seguridad-y-licencia">Seguridad y licencia</a>
@@ -143,6 +144,29 @@ tailscale serve --bg 8642          # HTTPS dentro de tu tailnet: Safari lo exige
 
 ---
 
+<a id="isymcp"></a>
+<h2>Tu reproductor en ChatGPT con ISyMCP</h2>
+
+Puedes consultar qué suena, las escuchas de hoy y las últimas canciones que agregaste. La música sigue sonando en el iPhone. Esta integración es opcional y requiere una PC con el servidor privado de ISyMCP y ambos dispositivos en tu red de Tailscale.
+
+1. En la PC, ejecuta `python3 scripts/music-pair-qr.py` desde **ISyMCP** y pulsa **Mostrar QR privado**.
+2. En el iPhone, abre **Ajustes → Mi servidor · ISyMCP → Escanear QR**. Permite la cámara, comprueba el nombre del servidor y toca **Vincular mi PC**. También puedes pegar la línea de `Vincular.txt` en la app. El QR y esa línea contienen una clave privada. Mantenlos fuera del chat.
+3. Si ya ves la hora de sincronización, conserva el vínculo. Actualiza las herramientas del complemento en ChatGPT con tu cuenta vinculada a Edición y prueba este mensaje.
+
+> Abre mi reproductor de ISyMusic con `music_open_player`. Muéstrame la pista actual y cuándo se sincronizó. Deja la reproducción como está.
+
+Al vincular, tu PC recibe el catálogo básico, la pista actual y las nuevas escuchas. La cuenta vinculada puede consultarlos. En **Mi servidor** eliges qué más permites.
+
+| Permiso | Qué habilita |
+|---|---|
+| **Ficha musical y portadas** | Comparte detalles, favoritos, la cola y las miniaturas que pida la tarjeta. |
+| **Editar metadatos** | Con la ficha activa, permite revisar, aplicar y deshacer cambios en el catálogo. Conserva las etiquetas del archivo de audio. |
+| **Control desde ChatGPT** | Permite pausar, reanudar y saltar a otra posición con la app visible. Funciona independientemente del permiso de edición. |
+
+Consulta la [guía de sincronización y recuperación](GUIA.md#sincronizar-con-tu-pc-por-tailscale) si iOS suspende la app o si quieres desvincular el teléfono. Los datos ya sincronizados permanecen en la PC.
+
+---
+
 <a id="guias-desplegables"></a>
 <h2>Guía paso a paso</h2>
 
@@ -257,6 +281,8 @@ CI (`.github/workflows/pages.yml`) corre las pruebas Node y el E2E en Chromium, 
 | Archivo | Qué hace |
 |---|---|
 | `web/index.html` &middot; `app.css` &middot; `app.js` | Shell, pestañas (Inicio, Biblioteca, Buscar, Discovery, Ajustes), minirreproductor, reproductor, estado y vistas |
+| `web/pair-camera.js` &middot; `pair-qr-worker.js` | Lectura local del QR y cierre de la cámara |
+| `web/private-sync.js` &middot; `catalog-sync.js` | Sincronización opcional, permisos y cambios reversibles del catálogo |
 | `web/playback.js` | Cargador con generaciones (la última intención gana), errores tipados, detección de contenedor y diagnóstico |
 | `web/queue-ops.js` | Cola, aleatorio y repetir, con restauración tras recargar |
 | `web/wave.js` | Picos de la onda calculados desde el audio guardado, con caché |
@@ -286,13 +312,13 @@ CI (`.github/workflows/pages.yml`) corre las pruebas Node y el E2E en Chromium, 
 <a id="seguridad-y-licencia"></a>
 <h2>Seguridad, alcance y licencia</h2>
 
-- **Privacidad:** sin cuentas ni analítica. El audio nunca sale del dispositivo. Solo hay peticiones de red si usas la identificación de metadatos (título, artista y duración) o Discovery (con tu clave y tu relay).
+- **Privacidad:** sin cuentas ni analítica. El audio nunca sale del dispositivo. La identificación de metadatos, Discovery y la sincronización con ISyMCP son servicios de red opcionales. Los fotogramas de la cámara se procesan en el teléfono.
 - **Integridad del shell:** los hashes por recurso detectan archivos que no corresponden al Service Worker publicado. **No** autentican un servidor completamente comprometido. GitHub Pages comparte origen con otros proyectos del mismo usuario: ver [`SECURITY.md`](SECURITY.md).
 - **Límites conocidos:** OPFS e IndexedDB no comparten transacción. Quedan escenarios de interrupción y de varias pestañas a la vez por validar.
 - **Lo que una PWA no da:** aparecer en la app Música, Siri, CarPlay o widgets. Eso exige una app nativa.
 - **Rollback:** Pages publica `web/` desde `main`. Un `git revert <commit>` y push genera un build nuevo que el iPhone detecta y aplica igual. La biblioteca no se toca en las actualizaciones.
 
-Licencia [MIT](LICENSE).
+Licencia [MIT](LICENSE). El escáner incluye [jsQR](web/vendor/jsQR.js) bajo [Apache 2.0](web/vendor/jsQR-LICENSE.txt).
 
 <div align="center">
 <br />
