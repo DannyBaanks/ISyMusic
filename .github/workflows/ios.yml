@@ -1,0 +1,59 @@
+name: ios-ipa
+# App nativa de iOS (carpeta ios/). Solo corre cuando cambia esa carpeta o este archivo,
+# así no alarga el CI de la PWA. Resultado: una IPA sin firmar para firmar con AppLoader.
+on:
+  push:
+    branches: [main]
+    paths: ['ios/**', '.github/workflows/ios.yml']
+  pull_request:
+    paths: ['ios/**', '.github/workflows/ios.yml']
+  workflow_dispatch:
+permissions: { contents: read }
+concurrency:
+  group: ios-ipa-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 45
+    defaults:
+      run: { working-directory: ios }
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen
+      - run: xcodegen generate
+      - run: xcodebuild -version
+      - name: Compilar sin firmar
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project ISyMusic.xcodeproj \
+            -scheme ISyMusic \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= \
+            build 2>&1 | tee build.log
+      - name: Armar IPA
+        run: |
+          set -euo pipefail
+          APP=build/Build/Products/Release-iphoneos/ISyMusic.app
+          test -d "$APP"
+          test -x "$APP/ISyMusic"
+          /usr/libexec/PlistBuddy -c 'Print :UIBackgroundModes:0' "$APP/Info.plist" | grep -qx audio
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          zip -qry ISyMusic-unsigned.ipa Payload
+          echo "IPA: $(du -h ISyMusic-unsigned.ipa | cut -f1)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ISyMusic-unsigned-ipa
+          path: ios/ISyMusic-unsigned.ipa
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: ios-build-log
+          path: ios/build.log
+          if-no-files-found: ignore
