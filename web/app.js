@@ -28,7 +28,8 @@ import {
   VISUAL_DIRECTIONS, PLAYER_ENVIRONMENTS, QUALITY_TIERS, LIBRARY_VIEW_MODES,
   loadVisualPrefs, saveVisualPref, extractTrackAtmosphere,
   computeRealWaveformSignal, buildDiscoveryConstellation, createStageVisualizer,
-  ENV_BY_ID, cycleEnvironment, envGlyphSVG, WALL_ZOOM, pinchWallZoom,
+  ENV_BY_ID, cycleEnvironment, envGlyphSVG, pinchWallZoom,
+  WALL_FRAME_DEFAULT, clampWallFrame, isDefaultWallFrame, wallFrameKey, blendAtmosphere,
 } from './visual-identity.js';
 import { analyzeCover } from './cover-field.js';
 import { createConstellation3D, layoutConstellation3D } from './constellation3d.js';
@@ -818,6 +819,83 @@ function positionState() {
 
 // ---------------- UI del reproductor ----------------
 const mini = $('#mini'), player = $('#player');
+// Encuadre del modo Portada: pellizco con dos dedos para el tamaño, arrastre con dos dedos para
+// mover la portada y doble toque para volver al original. Cada álbum recuerda el suyo.
+const wallFrame = (() => {
+  const KEY = 'isy.vis.wallFrames', MAX = 400;
+  let frames = {};
+  try { frames = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; localStorage.removeItem('isy.vis.wallZoom'); } catch { frames = {}; }
+  let key = '', frame = { ...WALL_FRAME_DEFAULT }, pinch = null, lastEnd = 0, tap = null, lastTap = null;
+  const apply = () => {
+    player.style.setProperty('--wall-zoom', String(frame.z));
+    player.style.setProperty('--wall-x', `${(frame.x * 100).toFixed(2)}%`);
+    player.style.setProperty('--wall-y', `${(frame.y * 100).toFixed(2)}%`);
+  };
+  const save = () => {
+    if (!key) return;
+    delete frames[key];
+    if (!isDefaultWallFrame(frame)) frames[key] = { ...frame };
+    const keys = Object.keys(frames);
+    for (let i = 0; i < keys.length - MAX; i++) delete frames[keys[i]];
+    try { localStorage.setItem(KEY, JSON.stringify(frames)); } catch {}
+  };
+  const active = () => player.classList.contains('open') && S.vis.environment === 'cover_wall';
+  const dist = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+  const mid = (t) => ({ x: (t[0].clientX + t[1].clientX) / 2, y: (t[0].clientY + t[1].clientY) / 2 });
+  const blocked = (el) => !!el?.closest?.('button,input,a,.seek,.p-sheet,.p-env-dock');
+  apply();
+  player.addEventListener('touchstart', (e) => {
+    if (e.touches.length === 2 && active()) {
+      pinch = { d: dist(e.touches), m: mid(e.touches), f: { ...frame }, w: player.clientWidth || 1, h: player.clientHeight || 1 };
+      tap = null; player.classList.add('pinching');
+    } else if (e.touches.length === 1) {
+      tap = active() && !blocked(e.target) ? { x: e.touches[0].clientX, y: e.touches[0].clientY, t: performance.now() } : null;
+    } else tap = null;
+  }, { passive: true });
+  player.addEventListener('touchmove', (e) => {
+    if (tap && e.touches.length === 1 && Math.hypot(e.touches[0].clientX - tap.x, e.touches[0].clientY - tap.y) > 12) tap = null;
+    if (!pinch || e.touches.length < 2) return;
+    e.preventDefault();
+    const m = mid(e.touches);
+    frame = clampWallFrame({
+      z: pinchWallZoom(pinch.f.z, pinch.d, dist(e.touches)),
+      x: pinch.f.x + (m.x - pinch.m.x) / pinch.w,
+      y: pinch.f.y + (m.y - pinch.m.y) / pinch.h,
+    });
+    apply();
+  }, { passive: false });
+  const end = (e) => {
+    if (pinch && e.touches.length < 2) {
+      pinch = null; lastEnd = performance.now(); player.classList.remove('pinching'); save();
+      return;
+    }
+    // Doble toque con un dedo sobre la portada: vuelve al encuadre original de este álbum.
+    if (!tap || e.touches.length) return;
+    const now = performance.now(), t = tap; tap = null;
+    if (now - t.t > 260) { lastTap = null; return; }
+    if (lastTap && now - lastTap.t < 340 && Math.hypot(t.x - lastTap.x, t.y - lastTap.y) < 40) {
+      lastTap = null; lastEnd = now;
+      if (!isDefaultWallFrame(frame)) { frame = { ...WALL_FRAME_DEFAULT }; apply(); save(); }
+    } else lastTap = { ...t, t: now };
+  };
+  player.addEventListener('touchend', end, { passive: true });
+  player.addEventListener('touchcancel', () => { if (pinch) { pinch = null; lastEnd = performance.now(); player.classList.remove('pinching'); save(); } tap = null; }, { passive: true });
+  // Safari: que el pellizco no agrande toda la página.
+  player.addEventListener('gesturestart', (e) => { if (active()) e.preventDefault(); });
+  return {
+    setTrack(t) { const k = wallFrameKey(t); if (k === key) return; key = k; frame = clampWallFrame(frames[k] || WALL_FRAME_DEFAULT); apply(); },
+    get frame() { return { ...frame }; },
+    // Mientras dura un gesto de dos dedos (y un instante después) no cuentan los deslizamientos de un dedo.
+    busy: () => !!pinch || performance.now() - lastEnd < 400,
+  };
+})();
+// Modo inmersivo: solo la portada y la onda; el mismo botón (o Escape) devuelve los controles.
+function setImmersive(on) {
+  player.classList.toggle('immersive', on);
+  const b = $('[data-act=immersive]', player);
+  if (b) { b.setAttribute('aria-pressed', String(on)); b.setAttribute('aria-label', on ? 'Salir del modo inmersivo' : 'Modo inmersivo'); }
+  if (on) setEnvDock(false);
+}
 let currentSignal = computeRealWaveformSignal(null, 0, false);
 // Señal por frame: el pulso real de la canción en audio.currentTime (fondo y bola comparten la
 // misma muestra; cada uno sigue los golpes con su propio seguidor). Sin pulso todavía: la onda
@@ -927,19 +1005,36 @@ function selectEnvironment(id, { flash = true } = {}) {
   try { localStorage.setItem('isy.vis.dockSeen', '1'); } catch {}
   player.classList.remove('mode-hint');
 }
-async function applyTrackAtmosphere(t, coverUrl = '', { paletteFromCover = true } = {}) {
-  let rawPal = null;
-  if (coverUrl && paletteFromCover) {
-    try { rawPal = await paletteFromImage(coverUrl); } catch {}
-  }
-  if (t && cur()?.id !== t.id) return;
-  const atm = extractTrackAtmosphere(t, rawPal);
+// Transición cromática: al cambiar de canción los colores pasan de una paleta a otra en vez de saltar.
+let atmNow = null, atmAnim = 0;
+function paintAtmosphere(atm) {
   const root = document.documentElement;
   root.style.setProperty('--vis-c1', atm.c1);
   root.style.setProperty('--vis-c2', atm.c2);
   root.style.setProperty('--vis-c3', atm.c3);
   root.style.setProperty('--vis-accent', atm.accent);
   stageVis.setAtmosphere(atm);
+}
+function transitionAtmosphere(target) {
+  cancelAnimationFrame(atmAnim);
+  const from = atmNow;
+  if (!from || document.hidden || matchMedia('(prefers-reduced-motion: reduce)').matches) { atmNow = target; paintAtmosphere(target); return; }
+  const t0 = performance.now(), DURATION = 900;
+  const step = (now) => {
+    const k = Math.min(1, (now - t0) / DURATION), e = k * k * (3 - 2 * k);
+    atmNow = e >= 1 ? target : blendAtmosphere(from, target, e);
+    paintAtmosphere(atmNow);
+    if (k < 1) atmAnim = requestAnimationFrame(step);
+  };
+  atmAnim = requestAnimationFrame(step);
+}
+async function applyTrackAtmosphere(t, coverUrl = '', { paletteFromCover = true } = {}) {
+  let rawPal = null;
+  if (coverUrl && paletteFromCover) {
+    try { rawPal = await paletteFromImage(coverUrl); } catch {}
+  }
+  if (t && cur()?.id !== t.id) return;
+  transitionAtmosphere(extractTrackAtmosphere(t, rawPal));
   // La portada es la materia del entorno: textura, rejilla y composición.
   const field = await analyzeCover(coverUrl, atm.palette);
   if (t && cur()?.id !== t.id) return;
@@ -986,7 +1081,7 @@ addEventListener('resize', () => { if (player.classList.contains('open')) reques
 let swipe = null;
 player.addEventListener('pointerup', (e) => {
   const s0 = swipe; swipe = null;
-  if (!s0 || e.pointerId !== s0.id || wallZoom.busy()) return;
+  if (!s0 || e.pointerId !== s0.id || wallFrame.busy()) return;
   const dx = e.clientX - s0.x, dy = e.clientY - s0.y;
   if (Math.abs(dx) > 64 && Math.abs(dy) < Math.abs(dx) * 0.55 && performance.now() - s0.t < 800) selectEnvironment(cycleEnvironment(S.vis.environment, dx < 0 ? 1 : -1));
 }, { passive: true });
@@ -1058,6 +1153,7 @@ async function updateUI() {
   if (playErr && playErr.trackId !== t.id) clearPlayError();
   if (mini.dataset.id !== t.id) {
     mini.dataset.id = t.id;
+    wallFrame.setTrack(t);
     ensureWave(t);
     pulseReader.set(PULSES.get(t.id)); // pulso ya conocido de esta canción (o ninguno hasta analizarla)
     paintCover($('.mini-cover', mini), t);
@@ -1154,7 +1250,7 @@ function openPlayer() {
   player.classList.toggle('stage-live', stageVis.running);
 
 }
-function closePlayer() { player.classList.remove('open'); player.inert = true; player.setAttribute('aria-hidden', 'true'); $('.p-sheet').hidden = true; setEnvDock(false); stageVis.setOpen(false); ribbon.setOpen(false); coverFx.setOpen(false); }
+function closePlayer() { setImmersive(false); player.classList.remove('open'); player.inert = true; player.setAttribute('aria-hidden', 'true'); $('.p-sheet').hidden = true; setEnvDock(false); stageVis.setOpen(false); ribbon.setOpen(false); coverFx.setOpen(false); }
 
 function showQueue() {
   const sheet = $('.p-sheet'); sheet.hidden = false; sheet.dataset.kind = 'queue';
@@ -1201,6 +1297,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   if (!envDock.hidden) { e.preventDefault(); setEnvDock(false); return; }
   if (closeMenus()) { e.preventDefault(); return; }
+  if (player.classList.contains('immersive')) { e.preventDefault(); setImmersive(false); return; }
   if (player.classList.contains('open')) { e.preventDefault(); closePlayer(); }
 });
 function menu(t, opts = {}) {
@@ -1445,6 +1542,7 @@ document.addEventListener('click', async (e) => {
     shuffle: toggleShuffle, repeat: cycleRepeat, queue: showQueue, info: showInfo, editCur: () => cur() && editTrack(cur()),
     sheetClose: () => { $('.p-sheet').hidden = true; },
     envDock: () => toggleEnvDock(),
+    immersive: () => setImmersive(!player.classList.contains('immersive')),
     c3dReset: () => const3d?.reset(),
     c3dFull: () => { const sec = a.closest('.c3d'); if (!sec) return; const on = sec.classList.toggle('c3d-fullscreen'); document.body.classList.toggle('c3d-lock', on); a.setAttribute('aria-label', on ? 'Salir de pantalla completa' : 'Pantalla completa'); requestAnimationFrame(() => const3d?.resize()); },
     openPlayerFromGraph: () => openPlayer(),
@@ -1584,42 +1682,13 @@ document.addEventListener('submit', (e) => {
 $('#picker').addEventListener('change', (e) => { importFiles(e.target.files); e.target.value = ''; });
 $('#restore').addEventListener('change', async (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) restoreCatalog(await f.text()); });
 
-// Pellizco con dos dedos en el modo Portada: cambia el tamaño de la portada de fondo y se recuerda.
-const wallZoom = (() => {
-  let zoom = WALL_ZOOM.def, pinch = null, lastEnd = 0;
-  try { const v = Number(localStorage.getItem('isy.vis.wallZoom')); if (v >= WALL_ZOOM.min && v <= WALL_ZOOM.max) zoom = v; } catch {}
-  const apply = () => player.style.setProperty('--wall-zoom', String(zoom));
-  const dist = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
-  const active = () => player.classList.contains('open') && S.vis.environment === 'cover_wall';
-  apply();
-  player.addEventListener('touchstart', (e) => {
-    if (e.touches.length === 2 && active()) { pinch = { d: dist(e.touches), z: zoom }; player.classList.add('pinching'); }
-  }, { passive: true });
-  player.addEventListener('touchmove', (e) => {
-    if (!pinch || e.touches.length < 2) return;
-    e.preventDefault();
-    zoom = pinchWallZoom(pinch.z, pinch.d, dist(e.touches)); apply();
-  }, { passive: false });
-  const end = (e) => {
-    if (!pinch || e.touches.length >= 2) return;
-    pinch = null; lastEnd = performance.now(); player.classList.remove('pinching');
-    try { localStorage.setItem('isy.vis.wallZoom', String(zoom)); } catch {}
-  };
-  player.addEventListener('touchend', end, { passive: true });
-  player.addEventListener('touchcancel', end, { passive: true });
-  // Safari: que el pellizco no agrande toda la página.
-  player.addEventListener('gesturestart', (e) => { if (active()) e.preventDefault(); });
-  // Mientras dura el pellizco (y un instante después) no cuentan los deslizamientos de un dedo.
-  return { get zoom() { return zoom; }, busy: () => !!pinch || performance.now() - lastEnd < 400 };
-})();
-
 // gestos en la portada: deslizar ←/→ cambia pista, ↓ cierra
 (() => {
   let x0, y0, t0;
   const el = $('.p-main');
   el.addEventListener('touchstart', (e) => { if (e.touches.length > 1 || e.target.closest('input,button')) { x0 = null; return; } x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; t0 = Date.now(); }, { passive: true });
   el.addEventListener('touchend', (e) => {
-    if (x0 == null || wallZoom.busy()) return; const dx = e.changedTouches[0].clientX - x0, dy = e.changedTouches[0].clientY - y0;
+    if (x0 == null || wallFrame.busy()) return; const dx = e.changedTouches[0].clientX - x0, dy = e.changedTouches[0].clientY - y0;
     if (Date.now() - t0 > 600) return;
     if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) dx < 0 ? next(false) : prev();
     else if (dy > 90 && Math.abs(dy) > Math.abs(dx) * 1.5) closePlayer();

@@ -13,7 +13,7 @@ import {
   computeRealWaveformSignal,
   buildDiscoveryConstellation,
   createStageVisualizer,
-  WALL_ZOOM, pinchWallZoom,
+  WALL_ZOOM, pinchWallZoom, WALL_FRAME_DEFAULT, clampWallFrame, isDefaultWallFrame, wallFrameKey, blendAtmosphere,
 } from '../web/visual-identity.js';
 import { FEATURES } from '../web/features.js';
 
@@ -236,4 +236,27 @@ test('modo Portada: el pellizco agranda o achica dentro de un rango y vuelve jus
   assert.equal(pinchWallZoom(1, 100, 10), WALL_ZOOM.min);
   assert.equal(pinchWallZoom(1.5, 150, 102), 1, 'cerca de 1 se queda en 1');
   assert.equal(pinchWallZoom(1.2, 0, 100), 1.2, 'sin distancia inicial no cambia');
+});
+
+test('modo Portada: encuadre acotado, clave por álbum y vuelta al original', () => {
+  assert.deepEqual(clampWallFrame({ z: 9, x: 9, y: -9 }), { z: WALL_ZOOM.max, x: 0.75 * WALL_ZOOM.max, y: -0.75 * WALL_ZOOM.max });
+  assert.deepEqual(clampWallFrame({ z: 1, x: 2, y: 0 }), { z: 1, x: 0.75, y: 0 });
+  assert.deepEqual(clampWallFrame(null), { ...WALL_FRAME_DEFAULT });
+  assert.ok(isDefaultWallFrame(WALL_FRAME_DEFAULT));
+  assert.ok(!isDefaultWallFrame({ z: 1.4, x: 0, y: 0 }));
+  const a = wallFrameKey({ id: '1', title: 'Uno', album: 'Ciudad Lenta', artist: 'Ana Ríos' });
+  const b = wallFrameKey({ id: '2', title: 'Dos', album: 'ciudad  lenta', artist: 'Ana Rios' });
+  assert.equal(a, b, 'el mismo álbum comparte encuadre');
+  assert.equal(wallFrameKey({ id: '9', title: 'Suelta' }), 't:9', 'sin álbum: encuadre propio');
+});
+
+test('transición cromática: mezcla las paletas y termina en la nueva', () => {
+  const from = extractTrackAtmosphere(null, ['#000000', '#000000', '#000000']);
+  const to = extractTrackAtmosphere(null, ['#ffffff', '#808080', '#202020']);
+  const half = blendAtmosphere(from, to, 0.5);
+  assert.equal(half.c1, '#808080');
+  assert.deepEqual([...half.rgb2], [64, 64, 64]);
+  assert.equal(blendAtmosphere(from, to, 1), to);
+  assert.equal(blendAtmosphere(from, to, 0), from);
+  assert.equal(blendAtmosphere(null, to, 0.3), to);
 });

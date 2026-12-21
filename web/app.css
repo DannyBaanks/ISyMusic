@@ -586,7 +586,7 @@ body.c3d-lock #tabs,body.c3d-lock #mini{visibility:hidden}
 .p-art.fx-on .p-monolith-halo{opacity:0}
 /* Ambiente Portada: la carátula es el fondo de pantalla (nítida, sin recuadro), con un vaivén lento
    que late con el bombo y oscurecida abajo para que el texto y los controles se lean. */
-#player[data-env="cover_wall"] .p-bg{inset:0;filter:none;opacity:1;background-position:50% 30%;animation:p-wall-drift 38s ease-in-out infinite alternate;scale:calc(var(--wall-zoom,1) * (1.06 + var(--vis-pulse,0) * .025));transition:background-image .5s,scale .12s ease-out;will-change:transform}
+#player[data-env="cover_wall"] .p-bg{inset:0;filter:none;opacity:1;background-position:50% 30%;animation:p-wall-drift 38s ease-in-out infinite alternate;scale:calc(var(--wall-zoom,1) * (1.06 + var(--vis-pulse,0) * .025));translate:var(--wall-x,0) var(--wall-y,0);transition:background-image .5s,scale .12s ease-out,translate .3s ease-out;will-change:transform}
 #player[data-env="cover_wall"] .p-stage-vignette{background:linear-gradient(180deg,rgba(0,0,0,.38) 0,transparent 16%,transparent 40%,color-mix(in srgb,var(--bg) 55%,transparent) 58%,color-mix(in srgb,var(--bg) 88%,transparent) 74%,var(--bg) 100%);opacity:1}
 #player[data-env="cover_wall"] .p-art .p-cover,#player[data-env="cover_wall"] .p-monolith-halo{opacity:0;box-shadow:none}
 
@@ -595,6 +595,11 @@ body.c3d-lock #tabs,body.c3d-lock #mini{visibility:hidden}
 @keyframes p-wall-drift{from{transform:translate3d(-2.5%,-1%,0)}to{transform:translate3d(2.5%,1%,0)}}
 @media(prefers-reduced-motion:reduce){#player[data-env="cover_wall"] .p-bg{animation:none;scale:calc(var(--wall-zoom,1) * 1.02)}}
 #player.pinching[data-env="cover_wall"] .p-bg{transition:background-image .5s}
+/* Modo inmersivo: solo la portada y la onda; el botón que lo activa queda tenue para salir. */
+#player header .ic,#player .p-meta,#player .controls,#player .p-foot,#player .seek .times{transition:opacity .35s ease}
+#player.immersive header .ic:not([data-act=immersive]),#player.immersive .p-meta,#player.immersive .controls,#player.immersive .p-foot,#player.immersive .seek .times,#player.immersive .p-err{opacity:0;pointer-events:none}
+#player.immersive header [data-act=immersive]{opacity:.5}
+#player [data-act=immersive][aria-pressed=true] svg{stroke:var(--ac)}
 
 /* La portada conserva su geometría cuadrada anterior al FIX-03. El material se presenta en
    un plano hermano de .p-main: ningún scroll de controles puede recortarlo. */

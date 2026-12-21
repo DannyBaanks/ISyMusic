@@ -171,6 +171,24 @@ export function pinchWallZoom(startZoom, startDist, dist) {
   return Math.abs(z - 1) < 0.04 ? 1 : Math.round(z * 1000) / 1000;
 }
 
+/** Encuadre del modo Portada: zoom (z) y desplazamiento (x, y, fracción del tamaño de la pantalla). */
+export const WALL_FRAME_DEFAULT = Object.freeze({ z: 1, x: 0, y: 0 });
+const WALL_PAN = 0.75;
+export function clampWallFrame(f) {
+  const z = Number.isFinite(f?.z) ? Math.max(WALL_ZOOM.min, Math.min(WALL_ZOOM.max, f.z)) : 1;
+  // Se puede mover más mientras más grande está, pero la portada nunca se va del todo de la pantalla.
+  const lim = WALL_PAN * Math.max(1, z);
+  const c = (v) => (Number.isFinite(v) ? Math.round(Math.max(-lim, Math.min(lim, v)) * 1000) / 1000 : 0);
+  return { z, x: c(f?.x), y: c(f?.y) };
+}
+export const isDefaultWallFrame = (f) => !f || (f.z === 1 && Math.abs(f.x) < 0.01 && Math.abs(f.y) < 0.01);
+/** Todas las canciones de un álbum comparten encuadre; una canción sin álbum tiene el suyo. */
+export function wallFrameKey(t) {
+  if (!t) return '';
+  const n = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+  return t.album ? `a:${n(t.album)}|${n(t.albumArtist || t.artist)}` : `t:${t.id}`;
+}
+
 /** Convierte '#rrggbb' a componentes RGB [0..255] seguros. */
 export function hexToRgb(hex, fallback = [255, 94, 58]) {
   const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(String(hex || '').trim());
@@ -237,6 +255,23 @@ export function extractTrackAtmosphere(track, rawPalette = null) {
     rgb3: Object.freeze(rgb3),
     warmth: Number(warmth.toFixed(3)),
     source: Array.isArray(rawPalette) && rawPalette.every(validHex) ? 'cover-pixels' : (track ? 'track-signature' : 'default'),
+  });
+}
+
+/** Mezcla dos atmósferas (k de 0 a 1) para pasar suavemente de los colores de una canción a la siguiente. */
+export function blendAtmosphere(a, b, k) {
+  if (!a || !b || k >= 1) return b;
+  if (k <= 0) return a;
+  const mix = (p, q) => p.map((v, i) => Math.round(v + (q[i] - v) * k));
+  const rgb1 = mix(a.rgb1, b.rgb1), rgb2 = mix(a.rgb2, b.rgb2), rgb3 = mix(a.rgb3, b.rgb3);
+  const palette = [rgb1, rgb2, rgb3].map(rgbToHex);
+  return Object.freeze({
+    ...b,
+    palette: Object.freeze(palette),
+    c1: palette[0], c2: palette[1], c3: palette[2],
+    accent: rgbToHex(mix(hexToRgb(a.accent), hexToRgb(b.accent))),
+    rgb1: Object.freeze(rgb1), rgb2: Object.freeze(rgb2), rgb3: Object.freeze(rgb3),
+    warmth: Number(((a.warmth || 0) + ((b.warmth || 0) - (a.warmth || 0)) * k).toFixed(3)),
   });
 }
 
