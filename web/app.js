@@ -108,6 +108,8 @@ function getCoverURL(id) {
     if (coverInflight.get(id) !== p) return getCoverURL(id); // invalidada mientras se leía: releer
     coverInflight.delete(id);
     const u = b ? URL.createObjectURL(b) : '';
+    // Una portada que aún no está guardada no se recuerda como vacía: la próxima vez se vuelve a leer.
+    if (!u) return u;
     coverURL.set(id, u);
     if (coverURL.size > MAX_COVER_URLS) {
       const activeId = cur()?.id;
@@ -923,9 +925,9 @@ function selectEnvironment(id, { flash = true } = {}) {
   try { localStorage.setItem('isy.vis.dockSeen', '1'); } catch {}
   player.classList.remove('mode-hint');
 }
-async function applyTrackAtmosphere(t, coverUrl = '') {
+async function applyTrackAtmosphere(t, coverUrl = '', { paletteFromCover = true } = {}) {
   let rawPal = null;
-  if (coverUrl) {
+  if (coverUrl && paletteFromCover) {
     try { rawPal = await paletteFromImage(coverUrl); } catch {}
   }
   if (t && cur()?.id !== t.id) return;
@@ -1060,7 +1062,9 @@ async function updateUI() {
     const u = await paintCover($('.p-cover', player), t);
     if (u === null || cur()?.id !== t.id) return;
     $('.p-bg', player).style.backgroundImage = u ? `url("${u}")` : `linear-gradient(hsl(${hue(t.album || t.artist || t.title)} 40% 30%),transparent)`;
-    applyTrackAtmosphere(t, u);
+    // Sin portada propia el reproductor muestra el logo; sus colores (negro y morado) no son los de la
+    // canción, así que la paleta sale de la firma de la canción y no del logo.
+    applyTrackAtmosphere(t, u, { paletteFromCover: !!(t.hasCover && u && u === coverURL.get(t.id)) });
   }
   tick();
   const sheet = $('.p-sheet'); if (!sheet.hidden && sheet.dataset.kind === 'queue') showQueue();
