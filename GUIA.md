@@ -72,8 +72,8 @@ Las comprobaciones de geometría no sustituyen mirar las capturas ni probar el i
 
 Esta opción requiere el servicio privado de ISyMCP en tu PC. La app funciona sin él. Abre **Ajustes → Mi servidor · ISyMCP** en la misma PWA en la que importaste tu música. Otra dirección puede tener otra biblioteca.
 
-1. Conecta ambos dispositivos a tu red de Tailscale. En tu PC, abre `~/.local/share/isymusic-sync/Vincular.txt`. La línea contiene una clave privada. No la compartas en el chat.
-2. Pega esa línea en el campo de vinculación y toca **Vincular mi PC**. Espera a que aparezca la hora de sincronización. Solo se vincula una instalación a la vez.
+1. Conecta ambos dispositivos a tu red de Tailscale. Pulsa **Escanear QR**, permite la cámara y apunta al QR privado de tu PC. Los fotogramas se procesan en el teléfono. Si prefieres pegar la clave, copia la línea de `~/.local/share/isymusic-sync/Vincular.txt` en el campo de vinculación. Mantén la línea y el QR fuera del chat.
+2. Si escaneaste un QR, comprueba el nombre del servidor. Toca **Vincular mi PC**. Espera a que aparezca la hora de sincronización. Solo se vincula una instalación a la vez.
 3. Si quieres controlar la pista desde ChatGPT, activa **Control desde ChatGPT**. Mantén ISyMusic visible y comprueba que la pista se pueda reproducir. El teléfono puede pedir que toques reproducir antes de reanudar el audio.
 4. Para detener el intercambio, pulsa **Desvincular**. Se descartan las escuchas pendientes del teléfono. Tu música sigue aquí y el historial ya enviado permanece en la PC.
 

@@ -1,3 +1,5 @@
+import { scanPair } from './pair-camera.js';
+
 // Only metadata explicitly selected below leaves the PWA. Audio, paths,
 // covers, external API credentials and discovery prompts stay on the phone.
 const settingsKey = 'musicSync.v1';
@@ -93,8 +95,14 @@ export function createMusicSync({ db, tracks, current, stats, execute, notify })
     dirty();
   }
   async function action(name, input) {
-    if (name === 'connect') {
-      const pair = parsePair(input || '');
+    if (name === 'connect' || name === 'scan') {
+      if (config) return;
+      let pair;
+      if (name === 'scan') {
+        try { pair = await scanPair(parsePair); }
+        catch (e) { notify(e.message); return; }
+        if (!pair || config) return;
+      } else pair = parsePair(input || '');
       if (!pair) return notify('Pega la línea completa de Vincular.txt');
       const device = await db.get('kv', deviceKey) || crypto.randomUUID();
       await db.put('kv', device, deviceKey);
@@ -112,7 +120,7 @@ export function createMusicSync({ db, tracks, current, stats, execute, notify })
         <div class="it" style="display:block;color:var(--tx2);font-size:.85rem">Permite pausar, reanudar y mover la posición con la app visible. Desvincular descarta escuchas pendientes y conserva los datos ya enviados en tu PC.</div>
         <div class="btnrow"><button class="btn" data-sync="retry">Sincronizar</button><button class="btn ghost" data-sync="disconnect">Desvincular</button></div>`
         : `<label class="it"><input type="password" style="width:100%;font-size:16px" autocomplete="off" spellcheck="false" data-sync-key placeholder="Pega la línea de Vincular.txt" aria-label="Configuración privada de ISyMCP"></label>
-          <div class="btnrow"><button class="btn" data-sync="connect">Vincular mi PC</button></div>`}
+          <div class="btnrow"><button class="btn ghost" data-sync="scan">Escanear QR</button><button class="btn" data-sync="connect">Vincular mi PC</button></div>`}
     </div>`;
   }
   async function start() {

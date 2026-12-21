@@ -714,3 +714,12 @@ body.c3d-lock #tabs,body.c3d-lock #mini{visibility:hidden}
 .p-sheet details.tech summary::before{content:"›";display:inline-block;margin-right:8px;transition:transform .15s}
 .p-sheet details.tech[open] summary::before{transform:rotate(90deg)}
 .p-sheet details.tech dl{margin-top:8px}
+
+/* Vinculación privada */
+.pair-camera{width:min(90vw,370px);max-height:90dvh;margin:auto;padding:20px;border:1px solid var(--line);border-radius:22px;background:var(--bg2);color:var(--tx);text-align:center}
+.pair-camera::backdrop{background:rgba(0,0,0,.72)}
+.pair-camera h2{font:650 1.25rem var(--sans);margin:0 0 14px}
+.pair-camera video{display:block;width:min(100%,48dvh);aspect-ratio:1;margin:auto;object-fit:cover;background:#000;border-radius:var(--r);outline:1px solid var(--line)}
+.pair-camera p{color:var(--tx2);white-space:pre-line;overflow-wrap:anywhere;margin:14px 0}
+.pair-camera .btnrow{justify-content:center;padding:0}
+.pair-camera .btn[hidden]{display:none}
