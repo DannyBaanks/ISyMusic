@@ -33,7 +33,7 @@ const ff = (...a) => execFileSync('ffmpeg', ['-v', 'error', '-y', ...a]);
 // Dura 120 s: en un runner lento las pruebas visuales pasan de 40 s y la pista terminaba (pausada en 0:00)
 // antes de comprobar la fila que suena.
 ff('-f', 'lavfi', '-i', 'aevalsrc=0.25*sin(2*PI*110*t)+0.75*exp(-mod(t\\,0.5)*14)*sin(2*PI*55*t):d=120', '-f', 'lavfi', '-i', 'sine=f=3000:d=120', '-filter_complex', 'amix=inputs=2', '-i', join(ROOT, 'web/icons/icon-192.png'), '-map', '0', '-map', '2', '-c:a', 'aac', '-c:v', 'png', '-disposition:v', 'attached_pic',
-  '-metadata', 'title=Tono Grave', '-metadata', 'artist=Sintético', '-metadata', 'album=QA V2', join(aud, 'tono-grave.m4a'));
+  '-metadata', 'title=Tono Grave', '-metadata', 'artist=Sintético', '-metadata', 'album=QA V2', '-metadata', 'genre=House; Techno', join(aud, 'tono-grave.m4a'));
 ff('-f', 'lavfi', '-i', 'sine=f=880:d=40', '-metadata', 'title=Tono Agudo', '-metadata', 'artist=Sintético', join(aud, 'tono-agudo.mp3'));
 ff('-f', 'lavfi', '-i', 'sine=f=440:d=40', '-metadata', 'title=Tono Medio', '-metadata', 'artist=Sintético', join(aud, 'tono-medio.mp3'));
 ff('-f', 'lavfi', '-i', 'sine=f=450:d=40', '-metadata', 'title=Tono Medio', '-metadata', 'artist=Sintético', join(aud, 'tono-medio-copia.mp3'));
@@ -314,6 +314,15 @@ try {
   const C3b = await dbg(() => ({ sel: ISyMusicDebug.visual().constellation?.selected, card: !document.querySelector('.c3d-card').hidden, txt: document.querySelector('.c3d-card b')?.textContent }));
   check('tocar un nodo lo selecciona y abre su tarjeta', !!pk && C3b.sel === pk.id && C3b.card && !!C3b.txt, JSON.stringify({ pk, ...C3b }));
   await shot(page, '05b-constelacion-3d');
+  const genreSelect = page.locator('[data-genre-filter]');
+  check('Discovery reconoce las dos etiquetas del M4A', await genreSelect.locator('option[value^="g:"]').count() === 2);
+  await genreSelect.selectOption('g:techno');
+  await page.waitForSelector('#genreSongs .row');
+  check('el filtro de género lista solo canciones de ese género', await page.locator('#genreSongs .row').count() === 1 && (await page.locator('#genreSongs .row').innerText()).includes('Tono Grave'));
+  await genreSelect.selectOption('missing');
+  await page.waitForSelector('[data-act=readGenres]');
+  check('se pueden revisar las canciones sin género', !(await page.locator('#genreSongs').innerText()).includes('Tono Grave'));
+  await genreSelect.selectOption('');
 
   // ---------- 6. DSP retirado de la PWA (vuelve con isymusic.ipa) ----------
   // Usuario que tenía el ecualizador activado: su ajuste se conserva, pero no se crea ningún AudioContext.

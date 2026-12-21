@@ -32,6 +32,17 @@ test('herramienta desconocida y args inválidos se rechazan; tool_call_id se con
   assert.match(toolMsgs[0].content, /UNKNOWN_TOOL/); assert.match(toolMsgs[1].content, /bad group_by/);
 });
 
+test('consulta por género y perfil agrupan las etiquetas como la constelación', async () => {
+  const sent = mock([[tc('q', 'library_query', { group_by: 'genre' }), tc('t', 'library_query', { group_by: 'track', query: 'electronica' }), tc('p', 'taste_profile', {})], [tc('r', 'recommend', { items: [] })]]);
+  const c = ctx();
+  c.tracks = [{ title: 'Uno', genre: 'House; Electrónica' }, { title: 'Dos', genre: 'HOUSE' }];
+  await runDiscovery(cfg, c, { onStep: () => {} });
+  const [genres, tracks, profile] = sent[1].messages.filter((m) => m.role === 'tool').map((m) => JSON.parse(m.content));
+  assert.deepEqual(genres.items, [{ name: 'House', tracks: 2 }, { name: 'Electrónica', tracks: 1 }]);
+  assert.equal(tracks.total, 1);
+  assert.deepEqual(profile.favorite_genres, ['House', 'Electrónica']);
+});
+
 test('sin consentimiento no se leen biblioteca ni estadísticas', async () => {
   const sent = mock([[tc('c1', 'library_query', { group_by: 'artist' }), tc('c2', 'taste_profile', {})], [tc('c3', 'recommend', { items: [] })]]);
   const c = ctx(); c.consent = { library: false, stats: false };
