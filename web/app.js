@@ -1,3 +1,4 @@
+import { createMusicSync, metadata as syncMetadata } from './private-sync.js';
 import { db, saveAudio, loadAudio, deleteAudio, removeAudio, audioBackend, wipeLibraryData, setDbBlockedHandler } from './db.js';
 import { readMeta, genreIndex, genreKey, genreNames } from './meta.js';
 import { mergeMatch, isFetchedCover } from './enrich.js';
@@ -572,6 +573,7 @@ async function renderSettings() {
     </div>
     <div class="it" style="display:block;color:var(--tx2);font-size:.8125rem">Prueba de transporte M0b (datos sintéticos, sin credenciales ni biblioteca). En Safari PWA el loopback HTTP puede bloquearse por mixed content; dentro de AppLoader usa el bridge nativo Plan B.</div>
   </div>
+  ${musicSync.section()}
   ${YT.renderSettingsGroup()}
   <div class="gtitle">Respaldo</div>
   <div class="group">
@@ -722,6 +724,7 @@ async function importBatch(files) {
   scanPalettes();
   const r = S.importing; S.importing = null;
   const added = r.done - r.dup - r.errors.length;
+  if (added > 0) musicSync.dirty();
   toast(`${countLabel(Math.max(0, added), 'añadida')}${r.dup ? ` · ${countLabel(r.dup, 'duplicada omitida', 'duplicadas omitidas')}` : ''}${r.errors.length ? ` · ${r.errors.length} con error` : ''}`);
   if (r.errors.length) console.warn('import errors', r.errors), (S.lastErrors = r.errors);
   render(true);
@@ -1562,7 +1565,7 @@ function menu(t, opts = {}) {
         gc.push({ id: t.id, storage: t.storage });
         await db.put('kv', gc, 'audioGC').catch(() => {});
       }
-      S.tracks.delete(t.id);
+      S.tracks.delete(t.id); musicSync.dirty();
       dropCover(t.id);
       const r = queueRemoveTrack({ queue: S.queue, qi: S.qi, origQueue: S.origQueue, history: S.history, playlists: S.playlists, enrich: E }, t.id);
       S.queue = r.queue; S.qi = r.qi; S.origQueue = r.origQueue; S.history = r.history; S.playlists = r.playlists;
@@ -1699,6 +1702,14 @@ document.addEventListener('click', async (e) => {
     }
     return;
   }
+  const sync = e.target.closest('[data-sync]');
+  if (sync) {
+    try {
+      await musicSync.action(sync.dataset.sync, view.querySelector('[data-sync-key]')?.value);
+      await render(true);
+    } catch { toast('No se pudo guardar la configuración local'); }
+    return;
+  }
   const m0bEl = e.target.closest('[data-m0b]');
   if (m0bEl) {
     const op = m0bEl.dataset.m0b;
@@ -1819,7 +1830,7 @@ document.addEventListener('click', async (e) => {
       for (const id of [...coverURL.keys()]) dropCover(id);
       await mbCache.clear().catch(() => {}); // índice en memoria; wipeLibraryData borra también las entradas
       await wipeLibraryData();
-      S.tracks.clear(); S.playlists = []; S.queue = []; S.origQueue = []; S.qi = -1; S.history = []; S.sub = null;
+      S.tracks.clear(); musicSync.dirty(); S.playlists = []; S.queue = []; S.origQueue = []; S.qi = -1; S.history = []; S.sub = null;
       ERRLOG = []; clearPlayError(); sess = null;
       if ('mediaSession' in navigator) { navigator.mediaSession.metadata = null; navigator.mediaSession.playbackState = 'none'; }
       await persistState(); render(); updateUI();
@@ -2003,7 +2014,7 @@ async function removeDuplicate(t, keep) {
     gc.push({ id: t.id, storage: t.storage });
     await db.put('kv', gc, 'audioGC').catch(() => {});
   }
-  S.tracks.delete(t.id); dropCover(t.id);
+  S.tracks.delete(t.id); musicSync.dirty(); dropCover(t.id);
   await persistState(); toast('Copia quitada'); render(true); updateUI();
 }
 
@@ -2028,13 +2039,34 @@ audio.addEventListener('loadedmetadata', async () => {
 });
 audio.addEventListener('ended', () => { closeSession(true); next(true); });
 // Escucha real: acumula segundos solo con avance continuo (ignora seeks/pausas); 1 sesión por carga de pista.
+const musicSync = createMusicSync({
+  db, tracks: list, notify: toast, stats: () => !DS.statsOff,
+  current: () => {
+    const t = cur();
+    if (!t || !loader.owns(t.id)) return null;
+    const bpm = PULSES.get(t.id)?.bpm;
+    return { ...syncMetadata(t), playing: !audio.paused && !audio.ended,
+      position: Math.max(0, audio.currentTime || 0), duration: Number.isFinite(audio.duration) ? audio.duration : 0,
+      bpm: bpm >= 40 && bpm <= 240 ? Math.round(bpm) : null };
+  },
+  execute: async cmd => {
+    if (cmd.action === 'pause') { audio.pause(); return audio.paused; }
+    if (cmd.action === 'resume') { if (audio.paused) await audio.play(); return !audio.paused && loader.owns(cmd.trackId); }
+    if (cmd.action === 'seek' && cmd.seconds >= 0 && cmd.seconds <= audio.duration) {
+      audio.currentTime = cmd.seconds;
+      return Math.abs(audio.currentTime - cmd.seconds) < 1;
+    }
+    return false;
+  }
+});
+for (const event of ['playing', 'pause', 'seeked', 'loadedmetadata']) audio.addEventListener(event, musicSync.wake);
 let sess = null, lastT = 0;
 function closeSession(ended) {
   if (!sess || DS.statsOff) { sess = null; return; }
   const t = S.tracks.get(sess.id); const d = audio.duration || t?.duration || 0;
   if (t) {
     t.listenSec = Math.round((t.listenSec || 0) + sess.sec);
-    if (sess.sec >= 30 || ended) { t.plays = (t.plays || 0) + 1; t.lastPlayed = Date.now(); }
+    if (sess.sec >= 30 || ended) { t.plays = (t.plays || 0) + 1; t.lastPlayed = Date.now(); if (!sess.reported) musicSync.played(t); }
     if (ended || (d && sess.sec >= d * 0.8)) t.completes = (t.completes || 0) + 1;
     else if (sess.sec < 30 && sess.sec > 0.5) t.skips = (t.skips || 0) + 1;
     db.replaceTrack(strip(t));
@@ -2046,7 +2078,9 @@ audio.addEventListener('timeupdate', () => {
   const c = S.tracks.get(loader.loadedId); if (!c || !loader.owns(c.id)) return;
   if (!sess || sess.id !== c.id) { closeSession(false); sess = { id: c.id, sec: 0 }; lastT = audio.currentTime; return; }
   const dt = audio.currentTime - lastT; lastT = audio.currentTime;
+  if (DS.statsOff) { sess.sec = 0; return; }
   if (!audio.paused && dt > 0 && dt < 2) sess.sec += dt;
+  if (!DS.statsOff && sess.sec >= 30 && !sess.reported) { sess.reported = true; musicSync.played(c); }
 });
 audio.addEventListener('playing', () => {
   const t = cur(); if (t && loader.owns(t.id) && S.history[0] !== t.id) { S.history.unshift(t.id); S.history = S.history.slice(0, 200); saveSoon(); }
@@ -2626,20 +2660,21 @@ Object.assign(ACTIONS_EXTRA, {
   },
   dsConsent: () => { DS.consentLib = $('#dsCLib').checked; DS.consentStats = $('#dsCStats').checked; if (!DS.consentLib && !DS.consentStats) return toast('Sin ninguno de los dos, Discovery no puede personalizar'); saveDS(); render(true); },
   dsRun: () => dsRun(), dsStop: () => DS.ctrl?.abort(),
-  dsStats: () => { DS.ctrl?.abort(); DS.statsOff = !DS.statsOff; saveDS(); render(true); },
+  dsStats: () => { DS.ctrl?.abort(); DS.statsOff = !DS.statsOff; musicSync.dirty(); saveDS(); render(true); },
   dsForget: () => { Object.assign(DS, { recs: [], hidden: [], saved: [], feedback: {}, steps: [], error: '' }); saveDS(); render(true); toast('Historial de Discovery borrado'); },
   dsDisconnect: () => { DS.ctrl?.abort(); Object.assign(DS, { key: '', remember: false, consentLib: false, consentStats: false }); saveDS(); render(true); },
 });
 
 // ---------------- arranque ----------------
 (async () => {
-  let st = null;
+  let st = null, libraryReady = false;
   try {
     const [ts, pls] = await Promise.all([db.all('tracks'), db.all('playlists')]);
     st = await db.get('kv', 'state');
     for (const t of ts) { t._n = searchKey(t); S.tracks.set(t.id, t); }
     S.playlists = pls.sort((a, b) => a.createdAt - b.createdAt);
     if (st) Object.assign(S, restoreQueueState(st, (id) => S.tracks.has(id)));
+    libraryReady = true;
   } catch (e) { console.error(e); toast('No se pudo abrir la biblioteca'); }
   try { ERRLOG = (await db.get('kv', 'errlog')) || []; } catch {}
   try { Object.assign(E, (await db.get('kv', 'enrich')) || {}); E.force = new Set(); } catch {}
@@ -2649,6 +2684,7 @@ Object.assign(ACTIONS_EXTRA, {
   gcAudio();
   try { Object.assign(DS, (await db.get('kv', 'discovery')) || {}); } catch {}
   try { Object.assign(EQS, (await db.get('kv', 'eq')) || {}); if (EQS.on && FEATURES.dsp) enableDSP(); } catch {}
+  if (libraryReady) { try { await musicSync.start(); } catch {} }
   setupMediaSession();
   render();
   if (E.queue.length && !E.paused) runEnrich(); updateUI();
