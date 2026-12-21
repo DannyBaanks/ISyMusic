@@ -13,6 +13,7 @@ import {
   computeRealWaveformSignal,
   buildDiscoveryConstellation,
   createStageVisualizer,
+  WALL_ZOOM, pinchWallZoom,
 } from '../web/visual-identity.js';
 import { FEATURES } from '../web/features.js';
 
@@ -226,4 +227,13 @@ test('Stage: golpes del pulso (una vez cada uno), toques con anillo y humo empuj
   vis.setEnvironment('procedural_smoke');
   assert.equal(vis.impulse(0.3, 0.5, 1), true);
   assert.equal(vis.stats().taps, 2);
+});
+
+test('modo Portada: el pellizco agranda o achica dentro de un rango y vuelve justo a 1', () => {
+  assert.equal(pinchWallZoom(1, 100, 200), 2);
+  assert.equal(pinchWallZoom(1, 100, 50), 0.5);
+  assert.equal(pinchWallZoom(1, 100, 1000), WALL_ZOOM.max);
+  assert.equal(pinchWallZoom(1, 100, 10), WALL_ZOOM.min);
+  assert.equal(pinchWallZoom(1.5, 150, 102), 1, 'cerca de 1 se queda en 1');
+  assert.equal(pinchWallZoom(1.2, 0, 100), 1.2, 'sin distancia inicial no cambia');
 });

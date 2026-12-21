@@ -162,6 +162,15 @@ export function saveVisualPref(key, value, storage = typeof localStorage !== 'un
   } catch {}
 }
 
+/** Tamaño de la portada en el modo Portada: el pellizco con dos dedos lo cambia y se recuerda. */
+export const WALL_ZOOM = Object.freeze({ min: 0.45, max: 2.5, def: 1 });
+export function pinchWallZoom(startZoom, startDist, dist) {
+  if (!(startDist > 0) || !(dist > 0) || !Number.isFinite(startZoom)) return startZoom;
+  const z = Math.max(WALL_ZOOM.min, Math.min(WALL_ZOOM.max, startZoom * dist / startDist));
+  // Cerca del tamaño original se queda justo en él, para poder volver sin pelear con el gesto.
+  return Math.abs(z - 1) < 0.04 ? 1 : Math.round(z * 1000) / 1000;
+}
+
 /** Convierte '#rrggbb' a componentes RGB [0..255] seguros. */
 export function hexToRgb(hex, fallback = [255, 94, 58]) {
   const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(String(hex || '').trim());

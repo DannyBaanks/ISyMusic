@@ -28,7 +28,7 @@ import {
   VISUAL_DIRECTIONS, PLAYER_ENVIRONMENTS, QUALITY_TIERS, LIBRARY_VIEW_MODES,
   loadVisualPrefs, saveVisualPref, extractTrackAtmosphere,
   computeRealWaveformSignal, buildDiscoveryConstellation, createStageVisualizer,
-  ENV_BY_ID, cycleEnvironment, envGlyphSVG,
+  ENV_BY_ID, cycleEnvironment, envGlyphSVG, WALL_ZOOM, pinchWallZoom,
 } from './visual-identity.js';
 import { analyzeCover } from './cover-field.js';
 import { createConstellation3D, layoutConstellation3D } from './constellation3d.js';
@@ -108,6 +108,8 @@ function getCoverURL(id) {
     if (coverInflight.get(id) !== p) return getCoverURL(id); // invalidada mientras se leía: releer
     coverInflight.delete(id);
     const u = b ? URL.createObjectURL(b) : '';
+    // Una portada que aún no está guardada no se recuerda como vacía: la próxima vez se vuelve a leer.
+    if (!u) return u;
     coverURL.set(id, u);
     if (coverURL.size > MAX_COVER_URLS) {
       const activeId = cur()?.id;
@@ -144,6 +146,8 @@ function saveSort(v) { try { localStorage.setItem('isy.sort', v); } catch {} }
 // ---------------- datos derivados ----------------
 const list = () => [...S.tracks.values()];
 const cur = () => S.tracks.get(S.queue[S.qi]);
+// Lo que encuentra Buscar: título, artista, álbum y género (el grafo busca por género).
+const searchKey = (t) => norm(`${t.title} ${t.artist} ${t.album} ${t.genre || ''}`);
 // Orden natural en español: «Canción 2» antes que «Canción 10», sin distinguir mayúsculas ni acentos.
 const COLL = new Intl.Collator('es', { numeric: true, sensitivity: 'base' });
 function sorted(arr, by = S.sort) {
@@ -666,7 +670,7 @@ async function importBatch(files) {
         fileName: file.name, folder: dir || '', hasCover: !!m.cover, addedAt: Date.now(), storage,
         fav: false, plays: 0, lastPlayed: 0, sourceId: (file.name.match(/\[([A-Za-z0-9_-]{6,})\]/) || [])[1] || '',
       }) });
-      t._n = norm(`${t.title} ${t.artist} ${t.album}`);
+      t._n = searchKey(t);
       S.tracks.set(id, t);
     } catch (e) {
       S.importing.errors.push(`${file.name}: ${e.message || e}`);
@@ -923,9 +927,9 @@ function selectEnvironment(id, { flash = true } = {}) {
   try { localStorage.setItem('isy.vis.dockSeen', '1'); } catch {}
   player.classList.remove('mode-hint');
 }
-async function applyTrackAtmosphere(t, coverUrl = '') {
+async function applyTrackAtmosphere(t, coverUrl = '', { paletteFromCover = true } = {}) {
   let rawPal = null;
-  if (coverUrl) {
+  if (coverUrl && paletteFromCover) {
     try { rawPal = await paletteFromImage(coverUrl); } catch {}
   }
   if (t && cur()?.id !== t.id) return;
@@ -982,7 +986,7 @@ addEventListener('resize', () => { if (player.classList.contains('open')) reques
 let swipe = null;
 player.addEventListener('pointerup', (e) => {
   const s0 = swipe; swipe = null;
-  if (!s0 || e.pointerId !== s0.id) return;
+  if (!s0 || e.pointerId !== s0.id || wallZoom.busy()) return;
   const dx = e.clientX - s0.x, dy = e.clientY - s0.y;
   if (Math.abs(dx) > 64 && Math.abs(dy) < Math.abs(dx) * 0.55 && performance.now() - s0.t < 800) selectEnvironment(cycleEnvironment(S.vis.environment, dx < 0 ? 1 : -1));
 }, { passive: true });
@@ -1060,7 +1064,9 @@ async function updateUI() {
     const u = await paintCover($('.p-cover', player), t);
     if (u === null || cur()?.id !== t.id) return;
     $('.p-bg', player).style.backgroundImage = u ? `url("${u}")` : `linear-gradient(hsl(${hue(t.album || t.artist || t.title)} 40% 30%),transparent)`;
-    applyTrackAtmosphere(t, u);
+    // Sin portada propia el reproductor muestra el logo; sus colores (negro y morado) no son los de la
+    // canción, así que la paleta sale de la firma de la canción y no del logo.
+    applyTrackAtmosphere(t, u, { paletteFromCover: !!(t.hasCover && u && u === coverURL.get(t.id)) });
   }
   tick();
   const sheet = $('.p-sheet'); if (!sheet.hidden && sheet.dataset.kind === 'queue') showQueue();
@@ -1234,7 +1240,7 @@ function menu(t, opts = {}) {
     else if (k === 'cover') pickCover(t);
     else if (k === 'edit') editTrack(t);
     else if (k === 'mb') { E.queue = [t.id, ...E.queue.filter((x) => x !== t.id)]; E.force.add(t.id); runEnrich(); }
-    else if (k === 'orig') { Object.assign(t, t.orig); delete t.orig; delete t.mb; delete t.userEdited; t._n = norm(`${t.title} ${t.artist} ${t.album}`); if (cur()?.id === t.id) setMediaSession(t); if (t.coverSource === 'user' || isFetchedCover(t.coverSource)) { await db.del('covers', t.id); t.hasCover = false; dropCover(t.id); delete t.coverSource; } await db.replaceTrack(strip(t)); mini.dataset.id = ''; render(true); updateUI(); }
+    else if (k === 'orig') { Object.assign(t, t.orig); delete t.orig; delete t.mb; delete t.userEdited; t._n = searchKey(t); if (cur()?.id === t.id) setMediaSession(t); if (t.coverSource === 'user' || isFetchedCover(t.coverSource)) { await db.del('covers', t.id); t.hasCover = false; dropCover(t.id); delete t.coverSource; } await db.replaceTrack(strip(t)); mini.dataset.id = ''; render(true); updateUI(); }
     else if (k === 'unpl') { const p = S.playlists.find((x) => x.id === S.sub.key); p.trackIds = p.trackIds.filter((x) => x !== t.id); await db.put('playlists', p); render(true); }
     else if (k === 'del') {
       if (!confirm(`¿Quitar «${t.title}» de la app? El archivo original no se toca.`)) return;
@@ -1578,13 +1584,42 @@ document.addEventListener('submit', (e) => {
 $('#picker').addEventListener('change', (e) => { importFiles(e.target.files); e.target.value = ''; });
 $('#restore').addEventListener('change', async (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) restoreCatalog(await f.text()); });
 
+// Pellizco con dos dedos en el modo Portada: cambia el tamaño de la portada de fondo y se recuerda.
+const wallZoom = (() => {
+  let zoom = WALL_ZOOM.def, pinch = null, lastEnd = 0;
+  try { const v = Number(localStorage.getItem('isy.vis.wallZoom')); if (v >= WALL_ZOOM.min && v <= WALL_ZOOM.max) zoom = v; } catch {}
+  const apply = () => player.style.setProperty('--wall-zoom', String(zoom));
+  const dist = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+  const active = () => player.classList.contains('open') && S.vis.environment === 'cover_wall';
+  apply();
+  player.addEventListener('touchstart', (e) => {
+    if (e.touches.length === 2 && active()) { pinch = { d: dist(e.touches), z: zoom }; player.classList.add('pinching'); }
+  }, { passive: true });
+  player.addEventListener('touchmove', (e) => {
+    if (!pinch || e.touches.length < 2) return;
+    e.preventDefault();
+    zoom = pinchWallZoom(pinch.z, pinch.d, dist(e.touches)); apply();
+  }, { passive: false });
+  const end = (e) => {
+    if (!pinch || e.touches.length >= 2) return;
+    pinch = null; lastEnd = performance.now(); player.classList.remove('pinching');
+    try { localStorage.setItem('isy.vis.wallZoom', String(zoom)); } catch {}
+  };
+  player.addEventListener('touchend', end, { passive: true });
+  player.addEventListener('touchcancel', end, { passive: true });
+  // Safari: que el pellizco no agrande toda la página.
+  player.addEventListener('gesturestart', (e) => { if (active()) e.preventDefault(); });
+  // Mientras dura el pellizco (y un instante después) no cuentan los deslizamientos de un dedo.
+  return { get zoom() { return zoom; }, busy: () => !!pinch || performance.now() - lastEnd < 400 };
+})();
+
 // gestos en la portada: deslizar ←/→ cambia pista, ↓ cierra
 (() => {
   let x0, y0, t0;
   const el = $('.p-main');
-  el.addEventListener('touchstart', (e) => { if (e.target.closest('input,button')) { x0 = null; return; } x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; t0 = Date.now(); }, { passive: true });
+  el.addEventListener('touchstart', (e) => { if (e.touches.length > 1 || e.target.closest('input,button')) { x0 = null; return; } x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; t0 = Date.now(); }, { passive: true });
   el.addEventListener('touchend', (e) => {
-    if (x0 == null) return; const dx = e.changedTouches[0].clientX - x0, dy = e.changedTouches[0].clientY - y0;
+    if (x0 == null || wallZoom.busy()) return; const dx = e.changedTouches[0].clientX - x0, dy = e.changedTouches[0].clientY - y0;
     if (Date.now() - t0 > 600) return;
     if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) dx < 0 ? next(false) : prev();
     else if (dy > 90 && Math.abs(dy) > Math.abs(dx) * 1.5) closePlayer();
@@ -1841,7 +1876,7 @@ function editTrack(t) {
   setTimeout(() => f.title.focus(), 50);
 }
 function refreshTrackViews(t) {
-  t._n = norm(`${t.title} ${t.artist} ${t.album}`);
+  t._n = searchKey(t);
   mini.dataset.id = ''; updateUI(); if (cur()?.id === t.id) setMediaSession(t);
   render(true);
   const sh = $('.p-sheet'); if (!sh.hidden && sh.dataset.kind === 'info') showInfo();
@@ -1901,7 +1936,7 @@ function rehashDeps() {
     setPending: (p) => (p ? db.put('kv', p, 'rehash') : db.del('kv', 'rehash')),
     migrateRefs: async (oldId, newId, nt) => {
       const old = S.tracks.get(oldId);
-      const t = Object.assign(old || {}, nt); t._n = norm(`${t.title} ${t.artist} ${t.album}`);
+      const t = Object.assign(old || {}, nt); t._n = searchKey(t);
       S.tracks.delete(oldId); S.tracks.set(newId, t);
       const r = remapIds({ queue: S.queue, qi: S.qi, history: S.history, playlists: S.playlists, enrich: { queue: E.queue, review: E.review } }, oldId, newId);
       S.queue = r.queue; S.history = r.history; S.playlists = r.playlists;
@@ -1983,7 +2018,7 @@ async function applyMatch(t, data, signal) {
   }, () => usedCover ? cover.blob : null);
   if (!updated) return false;
   if (S.tracks.get(t.id) !== t) return false;
-  Object.assign(t, updated); t._n = norm(`${t.title} ${t.artist} ${t.album}`);
+  Object.assign(t, updated); t._n = searchKey(t);
   if (usedCover) dropCover(t.id);
   return true;
 }
@@ -2230,7 +2265,7 @@ Object.assign(ACTIONS_EXTRA, {
   try {
     const [ts, pls] = await Promise.all([db.all('tracks'), db.all('playlists')]);
     st = await db.get('kv', 'state');
-    for (const t of ts) { t._n = norm(`${t.title} ${t.artist} ${t.album}`); S.tracks.set(t.id, t); }
+    for (const t of ts) { t._n = searchKey(t); S.tracks.set(t.id, t); }
     S.playlists = pls.sort((a, b) => a.createdAt - b.createdAt);
     if (st) Object.assign(S, restoreQueueState(st, (id) => S.tracks.has(id)));
   } catch (e) { console.error(e); toast('No se pudo abrir la biblioteca'); }
