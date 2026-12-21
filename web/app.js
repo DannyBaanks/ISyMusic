@@ -16,6 +16,7 @@ import { createExclusive, commitTrack } from './importer.js';
 import { installViewportFix } from './viewport.js';
 import { placeholderPeaks, waveMask, decodeLowRate, peaksFromChannels } from './wave.js';
 import { createSeekRibbon, clockWatchStep } from './seek-ribbon.js';
+import { playerFps } from './player-fps.js';
 import { createCoverFx } from './cover-fx.js';
 import { pulseFromChannels, createPulseReader, isPulse, PULSE_KEY } from './pulse.js';
 import { writeTags, applyLibraryEdit, remapIds, rehashTrack, resumeRehash } from './tag-write.js';
@@ -1012,6 +1013,7 @@ const coverFx = createCoverFx({
   getQuality: () => S.vis.quality,
   getMaxFps: () => QUALITY_TIERS[S.vis.quality]?.maxFps ?? 30,
 });
+const fps = playerFps(player, coverFx, stageVis);
 function applyVisualIdentity() {
   const root = document.documentElement;
   root.dataset.direction = S.vis.direction;
@@ -1025,6 +1027,7 @@ function applyVisualIdentity() {
   stageVis.setEnvironment(S.vis.environment);
   stageVis.setQuality(S.vis.quality);
   coverFx.setEnvironment(S.vis.environment);
+  fps.sync();
   const envObj = ENV_BY_ID[S.vis.environment];
   const modeBtn = $('.p-mode', player);
   if (modeBtn && envObj) {
@@ -1389,12 +1392,12 @@ setInterval(() => {
 }, 1000);
 
 function openPlayer() {
-  if (!cur()) return; player.scrollTop = 0; $('.p-main', player).scrollTop = 0; player.inert = false; player.classList.add('open'); player.setAttribute('aria-hidden', 'false'); tick(); stageVis.setOpen(true); ribbon.setOpen(true); coverFx.setOpen(true);
+  if (!cur()) return; player.scrollTop = 0; $('.p-main', player).scrollTop = 0; player.inert = false; player.classList.add('open'); player.setAttribute('aria-hidden', 'false'); tick(); stageVis.setOpen(true); ribbon.setOpen(true); coverFx.setOpen(true); fps.sync();
   requestAnimationFrame(syncStageOrigin); setTimeout(syncStageOrigin, 480); // tras la transición de entrada
   player.classList.toggle('stage-live', stageVis.running);
 
 }
-function closePlayer() { setImmersive(false); wallFrame.setEditing(false); setPlayerMenu(false); setSwatchBar(false); player.classList.remove('open'); player.inert = true; player.setAttribute('aria-hidden', 'true'); $('.p-sheet').hidden = true; setEnvDock(false); stageVis.setOpen(false); ribbon.setOpen(false); coverFx.setOpen(false); }
+function closePlayer() { setImmersive(false); wallFrame.setEditing(false); setPlayerMenu(false); setSwatchBar(false); player.classList.remove('open'); player.inert = true; player.setAttribute('aria-hidden', 'true'); $('.p-sheet').hidden = true; setEnvDock(false); stageVis.setOpen(false); ribbon.setOpen(false); coverFx.setOpen(false); fps.sync(); }
 
 function showQueue() {
   const sheet = $('.p-sheet'); sheet.hidden = false; sheet.dataset.kind = 'queue';
@@ -1727,6 +1730,7 @@ document.addEventListener('click', async (e) => {
     colors: () => setSwatchBar(swatchBar.hidden),
     colorsDone: () => setSwatchBar(false),
     pMenu: () => setPlayerMenu(pMenu.hidden),
+    fps: fps.toggle,
     pickColor: async () => {
       const t = S.tracks.get(a.dataset.track); if (!t) return;
       await choosePaletteColor(t, a.dataset.hex || null);
@@ -2017,6 +2021,7 @@ function reconcileLocalMediaSession(trigger) {
 }
 document.addEventListener('visibilitychange', () => {
   stageVis.setVisible(!document.hidden);
+  fps.sync();
   if (document.hidden) persistState();
   else reconcileLocalMediaSession('visibilitychange');
 });
@@ -2561,5 +2566,5 @@ Object.defineProperty(window, 'ISyMusicDebug', { value: Object.freeze({
   loaded: () => ({ id: loader.loadedId, gen: loader.gen, cur: cur()?.id || null, title: cur()?.title || null }),
   update: () => ({ ...updater.st }), errors: () => ERRLOG.slice(), tracks: () => S.tracks.size, engine: () => engineText(), dspRoute: () => dsp.state(), features: () => ({ ...FEATURES }), eqSaved: () => ({ ...EQS }), queue: () => ({ ids: S.queue.slice(), qi: S.qi }), ytState: () => ({ mode: YT.state.mode, playing: YT.state.playing, playerState: YT.state.playerState, selected: YT.state.selected?.videoId || null, channel: YT.state.channel?.id || null }), lifecycleDiag: () => LIFE.exportSanitized(),
   c3dPick: (kind = 'library_artist') => const3d?.frontmost(kind) || null,
-  visual: () => ({ ...S.vis, ribbon: ribbon.stats(), coverFx: coverFx.stats(), stageRunning: stageVis.running, origin: stageVis.origin, coverStats: stageVis.coverStats, dockOpen: !envDock.hidden, constellation: const3d ? { ...const3d.stats(), selected: const3d.selected } : null, atmosphere: stageVis.atmosphere, signal: currentSignal, stage: stageVis.stats(), pulse: pulseReader.pulse ? { bpm: pulseReader.pulse.bpm, frames: pulseReader.pulse.n, onsets: pulseReader.pulse.onsetT.length } : null }),
+  visual: () => ({ ...S.vis, ribbon: ribbon.stats(), coverFx: coverFx.stats(), fps: fps.read(), stageRunning: stageVis.running, origin: stageVis.origin, coverStats: stageVis.coverStats, dockOpen: !envDock.hidden, constellation: const3d ? { ...const3d.stats(), selected: const3d.selected } : null, atmosphere: stageVis.atmosphere, signal: currentSignal, stage: stageVis.stats(), pulse: pulseReader.pulse ? { bpm: pulseReader.pulse.bpm, frames: pulseReader.pulse.n, onsets: pulseReader.pulse.onsetT.length } : null }),
 }) });
