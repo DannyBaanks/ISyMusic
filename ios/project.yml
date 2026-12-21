@@ -1,0 +1,35 @@
+# Proyecto de Xcode generado con XcodeGen (`xcodegen generate` dentro de ios/).
+# El .xcodeproj no se guarda en git: se genera en CI y en cualquier Mac.
+name: ISyMusic
+options:
+  bundleIdPrefix: dev.isyco
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    TARGETED_DEVICE_FAMILY: "1"
+    IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+
+targets:
+  ISyMusic:
+    type: application
+    platform: iOS
+    sources:
+      - path: Sources
+      - path: Assets.xcassets
+    settings:
+      base:
+        PRODUCT_NAME: ISyMusic
+        PRODUCT_BUNDLE_IDENTIFIER: dev.isyco.isymusic
+        GENERATE_INFOPLIST_FILE: NO
+        # Info.plist propio (no `info:` de XcodeGen, que lo reescribiría sin audio de fondo).
+        INFOPLIST_FILE: Info.plist
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        ENABLE_PREVIEWS: NO
+    scheme: {}

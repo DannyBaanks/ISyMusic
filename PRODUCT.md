@@ -54,7 +54,7 @@ Confirmado en el repositorio:
 - **Metadatos:** MusicBrainz + Cover Art Archive primero, iTunes como alternativa; caché persistente; un álbum editado a mano no se sobrescribe.
 - **Proveedor YouTube opcional** (`web/youtube-official.js`): YouTube Data API v3 con clave del usuario e IFrame Player siempre visible, con sus controles y sus anuncios. No hay bloqueo de anuncios, player oculto ni scraping.
 - **DSP desactivado en la PWA** (`FEATURES.dsp = false`): el ecualizador y el visualizador se retiraron el 2026-11-30 porque en iPhone el audio se trababa al salir y volver a la app. El código y las preferencias guardadas se conservan.
-- **Lo que una PWA no da:** aparecer en la app Música, Siri, CarPlay ni widgets. Eso exige una app nativa, que es **otro proyecto** y queda fuera de este repositorio.
+- **Lo que una PWA no da:** aparecer en la app Música, Siri, CarPlay ni widgets. Eso exige una app nativa, que vive en `ios/` (SwiftUI, IPA sin firmar desde GitHub Actions) y convive con la PWA sin cambiarla; ver `ios/README.md`.
 - **Decisiones abiertas:** P2P está documentado solo como frontera de confianza (`docs/P2P_READINESS.md`), sin implementar. No hay i18n: la interfaz está en español.
 
 ## Brand Commitments
