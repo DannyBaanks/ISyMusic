@@ -28,7 +28,7 @@ import {
   VISUAL_DIRECTIONS, PLAYER_ENVIRONMENTS, QUALITY_TIERS, LIBRARY_VIEW_MODES,
   loadVisualPrefs, saveVisualPref, extractTrackAtmosphere,
   computeRealWaveformSignal, buildDiscoveryConstellation, createStageVisualizer,
-  ENV_BY_ID, cycleEnvironment, envGlyphSVG,
+  ENV_BY_ID, cycleEnvironment, envGlyphSVG, WALL_ZOOM, pinchWallZoom,
 } from './visual-identity.js';
 import { analyzeCover } from './cover-field.js';
 import { createConstellation3D, layoutConstellation3D } from './constellation3d.js';
@@ -986,7 +986,7 @@ addEventListener('resize', () => { if (player.classList.contains('open')) reques
 let swipe = null;
 player.addEventListener('pointerup', (e) => {
   const s0 = swipe; swipe = null;
-  if (!s0 || e.pointerId !== s0.id) return;
+  if (!s0 || e.pointerId !== s0.id || wallZoom.busy()) return;
   const dx = e.clientX - s0.x, dy = e.clientY - s0.y;
   if (Math.abs(dx) > 64 && Math.abs(dy) < Math.abs(dx) * 0.55 && performance.now() - s0.t < 800) selectEnvironment(cycleEnvironment(S.vis.environment, dx < 0 ? 1 : -1));
 }, { passive: true });
@@ -1584,13 +1584,42 @@ document.addEventListener('submit', (e) => {
 $('#picker').addEventListener('change', (e) => { importFiles(e.target.files); e.target.value = ''; });
 $('#restore').addEventListener('change', async (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) restoreCatalog(await f.text()); });
 
+// Pellizco con dos dedos en el modo Portada: cambia el tamaño de la portada de fondo y se recuerda.
+const wallZoom = (() => {
+  let zoom = WALL_ZOOM.def, pinch = null, lastEnd = 0;
+  try { const v = Number(localStorage.getItem('isy.vis.wallZoom')); if (v >= WALL_ZOOM.min && v <= WALL_ZOOM.max) zoom = v; } catch {}
+  const apply = () => player.style.setProperty('--wall-zoom', String(zoom));
+  const dist = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+  const active = () => player.classList.contains('open') && S.vis.environment === 'cover_wall';
+  apply();
+  player.addEventListener('touchstart', (e) => {
+    if (e.touches.length === 2 && active()) { pinch = { d: dist(e.touches), z: zoom }; player.classList.add('pinching'); }
+  }, { passive: true });
+  player.addEventListener('touchmove', (e) => {
+    if (!pinch || e.touches.length < 2) return;
+    e.preventDefault();
+    zoom = pinchWallZoom(pinch.z, pinch.d, dist(e.touches)); apply();
+  }, { passive: false });
+  const end = (e) => {
+    if (!pinch || e.touches.length >= 2) return;
+    pinch = null; lastEnd = performance.now(); player.classList.remove('pinching');
+    try { localStorage.setItem('isy.vis.wallZoom', String(zoom)); } catch {}
+  };
+  player.addEventListener('touchend', end, { passive: true });
+  player.addEventListener('touchcancel', end, { passive: true });
+  // Safari: que el pellizco no agrande toda la página.
+  player.addEventListener('gesturestart', (e) => { if (active()) e.preventDefault(); });
+  // Mientras dura el pellizco (y un instante después) no cuentan los deslizamientos de un dedo.
+  return { get zoom() { return zoom; }, busy: () => !!pinch || performance.now() - lastEnd < 400 };
+})();
+
 // gestos en la portada: deslizar ←/→ cambia pista, ↓ cierra
 (() => {
   let x0, y0, t0;
   const el = $('.p-main');
-  el.addEventListener('touchstart', (e) => { if (e.target.closest('input,button')) { x0 = null; return; } x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; t0 = Date.now(); }, { passive: true });
+  el.addEventListener('touchstart', (e) => { if (e.touches.length > 1 || e.target.closest('input,button')) { x0 = null; return; } x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; t0 = Date.now(); }, { passive: true });
   el.addEventListener('touchend', (e) => {
-    if (x0 == null) return; const dx = e.changedTouches[0].clientX - x0, dy = e.changedTouches[0].clientY - y0;
+    if (x0 == null || wallZoom.busy()) return; const dx = e.changedTouches[0].clientX - x0, dy = e.changedTouches[0].clientY - y0;
     if (Date.now() - t0 > 600) return;
     if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) dx < 0 ? next(false) : prev();
     else if (dy > 90 && Math.abs(dy) > Math.abs(dx) * 1.5) closePlayer();
