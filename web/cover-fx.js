@@ -41,6 +41,18 @@ const MARGIN = 0.22; // alcance de interacción fuera del material
 
 export const SPECTRUM_MAX_LIFT = 0.06;
 
+/**
+ * Altura objetivo de una columna del campo espectral (fracción del lado), con margen:
+ * una canción fuerte y pareja se queda a media altura; solo lo que sube por encima de su
+ * propio promedio reciente llega al tope. Antes cualquier canción fuerte las pegaba arriba.
+ */
+export function spectrumTarget(level, average) {
+  const lev = Math.max(0, level || 0), avg = Math.max(0, average || 0);
+  const body = lev / (lev + 0.7);
+  const rise = Math.max(0, Math.min(1, (lev - avg) / 0.35));
+  return SPECTRUM_MAX_LIFT * Math.min(1, 0.6 * body + 0.55 * rise);
+}
+
 export function fxModeFor(env, quality) {
   return quality === 'minimal' ? null : (MODES[env] || null);
 }
@@ -671,7 +683,7 @@ export function createCoverFx({ art, cover, surface, getSignal = () => null, get
   // ---------------- campo espectral: la foto como ecualizador ----------------
   // Tope de subida (fracción del lado): con golpes seguidos las columnas se acumulaban y salían
   // del marco hasta tocar el selector de ambiente (iPhone, 2026-12-03).
-  const K = 28, amp = new Float32Array(K), avel = new Float32Array(K);
+  const K = 28, amp = new Float32Array(K), avel = new Float32Array(K), lavg = new Float32Array(K);
   function frameSpectrum(dt, sig, beat, still) {
     const { x: bx, y: by, s } = box, T = ensureTile(), sc = T.width / s, cw = s / K, t = performance.now() / 1000;
     if (!still) {
@@ -681,8 +693,10 @@ export function createCoverFx({ art, cover, surface, getSignal = () => null, get
         let lev = bass * Math.max(0, 1 - 1.8 * f) + mid * Math.max(0, 1 - Math.abs(f - 0.5) * 2.2) + high * Math.max(0, 1.8 * f - 0.8);
         lev *= 0.55 + 0.45 * Math.sin(t * (5 + f * 6) + k * 1.7) ** 2;
         if (!sig?.active) lev = 0;
-        if (beat > 0) avel[k] += beat * (0.5 + Math.random() * 0.4) * Math.max(0.2, 1 - f);
-        avel[k] += ((lev * 0.24) - amp[k]) * 140 * dt - avel[k] * 11 * dt;
+        // Promedio de los últimos ~2.5 s de esta columna: la referencia para saber si la canción "sube".
+        lavg[k] += (lev - lavg[k]) * Math.min(1, dt * 0.4);
+        if (beat > 0) avel[k] += beat * (0.25 + Math.random() * 0.2) * Math.max(0.2, 1 - f);
+        avel[k] += (spectrumTarget(lev, lavg[k]) - amp[k]) * 140 * dt - avel[k] * 11 * dt;
         amp[k] += avel[k] * dt;
         if (amp[k] > SPECTRUM_MAX_LIFT) { amp[k] = SPECTRUM_MAX_LIFT; if (avel[k] > 0) avel[k] *= -0.3; }
       }
@@ -750,7 +764,7 @@ export function createCoverFx({ art, cover, surface, getSignal = () => null, get
       mode = next; stats.mode = mode;
       if (awake) { awake.fill(0); ox.fill(0); oy.fill(0); vx.fill(0); vy.fill(0); free.fill(0); }
       if (disp) { disp.fill(0); dvel.fill(0); }
-      hh.fill(0); hv.fill(0); amp.fill(0); avel.fill(0); arcs.length = 0; charge = 0;
+      hh.fill(0); hv.fill(0); amp.fill(0); avel.fill(0); lavg.fill(0); arcs.length = 0; charge = 0;
       if (smoke) smoke.reset();
       if (tris) for (const t of tris) t.dx = t.dy = t.r = t.vx = t.vy = t.vr = t.heat = 0;
     }
