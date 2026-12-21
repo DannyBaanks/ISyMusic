@@ -72,12 +72,26 @@ Las comprobaciones de geometría no sustituyen mirar las capturas ni probar el i
 
 Esta opción requiere el servicio privado de ISyMCP en tu PC. La app funciona sin él. Abre **Ajustes → Mi servidor · ISyMCP** en la misma PWA en la que importaste tu música. Otra dirección puede tener otra biblioteca.
 
-1. Conecta ambos dispositivos a tu red de Tailscale. En tu PC, abre `~/.local/share/isymusic-sync/Vincular.txt`. La línea contiene una clave privada. No la compartas en el chat.
-2. Pega esa línea en el campo de vinculación y toca **Vincular mi PC**. Espera a que aparezca la hora de sincronización. Solo se vincula una instalación a la vez.
+1. Conecta ambos dispositivos a tu red de Tailscale. Pulsa **Escanear QR**, permite la cámara y apunta al QR privado de tu PC. Los fotogramas se procesan en el teléfono. Si prefieres pegar la clave, copia la línea de `~/.local/share/isymusic-sync/Vincular.txt` en el campo de vinculación. Mantén la línea y el QR fuera del chat.
+2. Si escaneaste un QR, comprueba el nombre del servidor. Toca **Vincular mi PC**. Espera a que aparezca la hora de sincronización. Solo se vincula una instalación a la vez.
 3. Si quieres controlar la pista desde ChatGPT, activa **Control desde ChatGPT**. Mantén ISyMusic visible y comprueba que la pista se pueda reproducir. El teléfono puede pedir que toques reproducir antes de reanudar el audio.
 4. Para detener el intercambio, pulsa **Desvincular**. Se descartan las escuchas pendientes del teléfono. Tu música sigue aquí y el historial ya enviado permanece en la PC.
 
-La sincronización comparte con tu servidor el catálogo de hasta 10 000 canciones, título, artista, fecha de incorporación, estado de la pista actual y nuevas escuchas. La cuenta de ChatGPT que vinculaste en Edición puede consultarlos por ISyMCP. La app no envía pistas de audio ni portadas por este canal.
+La sincronización comparte con tu servidor el catálogo de hasta 10 000 canciones, título, artista, fecha de incorporación, estado de la pista actual y nuevas escuchas. La cuenta de ChatGPT que vinculaste en Edición puede consultarlos por ISyMCP. El audio se queda en el teléfono. La sincronización básica tampoco envía portadas.
+
+### Abrir el reproductor en ChatGPT
+
+Actualiza el servidor privado y las herramientas del complemento. Pide «Abre mi reproductor de ISyMusic con music_open_player». Si ya aparece una hora de sincronización, conserva la vinculación actual.
+
+En **Ajustes → Mi servidor · ISyMCP** hay tres permisos independientes para las funciones ampliadas.
+
+- **Ficha musical y portadas** comparte los campos del catálogo, candidatos de MusicBrainz ya guardados, favoritos, hasta 25 pistas siguientes y miniaturas solicitadas por la tarjeta. Los detalles compartidos se guardan en la PC. Un disco ilustrado indica que falta una miniatura.
+- **Editar metadatos** requiere la ficha activa. Selecciona hasta doce canciones en la tarjeta, pulsa **Editar**, completa los campos, revisa las diferencias y pulsa **Aplicar al catálogo**. Espera al recibo del teléfono. Para volver a los valores previos usa **Deshacer cambios** en el mismo hilo. Si hay un conflicto, prepara otra propuesta con los datos actualizados. El archivo de audio conserva sus etiquetas.
+- **Control desde ChatGPT** permite pausar, reanudar o buscar una posición. Con la ficha activa también permite pasar a la pista anterior o siguiente y marcar favoritos. Puedes editar metadatos con el control de reproducción apagado.
+
+Para reutilizar una portada personal, selecciona su canción de origen en Biblioteca, pulsa **Usar portada** y selecciona los destinos. Revisa ambas imágenes y confirma que tienes permiso para usarla. El historial de cambios y las copias de recuperación permanecen en los dispositivos.
+
+### Escuchas y conexión
 
 Una escucha se registra al acumular 30 segundos de reproducción o al finalizar la canción. Desactivar las estadísticas suspende el registro de escuchas. No se reconstruyen las fechas del historial previo. El servidor usa el día local de la PC.
 

@@ -1,6 +1,7 @@
 // E2E reales en navegador (Playwright/Chromium, viewport móvil).
 // Sirve web/ bajo /ISyMusic/ (como GitHub Pages), con builds A y B estampados, audio sintético de ffmpeg.
 // Salida: tests/e2e/out/ (capturas + results.json). Una prueba en Chromium NO equivale a un iPhone físico.
+import { testPairCamera } from './pair-qr.mjs';
 import { createRequire } from 'node:module';
 import http from 'node:http';
 import { execFileSync } from 'node:child_process';
@@ -95,6 +96,12 @@ try {
   check('build A activo en la página', (await dbg(() => ISyMusicDebug.build.sha)) === SHA_A);
   const cacheNames = await page.evaluate(() => caches.keys());
   check('caché por build', cacheNames.includes('isymusic-shell-2.0.0-a1a1a1a'), cacheNames.join(','));
+
+  const qrPage = await ctx.newPage();
+  try {
+    await testPairCamera(qrPage, APP);
+    check('QR local, permiso denegado, cierre de cámara y confirmación previa', true);
+  } finally { await qrPage.close(); }
 
   // ---------- 2. importación ----------
   await page.setInputFiles('#picker', ['tono-grave.m4a', 'tono-agudo.mp3', 'tono-medio.mp3', 'Testarudo Y Al Rescate (danado).mp3'].map((f) => join(aud, f)));

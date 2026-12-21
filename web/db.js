@@ -51,6 +51,32 @@ async function write(name, operation) {
 }
 
 export const db = {
+  // All selected rows, cover backups and replay marker share a single IDB transaction.
+  commitCatalogEdit: async (id, prepared, allowed) => {
+    const tx = (await open()).transaction(['tracks', 'covers', 'kv'], 'readwrite');
+    const done = transactionDone(tx), tracks = tx.objectStore('tracks'), kv = tx.objectStore('kv');
+    const covers = tx.objectStore('covers'), key = 'catalogEdit|' + id;
+    const marker = kv.get(key), backups = [], updated = [];
+    marker.onsuccess = () => {
+      if (marker.result) return;
+      for (const item of prepared) {
+        const r = tracks.get(item.id);
+        r.onsuccess = () => {
+          try {
+            if (!r.result || !allowed()) throw Error('conflict');
+            backups.push(item.change(r.result));
+            tracks.put(r.result);
+            if (item.cover === null) covers.delete(item.id);
+            else if (item.cover) covers.put(item.cover, item.id);
+            updated.push(r.result);
+            if (updated.length === prepared.length) kv.add(backups, key);
+          } catch { tx.abort(); }
+        };
+      }
+    };
+    await done;
+    return updated;
+  },
   pendingPlays: async () => req((await store('kv')).getAll(IDBKeyRange.bound('musicPlay|', 'musicPlay|\uffff'), 100)),
   ackPlays: ids => ids.length ? write('kv', o => ids.forEach(id => o.delete('musicPlay|' + id))) : Promise.resolve(),
   dropMusicSync: () => write('kv', o => {
@@ -174,6 +200,7 @@ export async function wipeLibraryData() {
   tx.objectStore('playlists').clear();
   const kv = tx.objectStore('kv');
   kv.delete('state');
+  kv.delete(IDBKeyRange.bound('catalogEdit|', 'catalogEdit|\uffff'));
   kv.delete(IDBKeyRange.bound('musicPlay|', 'musicPlay|\uffff'));
   kv.delete('audioGC');
   kv.delete('rehash');
