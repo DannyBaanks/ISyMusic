@@ -640,8 +640,19 @@ try {
     for (const [width, height] of [[390, 844], [390, 797], [320, 568], [844, 390], [1280, 900]]) {
       await page.setViewportSize({ width, height });
       for (const env of ['liquid_crystal', 'sound_spectrum', 'procedural_smoke', 'editorial_minimal']) {
-        await page.evaluate((id) => document.querySelector(`#player .p-env-dock [data-vis-env="${id}"]`).click(), env);
-        await settle(350);
+        const before = await page.evaluate((id) => {
+          const frames = ISyMusicDebug.visual().coverFx.frames;
+          document.querySelector(`#player .p-env-dock [data-vis-env="${id}"]`).click();
+          return frames;
+        }, env);
+        // setViewportSize puede resolverse antes del ResizeObserver y del repintado.
+        // Exigir un cuadro nuevo con las medidas pedidas antes de leer el lienzo.
+        await page.waitForFunction(({ width, height, env, before }) => {
+          const { environment, coverFx } = ISyMusicDebug.visual();
+          const surface = coverFx.surface;
+          return environment === env && coverFx.frames > before &&
+            Math.abs(surface.width - width) < 1 && Math.abs(surface.height - height) < 1;
+        }, { width, height, env, before }, { timeout: 8000 });
         const S = await dbg(async () => {
           const c = document.querySelector('.p-cover-fx'), r = c.getBoundingClientRect(), cover = document.querySelector('.p-cover').getBoundingClientRect();
           // Muestrea la capa que contiene la foto, incluida la malla WebGL antes de que el navegador la componga.
@@ -665,7 +676,7 @@ try {
         });
         scenes.push({ width, height, env, ...S });
         const coverSquare = height < 480 || Math.abs(S.cover.w - S.cover.h) < 4;
-        check(`FIX-03 ${env} ${width}×${height}: plano sin recorte y buffer acotado`, S.parent === 'p-stage' && !S.ancestors.includes('p-main') && S.x === 0 && Math.abs(S.w - width) < 1 && Math.abs(S.h - height) < 1 && Math.max(...S.buffer) <= 960 && coverSquare, JSON.stringify({ parent: S.parent, buffer: S.buffer, cover: S.cover }));
+        check(`FIX-03 ${env} ${width}×${height}: plano sin recorte y buffer acotado`, S.parent === 'p-stage' && !S.ancestors.includes('p-main') && S.x === 0 && Math.abs(S.w - width) < 1 && Math.abs(S.h - height) < 1 && Math.max(...S.buffer) <= 960 && coverSquare, JSON.stringify({ parent: S.parent, rect: [S.x, S.w, S.h], buffer: S.buffer, cover: S.cover }));
         if (env === 'liquid_crystal') check(`FIX-03 píxeles visibles en ambos extremos ${width}×${height}`, S.left > Math.min(S.buffer[1], S.fx.surface.side * S.buffer[0] / S.w) * 0.80 && S.right > Math.min(S.buffer[1], S.fx.surface.side * S.buffer[0] / S.w) * 0.80, JSON.stringify({ left: S.left, right: S.right, height: S.buffer[1] }));
       }
       await shot(page, `13-superficie-${width}x${height}`);
