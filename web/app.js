@@ -28,7 +28,8 @@ import {
   VISUAL_DIRECTIONS, PLAYER_ENVIRONMENTS, QUALITY_TIERS, LIBRARY_VIEW_MODES,
   loadVisualPrefs, saveVisualPref, extractTrackAtmosphere,
   computeRealWaveformSignal, buildDiscoveryConstellation, createStageVisualizer,
-  ENV_BY_ID, cycleEnvironment, envGlyphSVG, WALL_ZOOM, pinchWallZoom,
+  ENV_BY_ID, cycleEnvironment, envGlyphSVG, pinchWallZoom,
+  WALL_FRAME_DEFAULT, clampWallFrame, isDefaultWallFrame, wallFrameKey, blendAtmosphere,
 } from './visual-identity.js';
 import { analyzeCover } from './cover-field.js';
 import { createConstellation3D, layoutConstellation3D } from './constellation3d.js';
@@ -818,6 +819,118 @@ function positionState() {
 
 // ---------------- UI del reproductor ----------------
 const mini = $('#mini'), player = $('#player');
+// Encuadre del modo Portada. Se activa con el botón Encuadrar: con dos dedos se acerca o aleja la
+// portada completa, con un dedo se mueve, y doble toque (o Restaurar) vuelve al original. Cada
+// álbum recuerda el suyo. Fuera del encuadre los gestos del reproductor funcionan como siempre.
+const wallFrame = (() => {
+  const KEY = 'isy.vis.wallFrames', MAX = 400;
+  let frames = {};
+  try { frames = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; localStorage.removeItem('isy.vis.wallZoom'); } catch { frames = {}; }
+  let key = '', frame = { ...WALL_FRAME_DEFAULT }, aspect = 1, coverSrc = '';
+  let editing = false, pinch = null, drag = null, tap = null, lastTap = null, lastEnd = 0;
+  const bg = () => $('.p-bg', player);
+  // Tamaño y posición en píxeles de la portada completa: con zoom 1 llena la pantalla (como antes),
+  // al alejar se ve entera y más chica, al acercar se agranda; nunca se escala lo ya recortado.
+  const apply = () => {
+    const el = bg(), W = el?.clientWidth || player.clientWidth || 1, H = el?.clientHeight || player.clientHeight || 1;
+    const iw = aspect >= 1 ? 1 : aspect, ih = aspect >= 1 ? 1 / aspect : 1;
+    const fit = Math.max(W / iw, H / ih) * frame.z;
+    const sw = iw * fit, sh = ih * fit;
+    const px = (W - sw) / 2 + frame.x * W, py = (H - sh) * 0.3 + frame.y * H;
+    player.style.setProperty('--wall-size', `${sw.toFixed(1)}px ${sh.toFixed(1)}px`);
+    player.style.setProperty('--wall-pos', `${px.toFixed(1)}px ${py.toFixed(1)}px`);
+  };
+  const save = () => {
+    if (!key) return;
+    delete frames[key];
+    if (!isDefaultWallFrame(frame)) frames[key] = { ...frame };
+    const keys = Object.keys(frames);
+    for (let i = 0; i < keys.length - MAX; i++) delete frames[keys[i]];
+    try { localStorage.setItem(KEY, JSON.stringify(frames)); } catch {}
+  };
+  const reset = () => { frame = { ...WALL_FRAME_DEFAULT }; apply(); save(); };
+  const on = () => editing && player.classList.contains('open') && S.vis.environment === 'cover_wall';
+  const dist = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+  const mid = (t) => ({ x: (t[0].clientX + t[1].clientX) / 2, y: (t[0].clientY + t[1].clientY) / 2 });
+  const blocked = (el) => !!el?.closest?.('button,input,a,.p-sheet,.p-env-dock,.p-frame-bar');
+  const size = () => { const el = bg(); return { w: el?.clientWidth || player.clientWidth || 1, h: el?.clientHeight || player.clientHeight || 1 }; };
+  function setEditing(v) {
+    v = !!v && S.vis.environment === 'cover_wall';
+    if (v === editing) return;
+    editing = v; pinch = drag = tap = lastTap = null;
+    player.classList.toggle('framing', v);
+    const bar = $('.p-frame-bar', player); if (bar) bar.hidden = !v;
+    if (v) { setImmersive(false); setEnvDock(false); } else { save(); lastEnd = performance.now(); }
+  }
+  apply();
+  player.addEventListener('touchstart', (e) => {
+    if (!on() || blocked(e.target)) return;
+    if (e.touches.length === 2) {
+      pinch = { d: dist(e.touches), m: mid(e.touches), f: { ...frame }, ...size() }; drag = tap = null;
+    } else if (e.touches.length === 1) {
+      const p = e.touches[0];
+      drag = { x: p.clientX, y: p.clientY, f: { ...frame }, ...size() };
+      tap = { x: p.clientX, y: p.clientY, t: performance.now() };
+    }
+  }, { passive: true });
+  player.addEventListener('touchmove', (e) => {
+    if (!on() || (!pinch && !drag)) return;
+    e.preventDefault();
+    if (pinch && e.touches.length >= 2) {
+      const m = mid(e.touches);
+      frame = clampWallFrame({ z: pinchWallZoom(pinch.f.z, pinch.d, dist(e.touches)), x: pinch.f.x + (m.x - pinch.m.x) / pinch.w, y: pinch.f.y + (m.y - pinch.m.y) / pinch.h });
+    } else if (drag && e.touches.length === 1) {
+      const p = e.touches[0];
+      if (tap && Math.hypot(p.clientX - tap.x, p.clientY - tap.y) > 10) tap = null;
+      frame = clampWallFrame({ z: frame.z, x: drag.f.x + (p.clientX - drag.x) / drag.w, y: drag.f.y + (p.clientY - drag.y) / drag.h });
+    } else return;
+    apply();
+  }, { passive: false });
+  const end = (e) => {
+    if (!editing) return;
+    if (pinch && e.touches.length < 2) {
+      pinch = null;
+      // Si queda un dedo, sigue moviendo desde donde está.
+      if (e.touches.length === 1) { const p = e.touches[0]; drag = { x: p.clientX, y: p.clientY, f: { ...frame }, ...size() }; }
+      save(); return;
+    }
+    if (e.touches.length) return;
+    drag = null; save();
+    if (!tap) return;
+    const now = performance.now(), t = tap; tap = null;
+    if (now - t.t > 260) { lastTap = null; return; }
+    if (lastTap && now - lastTap.t < 340 && Math.hypot(t.x - lastTap.x, t.y - lastTap.y) < 40) { lastTap = null; reset(); }
+    else lastTap = { ...t, t: now };
+  };
+  player.addEventListener('touchend', end, { passive: true });
+  player.addEventListener('touchcancel', () => { if (editing) { pinch = drag = tap = null; save(); } }, { passive: true });
+  // Safari: que el pellizco no agrande toda la página.
+  player.addEventListener('gesturestart', (e) => { if (on()) e.preventDefault(); });
+  addEventListener('resize', () => requestAnimationFrame(apply));
+  return {
+    setTrack(t) { const k = wallFrameKey(t); if (k === key) return; if (editing) save(); key = k; frame = clampWallFrame(frames[k] || WALL_FRAME_DEFAULT); apply(); },
+    // Proporción real de la imagen (las de YouTube no son cuadradas).
+    setCover(url) {
+      coverSrc = url || '';
+      if (!url) { aspect = 1; apply(); return; }
+      const img = new Image();
+      img.onload = () => { if (coverSrc === url && img.naturalWidth && img.naturalHeight) { aspect = img.naturalWidth / img.naturalHeight; apply(); } };
+      img.src = url;
+    },
+    setEditing, reset, apply,
+    get editing() { return editing; },
+    get frame() { return { ...frame }; },
+    // Mientras se encuadra (y un instante después) no cuentan los deslizamientos del reproductor.
+    busy: () => editing || performance.now() - lastEnd < 400,
+  };
+})();
+// Modo inmersivo: título y controles se juntan en un menú compacto abajo para que luzca el ambiente.
+// El botón de expandir del menú compacto (o Escape) devuelve todo.
+function setImmersive(on) {
+  player.classList.toggle('immersive', on);
+  player.querySelectorAll('header [data-act=immersive]').forEach((b) => b.setAttribute('aria-pressed', String(on)));
+  if (on) { setEnvDock(false); if (wallFrame.editing) wallFrame.setEditing(false); }
+}
 let currentSignal = computeRealWaveformSignal(null, 0, false);
 // Señal por frame: el pulso real de la canción en audio.currentTime (fondo y bola comparten la
 // misma muestra; cada uno sigue los golpes con su propio seguidor). Sin pulso todavía: la onda
@@ -918,6 +1031,7 @@ function flashMode(id) {
 }
 function selectEnvironment(id, { flash = true } = {}) {
   if (!ENV_BY_ID[id]) return;
+  if (id !== 'cover_wall' && wallFrame.editing) wallFrame.setEditing(false);
   const changed = id !== S.vis.environment;
   S.vis.environment = id;
   saveVisualPref('environment', id);
@@ -927,6 +1041,29 @@ function selectEnvironment(id, { flash = true } = {}) {
   try { localStorage.setItem('isy.vis.dockSeen', '1'); } catch {}
   player.classList.remove('mode-hint');
 }
+// Transición cromática: al cambiar de canción los colores pasan de una paleta a otra en vez de saltar.
+let atmNow = null, atmAnim = 0;
+function paintAtmosphere(atm) {
+  const root = document.documentElement;
+  root.style.setProperty('--vis-c1', atm.c1);
+  root.style.setProperty('--vis-c2', atm.c2);
+  root.style.setProperty('--vis-c3', atm.c3);
+  root.style.setProperty('--vis-accent', atm.accent);
+  stageVis.setAtmosphere(atm);
+}
+function transitionAtmosphere(target) {
+  cancelAnimationFrame(atmAnim);
+  const from = atmNow;
+  if (!from || document.hidden || matchMedia('(prefers-reduced-motion: reduce)').matches) { atmNow = target; paintAtmosphere(target); return; }
+  const t0 = performance.now(), DURATION = 900;
+  const step = (now) => {
+    const k = Math.min(1, (now - t0) / DURATION), e = k * k * (3 - 2 * k);
+    atmNow = e >= 1 ? target : blendAtmosphere(from, target, e);
+    paintAtmosphere(atmNow);
+    if (k < 1) atmAnim = requestAnimationFrame(step);
+  };
+  atmAnim = requestAnimationFrame(step);
+}
 async function applyTrackAtmosphere(t, coverUrl = '', { paletteFromCover = true } = {}) {
   let rawPal = null;
   if (coverUrl && paletteFromCover) {
@@ -934,12 +1071,7 @@ async function applyTrackAtmosphere(t, coverUrl = '', { paletteFromCover = true 
   }
   if (t && cur()?.id !== t.id) return;
   const atm = extractTrackAtmosphere(t, rawPal);
-  const root = document.documentElement;
-  root.style.setProperty('--vis-c1', atm.c1);
-  root.style.setProperty('--vis-c2', atm.c2);
-  root.style.setProperty('--vis-c3', atm.c3);
-  root.style.setProperty('--vis-accent', atm.accent);
-  stageVis.setAtmosphere(atm);
+  transitionAtmosphere(atm);
   // La portada es la materia del entorno: textura, rejilla y composición.
   const field = await analyzeCover(coverUrl, atm.palette);
   if (t && cur()?.id !== t.id) return;
@@ -986,7 +1118,7 @@ addEventListener('resize', () => { if (player.classList.contains('open')) reques
 let swipe = null;
 player.addEventListener('pointerup', (e) => {
   const s0 = swipe; swipe = null;
-  if (!s0 || e.pointerId !== s0.id || wallZoom.busy()) return;
+  if (!s0 || e.pointerId !== s0.id || wallFrame.busy()) return;
   const dx = e.clientX - s0.x, dy = e.clientY - s0.y;
   if (Math.abs(dx) > 64 && Math.abs(dy) < Math.abs(dx) * 0.55 && performance.now() - s0.t < 800) selectEnvironment(cycleEnvironment(S.vis.environment, dx < 0 ? 1 : -1));
 }, { passive: true });
@@ -1051,6 +1183,8 @@ async function updateUI() {
   $('.t', player).textContent = t.title;
   paintPlayerMeta(t);
   player.querySelector('.play').innerHTML = playing ? I.pause : I.play;
+  const pc = $('.p-compact', player);
+  if (pc) { $('.t', pc).textContent = t.title; $('.a', pc).textContent = t.artist || 'Artista desconocido'; $('[data-act=toggle]', pc).innerHTML = playing ? I.pause : I.play; }
   player.classList.toggle('playing', playing);
   const fav = player.querySelector('.fav'); fav.innerHTML = I.heart; fav.classList.toggle('on', !!t.fav); fav.setAttribute('aria-pressed', String(!!t.fav));
   const sh = player.querySelector('[data-act=shuffle]'); sh.classList.toggle('on', S.shuffle); sh.setAttribute('aria-pressed', String(!!S.shuffle));
@@ -1058,11 +1192,13 @@ async function updateUI() {
   if (playErr && playErr.trackId !== t.id) clearPlayError();
   if (mini.dataset.id !== t.id) {
     mini.dataset.id = t.id;
+    wallFrame.setTrack(t);
     ensureWave(t);
     pulseReader.set(PULSES.get(t.id)); // pulso ya conocido de esta canción (o ninguno hasta analizarla)
     paintCover($('.mini-cover', mini), t);
     const u = await paintCover($('.p-cover', player), t);
     if (u === null || cur()?.id !== t.id) return;
+    wallFrame.setCover(u);
     $('.p-bg', player).style.backgroundImage = u ? `url("${u}")` : `linear-gradient(hsl(${hue(t.album || t.artist || t.title)} 40% 30%),transparent)`;
     // Sin portada propia el reproductor muestra el logo; sus colores (negro y morado) no son los de la
     // canción, así que la paleta sale de la firma de la canción y no del logo.
@@ -1154,7 +1290,7 @@ function openPlayer() {
   player.classList.toggle('stage-live', stageVis.running);
 
 }
-function closePlayer() { player.classList.remove('open'); player.inert = true; player.setAttribute('aria-hidden', 'true'); $('.p-sheet').hidden = true; setEnvDock(false); stageVis.setOpen(false); ribbon.setOpen(false); coverFx.setOpen(false); }
+function closePlayer() { setImmersive(false); wallFrame.setEditing(false); player.classList.remove('open'); player.inert = true; player.setAttribute('aria-hidden', 'true'); $('.p-sheet').hidden = true; setEnvDock(false); stageVis.setOpen(false); ribbon.setOpen(false); coverFx.setOpen(false); }
 
 function showQueue() {
   const sheet = $('.p-sheet'); sheet.hidden = false; sheet.dataset.kind = 'queue';
@@ -1201,6 +1337,8 @@ document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   if (!envDock.hidden) { e.preventDefault(); setEnvDock(false); return; }
   if (closeMenus()) { e.preventDefault(); return; }
+  if (wallFrame.editing) { e.preventDefault(); wallFrame.setEditing(false); return; }
+  if (player.classList.contains('immersive')) { e.preventDefault(); setImmersive(false); return; }
   if (player.classList.contains('open')) { e.preventDefault(); closePlayer(); }
 });
 function menu(t, opts = {}) {
@@ -1445,6 +1583,10 @@ document.addEventListener('click', async (e) => {
     shuffle: toggleShuffle, repeat: cycleRepeat, queue: showQueue, info: showInfo, editCur: () => cur() && editTrack(cur()),
     sheetClose: () => { $('.p-sheet').hidden = true; },
     envDock: () => toggleEnvDock(),
+    immersive: () => setImmersive(!player.classList.contains('immersive')),
+    frame: () => wallFrame.setEditing(!wallFrame.editing),
+    frameDone: () => wallFrame.setEditing(false),
+    frameReset: () => wallFrame.reset(),
     c3dReset: () => const3d?.reset(),
     c3dFull: () => { const sec = a.closest('.c3d'); if (!sec) return; const on = sec.classList.toggle('c3d-fullscreen'); document.body.classList.toggle('c3d-lock', on); a.setAttribute('aria-label', on ? 'Salir de pantalla completa' : 'Pantalla completa'); requestAnimationFrame(() => const3d?.resize()); },
     openPlayerFromGraph: () => openPlayer(),
@@ -1584,42 +1726,13 @@ document.addEventListener('submit', (e) => {
 $('#picker').addEventListener('change', (e) => { importFiles(e.target.files); e.target.value = ''; });
 $('#restore').addEventListener('change', async (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) restoreCatalog(await f.text()); });
 
-// Pellizco con dos dedos en el modo Portada: cambia el tamaño de la portada de fondo y se recuerda.
-const wallZoom = (() => {
-  let zoom = WALL_ZOOM.def, pinch = null, lastEnd = 0;
-  try { const v = Number(localStorage.getItem('isy.vis.wallZoom')); if (v >= WALL_ZOOM.min && v <= WALL_ZOOM.max) zoom = v; } catch {}
-  const apply = () => player.style.setProperty('--wall-zoom', String(zoom));
-  const dist = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
-  const active = () => player.classList.contains('open') && S.vis.environment === 'cover_wall';
-  apply();
-  player.addEventListener('touchstart', (e) => {
-    if (e.touches.length === 2 && active()) { pinch = { d: dist(e.touches), z: zoom }; player.classList.add('pinching'); }
-  }, { passive: true });
-  player.addEventListener('touchmove', (e) => {
-    if (!pinch || e.touches.length < 2) return;
-    e.preventDefault();
-    zoom = pinchWallZoom(pinch.z, pinch.d, dist(e.touches)); apply();
-  }, { passive: false });
-  const end = (e) => {
-    if (!pinch || e.touches.length >= 2) return;
-    pinch = null; lastEnd = performance.now(); player.classList.remove('pinching');
-    try { localStorage.setItem('isy.vis.wallZoom', String(zoom)); } catch {}
-  };
-  player.addEventListener('touchend', end, { passive: true });
-  player.addEventListener('touchcancel', end, { passive: true });
-  // Safari: que el pellizco no agrande toda la página.
-  player.addEventListener('gesturestart', (e) => { if (active()) e.preventDefault(); });
-  // Mientras dura el pellizco (y un instante después) no cuentan los deslizamientos de un dedo.
-  return { get zoom() { return zoom; }, busy: () => !!pinch || performance.now() - lastEnd < 400 };
-})();
-
 // gestos en la portada: deslizar ←/→ cambia pista, ↓ cierra
 (() => {
   let x0, y0, t0;
   const el = $('.p-main');
   el.addEventListener('touchstart', (e) => { if (e.touches.length > 1 || e.target.closest('input,button')) { x0 = null; return; } x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; t0 = Date.now(); }, { passive: true });
   el.addEventListener('touchend', (e) => {
-    if (x0 == null || wallZoom.busy()) return; const dx = e.changedTouches[0].clientX - x0, dy = e.changedTouches[0].clientY - y0;
+    if (x0 == null || wallFrame.busy()) return; const dx = e.changedTouches[0].clientX - x0, dy = e.changedTouches[0].clientY - y0;
     if (Date.now() - t0 > 600) return;
     if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) dx < 0 ? next(false) : prev();
     else if (dy > 90 && Math.abs(dy) > Math.abs(dx) * 1.5) closePlayer();

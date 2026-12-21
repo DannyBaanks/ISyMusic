@@ -27,9 +27,9 @@ export const VISUAL_DIRECTIONS = Object.freeze({
     id: 'kinetica',
     name: 'Atelier Cinético',
     tagline: 'Instrumento acústico de titanio cálido, luz incandescente y escultura sonora táctil',
-    bg: '#0e0e10',
-    bg2: '#17171a',
-    bg3: '#222226',
+    bg: '#000000',
+    bg2: '#141416',
+    bg3: '#1f1f22',
     line: 'rgba(255, 255, 255, 0.08)',
     tx: '#f2efe9',
     tx2: '#a8a5a0',
@@ -41,9 +41,9 @@ export const VISUAL_DIRECTIONS = Object.freeze({
     id: 'editorial',
     name: 'Archivo Editorial',
     tagline: 'Catálogo suizo de alta tipografía, litografía de ondas y composición asimétrica de galería',
-    bg: '#11100e',
-    bg2: '#1a1815',
-    bg3: '#25221d',
+    bg: '#000000',
+    bg2: '#171513',
+    bg3: '#23201c',
     line: 'rgba(242, 234, 219, 0.14)',
     tx: '#f4efe4',
     tx2: '#b8b0a0',
@@ -55,9 +55,9 @@ export const VISUAL_DIRECTIONS = Object.freeze({
     id: 'cosmos',
     name: 'Observatorio Lumínico',
     tagline: 'Cristal dicroico profundo, refracción espectral y cartografía orbital',
-    bg: '#0c0e12',
-    bg2: '#14171d',
-    bg3: '#1e222a',
+    bg: '#000000',
+    bg2: '#131416',
+    bg3: '#1d1e22',
     line: 'rgba(210, 225, 240, 0.09)',
     tx: '#eef1f5',
     tx2: '#a3aab5',
@@ -163,12 +163,30 @@ export function saveVisualPref(key, value, storage = typeof localStorage !== 'un
 }
 
 /** Tamaño de la portada en el modo Portada: el pellizco con dos dedos lo cambia y se recuerda. */
-export const WALL_ZOOM = Object.freeze({ min: 0.45, max: 2.5, def: 1 });
+export const WALL_ZOOM = Object.freeze({ min: 0.3, max: 3, def: 1 });
 export function pinchWallZoom(startZoom, startDist, dist) {
   if (!(startDist > 0) || !(dist > 0) || !Number.isFinite(startZoom)) return startZoom;
   const z = Math.max(WALL_ZOOM.min, Math.min(WALL_ZOOM.max, startZoom * dist / startDist));
   // Cerca del tamaño original se queda justo en él, para poder volver sin pelear con el gesto.
   return Math.abs(z - 1) < 0.04 ? 1 : Math.round(z * 1000) / 1000;
+}
+
+/** Encuadre del modo Portada: zoom (z) y desplazamiento (x, y, fracción del tamaño de la pantalla). */
+export const WALL_FRAME_DEFAULT = Object.freeze({ z: 1, x: 0, y: 0 });
+const WALL_PAN = 0.75;
+export function clampWallFrame(f) {
+  const z = Number.isFinite(f?.z) ? Math.max(WALL_ZOOM.min, Math.min(WALL_ZOOM.max, f.z)) : 1;
+  // Se puede mover más mientras más grande está, pero la portada nunca se va del todo de la pantalla.
+  const lim = WALL_PAN * Math.max(1, z);
+  const c = (v) => (Number.isFinite(v) ? Math.round(Math.max(-lim, Math.min(lim, v)) * 1000) / 1000 : 0);
+  return { z, x: c(f?.x), y: c(f?.y) };
+}
+export const isDefaultWallFrame = (f) => !f || (f.z === 1 && Math.abs(f.x) < 0.01 && Math.abs(f.y) < 0.01);
+/** Todas las canciones de un álbum comparten encuadre; una canción sin álbum tiene el suyo. */
+export function wallFrameKey(t) {
+  if (!t) return '';
+  const n = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+  return t.album ? `a:${n(t.album)}|${n(t.albumArtist || t.artist)}` : `t:${t.id}`;
 }
 
 /** Convierte '#rrggbb' a componentes RGB [0..255] seguros. */
@@ -237,6 +255,23 @@ export function extractTrackAtmosphere(track, rawPalette = null) {
     rgb3: Object.freeze(rgb3),
     warmth: Number(warmth.toFixed(3)),
     source: Array.isArray(rawPalette) && rawPalette.every(validHex) ? 'cover-pixels' : (track ? 'track-signature' : 'default'),
+  });
+}
+
+/** Mezcla dos atmósferas (k de 0 a 1) para pasar suavemente de los colores de una canción a la siguiente. */
+export function blendAtmosphere(a, b, k) {
+  if (!a || !b || k >= 1) return b;
+  if (k <= 0) return a;
+  const mix = (p, q) => p.map((v, i) => Math.round(v + (q[i] - v) * k));
+  const rgb1 = mix(a.rgb1, b.rgb1), rgb2 = mix(a.rgb2, b.rgb2), rgb3 = mix(a.rgb3, b.rgb3);
+  const palette = [rgb1, rgb2, rgb3].map(rgbToHex);
+  return Object.freeze({
+    ...b,
+    palette: Object.freeze(palette),
+    c1: palette[0], c2: palette[1], c3: palette[2],
+    accent: rgbToHex(mix(hexToRgb(a.accent), hexToRgb(b.accent))),
+    rgb1: Object.freeze(rgb1), rgb2: Object.freeze(rgb2), rgb3: Object.freeze(rgb3),
+    warmth: Number(((a.warmth || 0) + ((b.warmth || 0) - (a.warmth || 0)) * k).toFixed(3)),
   });
 }
 
