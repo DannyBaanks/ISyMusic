@@ -1,3 +1,4 @@
+import { createChatPage } from './chat.js';
 import { openChat } from './isychat.js';
 import { prefHeader, prefIndex, filterPrefs } from './settings.js';
 import { createMusicSync, metadata as syncMetadata } from './private-sync.js';
@@ -678,6 +679,7 @@ async function renderSettings() {
 }
 
 let renderSeq = 0;
+let chatPage;
 // Volver a la lista original, incluso si se abrió desde una búsqueda o un carrusel.
 function openGroup(kind, key) {
   const origin = S.sub?.origin || {
@@ -700,7 +702,7 @@ async function render(keepScroll, origin) {
   pendingRows.clear(); moreIO.disconnect();
   ctxLists = Object.fromEntries(Object.entries(ctxLists).filter(([k]) => k === 'queueSrc'));
   azMap = null;
-  const r = { home: renderHome, library: renderLibrary, search: renderSearch, settings: renderSettings, discovery: renderDiscovery }[S.tab];
+  const r = { home: renderHome, library: renderLibrary, search: renderSearch, settings: renderSettings, discovery: renderDiscovery, chat: () => '' }[S.tab];
   const html = await r();
   if (my !== renderSeq) return; // un render más reciente ya tomó el control
   const search = keepScroll && view.querySelector('[data-pref-search]');
@@ -715,7 +717,16 @@ async function render(keepScroll, origin) {
   $('#screen').classList.toggle('with-pref-header', !!page);
   if (!page) prefBar.replaceChildren();
   else if (!keepScroll || !prefBar.firstChild) prefBar.innerHTML = prefHeader(page, S.sub.prev?.pref);
-  view.innerHTML = html;
+  const chatting = S.tab === 'chat';
+  document.body.classList.toggle('in-chat', chatting);
+  if (chatting) {
+    chatPage ??= createChatPage(chatPlayer());
+    if (!chatPage.root.isConnected) view.replaceChildren(chatPage.root);
+    chatPage.enter();
+  } else {
+    chatPage?.leave();
+    view.innerHTML = html;
+  }
   if (youtubeDetails) view.querySelector('[data-pref-page="youtube"] details')?.setAttribute('open','');
   for (const [field,old] of [['pref-search',search],['sync-key',secret]]) {
     const input = old && view.querySelector('[data-'+field+']');
@@ -1774,7 +1785,7 @@ let toastT;
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, 2400); }
 
 // ---------------- navegación ----------------
-function go(tab, sub = null) { S.tab = tab; S.sub = sub; closePlayer(); render(); }
+function go(tab, sub = null) { S.tab = tab; S.sub = sub; closePlayer(); return render(); }
 
 // Mantener presionado cualquier canción, artista, álbum, playlist, carpeta o el mini player abre su menú.
 attachLongPress(document, {
@@ -2822,13 +2833,22 @@ document.addEventListener('click', async (e) => {
   saveDS(); render(true);
 });
 document.addEventListener('input', (e) => { if (e.target.matches('[data-dsexp]')) { DS.explore = e.target.value / 100; e.target.nextElementSibling.textContent = e.target.value + '%'; saveDS(); } });
-Object.assign(ACTIONS_EXTRA, {
-  openChat: () => openChat({
+function chatPlayer() {
+  return {
     list, cur, audio, coverHTML, hydrate, searchKey, norm,
     playing: id => cur()?.id === id && loader.owns(id) && !audio.paused,
     play: playLibraryTrack, linked: musicSync.linked,
     request: (action, data) => musicSync.chat(action, data),
-  }),
+    setup: () => openPref('sync'),
+  };
+}
+Object.assign(ACTIONS_EXTRA, {
+  askSong: () => {
+    if (!cur()) return;
+    chatPage ??= createChatPage(chatPlayer());
+    chatPage.askSong(cur(), () => go('chat'));
+  },
+  openChat: () => list().length || musicSync.linked() ? go('chat') : openChat(chatPlayer()),
   dsConnect: async () => {
     DS.key = $('#dsKey').value.trim(); DS.remember = $('#dsRemember').checked;
     const rel = normalizeRelay($('#dsRelay').value); DS.relay = rel.url || $('#dsRelay').value.trim();

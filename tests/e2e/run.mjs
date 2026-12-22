@@ -253,7 +253,9 @@ try {
     await preview.reload();
     await preview.waitForFunction(() => !!navigator.serviceWorker.controller);
     await chatContext.setOffline(true);
-    await preview.tap('[data-tab="discovery"]');
+    await preview.tap('[data-tab=chat]');
+    await preview.tap('.chat-model');
+    await preview.tap('#music-chat [data-tab-jump=discovery]');
     await preview.tap('[data-act="openChat"]');
     await preview.tap('#isychat .chat-prompt');
     const demo = preview.frameLocator('#isychat iframe');
@@ -275,46 +277,55 @@ try {
     await (await chooser).setFiles([join(aud, 'tono-medio.mp3')]);
     await preview.waitForFunction(() => ISyMusicDebug.tracks() === 1);
     await preview.tap('[data-act="openChat"]');
-    check('ISyChat evita el zoom por doble toque en el selector y en Play',
-      await preview.evaluate(() => ['.chat-scroll','.chat-play','.chat-pick summary'].every(
-        sel => getComputedStyle(document.querySelector(sel)).touchAction === 'manipulation')));
-    await preview.tap('.chat-play');
-    await preview.waitForFunction(() => !document.querySelector('#audio').paused &&
-      document.querySelector('#audio').currentTime > 0.2, null, {timeout:8000});
-    check('ISyChat reproduce la pista local sin conexión', await preview.isVisible('button[aria-label="Pausar Tono Medio"]'));
-    await preview.tap('.chat-play');
-    await preview.waitForFunction(() => document.querySelector('#audio').paused);
-    await preview.tap('#isychat .ic');
-    check('ISyChat pausa el reproductor y cierra el diálogo', !await preview.isVisible('#isychat'));
-    // Exercise consent with a fake host. No login, external requests or real device data.
-    await preview.evaluate(async () => {
-      const { openChat } = await import('./isychat.js');
-      const list = [{title:'Uno', artist:'A', album:'B', id:1, path:'private'}, {title:'Dos', id:2}];
-      window.chatCalls = [];
-      openChat({
-        list:()=>list, cur:()=>list[0], norm:String, searchKey:t=>t.title,
-        playing:()=>false, audio:new Audio(), coverHTML:()=>'', hydrate:()=>{}, linked:()=>true,
-        request:async (action, data) => {
-          if (action === 'status') return {state:'connected'};
-          window.chatCalls.push(data);
-          return {text:'Respuesta de prueba', model:'Prueba'};
+    await preview.tap('.choose-song');
+    check('Chat evita zoom por doble toque', await preview.evaluate(() =>
+      ['.dialogue','.track-control','.choose-song'].every(sel=>getComputedStyle(document.querySelector(sel)).touchAction==='manipulation')));
+    await preview.tap('.options .track-control');
+    await preview.waitForFunction(()=>!document.querySelector('#audio').paused && document.querySelector('#audio').currentTime > 0.2);
+    await preview.tap('.options .track-control');
+    await preview.waitForFunction(()=>document.querySelector('#audio').paused);
+    await preview.tap('dialog[open] .ic');
+    await preview.tap('[data-tab=library]');
+    await preview.tap('#mini .mini-open');
+    await preview.tap('[data-act=askSong]');
+    await preview.tap('.ask-song .ideas button:first-child');
+    await shot(preview,'05c-ask-song');
+    await preview.tap('.ask-song .submit-message');
+    await preview.waitForSelector('#music-chat .attached:not([hidden])');
+    check('La pregunta del reproductor conserva la canción y queda como borrador sin conexión',
+      (await preview.inputValue('#music-chat textarea')).includes('parecidas') &&
+      (await preview.textContent('#music-chat .attached')).includes('Tono Medio'));
+    await preview.evaluate(async()=>{
+      const {createChatPage}=await import('./chat.js');
+      const t={title:'Tono Medio',artist:'Prueba',album:'Disco',id:1,path:'privado'};
+      window.chatCalls=[];
+      const c=createChatPage({
+        list:()=>[t],cur:()=>t,norm:String,searchKey:x=>x.title,playing:()=>false,
+        audio:new Audio(),coverHTML:()=>'',hydrate:()=>{},linked:()=>true,
+        request:async (action,body)=>{
+          if(action==='ask'){
+            window.chatCalls.push(body);
+            return {threadId:'one',text:'**Tono Medio — Prueba**\n- **BPM:** 90\n<img src=x>',url:'https://chatgpt.com/c/test'};
+          }
+          return {state:'connected',web:true,thread:{id:null,entries:[],messages:[]}};
         }
       });
+      document.querySelector('#view').replaceChildren(c.root);
+      c.enter();
     });
-    const input = preview.getByRole('textbox', {name:'Mensaje'});
-    const share = preview.locator('.chat-account input[type=checkbox]');
-    for (const msg of ['Sin datos', 'Con datos']) {
-      if (msg === 'Con datos') await share.check();
-      await input.fill(msg);
-      await preview.tap('.chat-send');
-      await preview.waitForFunction(() => !document.querySelector('.chat-send').disabled);
-    }
-    await preview.tap('.chat-pick summary');
-    await preview.getByRole('button',{name:'Dos',exact:true}).tap();
-    check('ISyChat comparte solo los tres campos autorizados y desmarca al cambiar de canción',
-      !await share.isChecked() && await preview.evaluate(() => !window.chatCalls[0].song &&
-        window.chatCalls[1].history.length === 0 &&
-        JSON.stringify(window.chatCalls[1].song) === JSON.stringify({title:'Uno', artist:'A', album:'B'})));
+    await preview.tap('.suggestion');
+    await preview.tap('.submit-message');
+    await preview.waitForSelector('.answer strong');
+    await preview.fill('#music-chat textarea','¿Y otra?');
+    await preview.tap('.submit-message');
+    await preview.waitForFunction(()=>document.querySelectorAll('.answer').length===2);
+    check('Sol recibe la ficha una vez y continúa el hilo sin reiniciar ni copiar el historial',
+      await preview.evaluate(()=>JSON.stringify(window.chatCalls[0].song)===JSON.stringify({title:'Tono Medio',artist:'Prueba',album:'Disco'}) &&
+        !window.chatCalls[1].song && window.chatCalls[1].threadId==='one' && !window.chatCalls[1].history.length));
+    check('Chat aplica formato y evita HTML del modelo',await preview.locator('.answer li strong').count()===2 &&
+      await preview.locator('.answer img').count()===0);
+    await preview.tap('[aria-label="Nuevo chat"]');
+    await preview.waitForSelector('.chat-start');
   } finally {
     await chatContext.close();
   }
@@ -390,7 +401,7 @@ try {
   await tab('library');
 
   // ---------- 5b. Constelación sonora 3D (Discovery) ----------
-  await tab('discovery'); await settle(900);
+  await tab('chat'); await page.click('.chat-model'); await page.click('#music-chat [data-tab-jump=discovery]'); await settle(900);
   await page.locator('.c3d-canvas').scrollIntoViewIfNeeded(); await settle(500);
   const C3 = await dbg(() => ISyMusicDebug.visual().constellation);
   check('Discovery monta la constelación 3D (lienzo vivo, núcleo + capas reales)', C3 && C3.nodes >= 3 && C3.edges >= 2 && C3.frames > 3, JSON.stringify(C3));

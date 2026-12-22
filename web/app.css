@@ -834,3 +834,97 @@ body.c3d-lock #tabs,body.c3d-lock #mini{visibility:hidden}
 .chat-account .chat-send{width:44px;flex:none;border-radius:50%;color:var(--on-ac);background:var(--ac);font-size:20px}
 .chat-account .chat-turn{color:var(--tx);white-space:pre-wrap;overflow-wrap:anywhere}
 .chat-turn.mine{background:var(--bg3);padding:10px 14px;margin-left:auto;width:fit-content;border-radius:16px;max-width:88%}
+
+/* Chat keeps the composer above the keyboard and the tab bar. */
+body.in-chat #view{padding:0;overflow:hidden;z-index:22;bottom:calc(var(--nav) + var(--tb))}
+body.in-chat #mini{display:none}
+#music-chat{
+  position:fixed;inset:var(--chat-top,0) 0 auto;display:flex;flex-direction:column;
+  height:calc(var(--chat-height,100dvh) - var(--nav) - var(--tb));padding-top:var(--st);
+  background:var(--bg);font:16px/1.52 var(--sans);letter-spacing:-.01em;
+  --side:max(18px,calc((100% - 740px)/2));
+}
+#music-chat.typing{height:var(--chat-height);padding-top:max(0px,calc(var(--st) - var(--chat-top)))}
+@media(min-width:960px){
+  body.in-chat #view{bottom:0}
+  #music-chat{left:96px;height:var(--chat-height)}
+}
+#music-chat header{display:flex;align-items:center;justify-content:space-between;padding:4px max(9px,calc(var(--side) - 10px));flex:none}
+#music-chat .chat-model{display:flex;align-items:center;gap:4px;min-height:44px;letter-spacing:-.025em}
+#music-chat .chat-model b{font-weight:600}
+#music-chat .chat-model svg{width:15px;color:var(--tx2)}
+#music-chat .dialogue{padding:10px var(--side) 16px;flex:1;min-height:0;display:flex;flex-direction:column;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;overflow-wrap:anywhere}
+#music-chat .dialogue>*{flex:none}
+#music-chat .bubble{align-self:flex-end;border-radius:22px;padding:10px 16px;max-width:86%;background:var(--bg3);white-space:pre-wrap;margin:8px 0 21px}
+#music-chat .answer{margin:0 0 14px;line-height:1.57;user-select:text;-webkit-user-select:text}
+#music-chat .answer :is(p,h3,ul,ol,blockquote,pre){margin:0 0 12px}
+#music-chat .answer h3{display:block;font-size:18px;letter-spacing:-.025em}
+#music-chat .answer li{margin:5px 0}
+#music-chat .answer :is(ul,ol){padding-left:23px}
+#music-chat .answer blockquote{border-left:3px solid var(--tx3);padding-left:12px}
+#music-chat .answer code,#music-chat .answer pre{font:14px/1.5 var(--mono);background:var(--bg3);border-radius:6px;padding:2px 5px}
+#music-chat .answer pre{padding:12px;overflow:auto}
+#music-chat a{color:inherit;text-underline-offset:3px}
+#music-chat .answer-table{overflow:auto;margin:8px 0 16px}
+#music-chat table{border-collapse:collapse;min-width:100%;font-size:14px;text-align:left}
+#music-chat :is(td,th){padding:9px;border-bottom:1px solid var(--line);min-width:6em}
+#music-chat .copy{margin-left:-12px;color:var(--tx2)}
+#music-chat .copy svg{width:19px}
+#music-chat .chat-start{margin:auto;max-width:100%;width:370px;text-align:center;padding:16px 0 8vh}
+#music-chat.has-attachment .chat-start :is(.song-inline,.suggestion){display:none}
+#music-chat .chat-start>svg{width:51px;height:44px;stroke-width:4;stroke:var(--ac)}
+#music-chat h2{font:600 clamp(22px,6.5vw,28px)/1.2 var(--sans);letter-spacing:-.04em;margin:12px 0 28px}
+#music-chat .suggestion{font-size:14px;border:1px solid color-mix(in srgb,var(--tx) 22%,transparent);border-radius:24px;min-height:44px;padding:8px 15px;margin-top:15px}
+#music-chat footer{padding:0 max(12px,calc(var(--side) - 5px)) 10px;flex:none}
+#music-chat form{display:flex;align-items:flex-end;background:var(--bg3);padding:5px;gap:5px;border-radius:28px}
+#music-chat textarea,#music-chat input{background:none;border:none;font:16px/22px var(--sans);color:var(--tx);padding:11px 0;resize:none;flex:1;min-width:0;min-height:44px;outline:none}
+#music-chat form:focus-within{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--tx) 22%,transparent)}
+#music-chat textarea::placeholder{color:var(--tx2)}
+#music-chat .submit-message{align-self:flex-end;display:grid;place-items:center;border-radius:50%;background:var(--tx);color:var(--bg);width:38px;height:38px;margin:3px}
+#music-chat .submit-message svg{stroke-width:2.3;width:22px}
+#music-chat button:disabled{opacity:.45}
+#music-chat .chat-note{font-size:13px;color:var(--tx2);text-align:center;line-height:1.35;padding-bottom:8px}
+#music-chat .chat-note:empty{display:none}
+#music-chat .chat-note button{color:var(--ac);min-height:44px}
+#music-chat .song-inline{display:flex;align-items:center;gap:4px;padding:9px 0;border-block:1px solid var(--line)}
+#music-chat .song-detail{min-width:0;display:flex;align-items:center;gap:12px;text-align:left;flex:1}
+#music-chat .song-detail .cover{width:48px;flex:none;border-radius:9px}
+#music-chat .song-detail>span{min-width:0}
+#music-chat .song-detail :is(b,small){display:block;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+#music-chat .song-detail b{font-size:15px;font-weight:600}
+#music-chat .song-detail small{font-size:13px;color:var(--tx2)}
+#music-chat .track-control svg{fill:currentColor;stroke:none}
+#music-chat .attached{padding:0 5px 8px}
+#music-chat .attached .song-inline{border-bottom:0;padding-bottom:0}
+#music-chat .attached .cover{width:38px}
+#music-chat dialog{color:var(--tx);background:var(--bg2);border:0;border-radius:24px;width:min(540px,100%);padding:6px 0 14px;max-height:78dvh;overflow:hidden}
+#music-chat dialog[open]{display:flex;flex-direction:column}
+#music-chat dialog::backdrop{background:#0009}
+#music-chat dialog header{padding:2px 9px 4px 19px}
+#music-chat .options{padding:0 19px;overflow:auto;overscroll-behavior:contain}
+#music-chat .options>p{font-size:14px;color:var(--tx2);margin:0 0 12px}
+#music-chat .options>button,#music-chat .options>a{display:block;text-align:left;width:100%;min-height:48px;padding:13px 0;overflow-wrap:anywhere;border-top:1px solid var(--line)}
+#music-chat .options [aria-current=true]{color:var(--ac)}
+#music-chat .options input{display:block;border-radius:14px;background:var(--bg3);width:100%;padding-inline:14px;margin:0 0 12px}
+#music-chat .options iframe{width:100%;border:0}
+@media(max-width:560px){
+  #music-chat dialog{margin:auto 0 0;max-width:100%;border-radius:24px 24px 0 0;padding-bottom:max(16px,var(--sb))}
+}
+
+.ask-song{color:var(--tx);background:var(--bg2);border:0;border-radius:24px;width:min(100%,480px);padding:6px 18px 18px;max-height:90dvh;overscroll-behavior:contain}
+.ask-song::backdrop{background:#0009;backdrop-filter:blur(5px)}
+.ask-song header{display:flex;align-items:center;justify-content:space-between;margin:0 -8px 6px 0;font-size:17px;letter-spacing:-.02em}
+.ask-song .song-inline{display:flex;align-items:center;gap:12px;margin:0 0 14px}
+.ask-song .song-inline .cover{width:56px;border-radius:10px;flex:none}
+.ask-song .song-inline>span{min-width:0}
+.ask-song .song-inline :is(b,small){display:block;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
+.ask-song small{font-size:13px;color:var(--tx2)}
+.ask-song .ideas button{border-top:1px solid var(--line);width:100%;text-align:left;min-height:47px}
+.ask-song .ideas button::after{content:"↗";float:right;color:var(--tx2)}
+.ask-song form{margin:8px 0;display:flex;align-items:flex-end;padding:6px 7px 6px 14px;gap:6px;background:var(--bg3);border-radius:20px}
+.ask-song textarea{resize:none;flex:1;min-width:0;color:inherit;background:none;border:0;font:16px/1.35 var(--sans);padding:6px 0}
+.ask-song .submit-message{width:40px;height:40px;border-radius:50%;background:var(--tx);color:var(--bg);display:grid;place-items:center}
+.ask-song .submit-message:disabled{opacity:.4}
+@media(max-width:560px){
+  .ask-song{margin:auto 0 0;max-width:100%;padding-bottom:max(16px,var(--sb));border-radius:24px 24px 0 0}
+}
