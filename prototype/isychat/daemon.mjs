@@ -5,6 +5,7 @@ import { readFileSync, mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import OpenAI from 'openai';
+import { threads } from './threads.mjs';
 import { askWeb, route } from './ask-web.mjs';
 import { account } from './account.mjs';
 import { answer, failureStatus } from './session.mjs';
@@ -22,7 +23,9 @@ function proof() {
   return createHmac('sha256', key).update('ISyChat/v1/' + phone.device).digest('hex');
 }
 let active, auth, model, busy;
-async function reply({prompt, song, history}) {
+const web = process.env.ISYCHAT_ASK === '1';
+const conversations = () => threads(dir, active, auth.subject());
+async function reply({prompt, song, history, threadId}) {
   if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 2000 ||
       !Array.isArray(history) || history.length > 8) throw Error('INVALID');
   const input = history.map(item => {
@@ -32,11 +35,11 @@ async function reply({prompt, song, history}) {
   });
   const tracks = song ? [Object.fromEntries(['title','artist','album'].map(k =>
     [k, typeof song[k] === 'string' ? song[k].slice(0,180) : '']))] : [];
-  const turn = route(prompt, input);
+  const turn = route(prompt, input, web);
   if (turn.message) {
-    if (process.env.ISYCHAT_ASK !== '1') throw Error('BRIDGE');
+    if (!web) throw Error('BRIDGE');
     if (auth.status().state !== 'connected') return {state:'expired'};
-    return askWeb(turn.message, tracks[0]);
+    return askWeb(turn.message, tracks[0], undefined, undefined, conversations(), threadId);
   }
   const reader = discoveryReader({tracks, consent:{library:!!song, stats:false}});
   reader.tools = reader.tools.filter(t => t.name === 'library_query' && song);
@@ -51,7 +54,7 @@ createServer(async (req,res) => {
   const send = (code,data={}) => { res.writeHead(code); res.end(JSON.stringify(data)); };
   res.setHeader('Cache-Control','no-store');
   res.setHeader('Content-Type','application/json');
-  if (req.headers.origin !== origin || !['/status','/login','/logout','/ask'].includes(req.url)) return send(403);
+  if (req.headers.origin !== origin || !['/status','/login','/logout','/ask','/thread'].includes(req.url)) return send(403);
   res.setHeader('Access-Control-Allow-Origin', origin);
   res.setHeader('Access-Control-Allow-Headers','Authorization, Content-Type');
   res.setHeader('Access-Control-Allow-Methods','POST, OPTIONS');
@@ -71,7 +74,12 @@ createServer(async (req,res) => {
       model = null;
     } catch { return send(503); }
   }
-  if (req.url === '/status') return send(200,auth.status());
+  if (req.url === '/status') {
+    const status = auth.status();
+    try {
+      return send(200, {...status, web, busy:!!busy, ...(web && status.state === 'connected' && {thread:conversations().snapshot()})});
+    } catch { return send(503); }
+  }
   busy = true;
   try {
     if (req.url === '/login') { model = null; return send(200,await auth.login()); }
@@ -82,9 +90,15 @@ createServer(async (req,res) => {
       if ((size += chunk.length) > 65536) return send(413);
       chunks.push(chunk);
     }
-    return send(200,await reply(JSON.parse(Buffer.concat(chunks).toString())));
+    const body = JSON.parse(Buffer.concat(chunks).toString());
+    if (req.url === '/thread') {
+      if (!web || auth.status().state !== 'connected') return send(403);
+      return send(200, {thread:conversations().select(body.id)});
+    }
+    return send(200,await reply(body));
   } catch (e) {
     if (e.status === 401 || e.message === 'LOGIN') { auth.expired(); return send(200,{state:'expired'}); }
+    if (['STALE','THREAD'].includes(e.message)) return send(409);
     const status = failureStatus(e);
     if (status) return send(status);
     if (e.status === 403) return send(200,{state:'permission'});

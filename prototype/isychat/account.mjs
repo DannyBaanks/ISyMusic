@@ -186,5 +186,5 @@ export function account(dir, binding, open = launch, transport = fetch) {
     if (!revoked) return { state:'revoke' };
     return status();
   }
-  return { status, login, logout, access, cancel: () => pending?.cancel(), expired: () => { if (profile) problem = 'expired'; } };
+  return { status, login, logout, access, subject: () => profile?.subject, cancel: () => pending?.cancel(), expired: () => { if (profile) problem = 'expired'; } };
 }
