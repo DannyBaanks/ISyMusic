@@ -272,6 +272,22 @@ export function createMusicSync({ db, tracks, current, stats, execute, notify, d
     });
     return chatResponse(res,onEvent,()=>config===cfg);
   }
+  // An opaque response is enough to know that an address answered. The open port
+  // is Tailscale Funnel: it works without Tailscale on the phone, if enabled.
+  async function reach() {
+    const url = config && parsePair(config.url + ' ' + config.key) ? new URL(config.url) : null;
+    const answers = (target, options) => fetch(target, { method:'HEAD', cache:'no-store', credentials:'omit',
+      referrerPolicy:'no-referrer', signal:AbortSignal.timeout(5000), ...options }).then(() => true, () => false);
+    const port = n => {
+      if (!url) return false;
+      const target = new URL('/', url);
+      target.port = n;
+      return answers(target, { mode:'no-cors' });
+    };
+    const [chat, sync, open, web] = await Promise.all([port('10444'), port('10443'), port('10000'),
+      answers('./build.json?probe=' + Date.now(), { method:'GET' })]);
+    return { chat, sync, open, web };
+  }
   const missingCoverPermission = () => !config?.extended ? 'Compartir detalles y portadas' :
     !config.write ? 'Permitir cambios en mi biblioteca' : '';
   async function saveChatCover(card, threadId) {
@@ -293,5 +309,5 @@ export function createMusicSync({ db, tracks, current, stats, execute, notify, d
     await edit(()=>applyEdit(db,change,allowed));
     dirty();
   }
-  return { start, section, chat, saveChatCover, missingCoverPermission, linked: () => !!config, action, played, dirty, wake: () => schedule() };
+  return { start, section, chat, reach, saveChatCover, missingCoverPermission, linked: () => !!config, action, played, dirty, wake: () => schedule() };
 }

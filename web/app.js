@@ -2887,7 +2887,7 @@ function chatPlayer() {
     list, cur, audio, coverHTML, hydrate, searchKey, norm,
     playing: id => cur()?.id === id && loader.owns(id) && !audio.paused,
     play: playLibraryTrack, linked: musicSync.linked,
-    request: musicSync.chat,
+    request: musicSync.chat, reach: musicSync.reach,
     albumArt: async song => (await thumbnail(db,song))?.jpeg,
     saveChatCover: musicSync.saveChatCover, missingCoverPermission: musicSync.missingCoverPermission,
     coverSettings: () => openPref('assistant'),

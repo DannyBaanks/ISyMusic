@@ -918,6 +918,11 @@ body.in-chat:has(#music-chat.typing) #view{bottom:0}
 #music-chat button:disabled{opacity:.45}
 #music-chat .chat-note{font-size:13px;color:var(--tx2);text-align:center;line-height:1.35;padding-bottom:8px}
 #music-chat .chat-note:empty{display:none}
+#music-chat .chat-note p{margin:0}
+#music-chat .chat-fault{padding:12px 14px;border:1px solid var(--line);border-radius:14px;background:var(--bg3);text-align:left}
+#music-chat .chat-fault b{display:block;color:var(--tx);font-size:15px}
+#music-chat .chat-fault p{margin:4px 0 6px}
+#music-chat .chat-fault small{display:block;color:var(--tx3);font:11px var(--mono)}
 #music-chat .chat-note button{color:var(--ac);min-height:44px}
 #music-chat .song-inline{display:flex;align-items:center;gap:4px;padding:9px 0;border-block:1px solid var(--line)}
 #music-chat .song-detail{min-width:0;display:flex;align-items:center;gap:12px;text-align:left;flex:1}

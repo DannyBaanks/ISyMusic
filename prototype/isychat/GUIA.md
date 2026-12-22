@@ -22,7 +22,18 @@ Solo la PWA de `https://dannybaanks.github.io` con el vínculo activo puede soli
 3. Vuelve a **Chat**. Pulsa **+**, adjunta una canción y pregunta «¿De qué álbum es esta canción?». Solo se permite consultar los datos de la pista elegida. El reproductor funciona localmente con o sin este servicio.
 4. Para desconectar, toca el nombre del modelo y elige **Cerrar sesión de ChatGPT**. Si la revocación falla, retira el acceso también desde la configuración de ChatGPT. Para detener el servicio en terminal pulsa Ctrl+C. Si se inició con systemd, usa `systemctl --user stop isychat`. Para desactivar únicamente esta ruta usa `tailscale serve --https=10444 off`.
 
-Si ves **Volver a comprobar**, verifica Tailscale, la sincronización del teléfono y que el servicio siga abierto. Si el puerto está ocupado, comprueba `systemctl --user is-active isychat` antes de iniciar otra copia. 
+Si Chat no conecta, muestra una causa con su código y reintenta solo mientras lo tienes abierto.
+
+| Código | Qué pasa |
+| --- | --- |
+| `SIN_INTERNET` | El teléfono no llega a internet. |
+| `TAILSCALE_APAGADO` | La computadora contesta por Funnel en el puerto 10000, pero no por la red privada. Activa Tailscale en el teléfono. |
+| `PC_NO_RESPONDE` | Ninguna dirección contesta. La computadora está apagada, suspendida o sin internet. Sin Funnel en el puerto 10000 también puede ser Tailscale. |
+| `CHAT_CAIDO` | La computadora contesta, pero el servicio de Chat falla. |
+| `PC_OCUPADA` | El servicio atiende otra petición. |
+| `SIN_VINCULO` | La clave del teléfono ya no es válida. Vincúlalo otra vez. |
+
+Si el puerto está ocupado, comprueba `systemctl --user is-active isychat` antes de iniciar otra copia. 
 
 ## Iniciar con la computadora
 

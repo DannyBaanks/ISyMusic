@@ -1,3 +1,4 @@
+import {diagnose} from './chat-fault.js';
 import {answer, matchingSong, showAlbum, showCover} from './answers.js';
 
 const icon = paths => '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+paths+'"/></svg>';
@@ -427,8 +428,11 @@ export function createChatPage(player) {
       attach(null);
       unconfirmed = undefined;
       showThread(data.thread);
-    } catch { note.textContent = 'No se pudo cambiar de conversación. Comprueba la conexión.'; }
+      return;
+    } catch { /* The status check below names the cause. */ }
     finally { busy = false; compose(); }
+    await connect();
+    if (connected) note.textContent = 'No se pudo abrir esa conversación. Inténtalo otra vez.';
   }
   newButton.onclick = ()=>switchThread(null);
   historyButton.onclick = ()=>{
@@ -457,6 +461,42 @@ export function createChatPage(player) {
       dialog.close(); attach(null); input.value=''; showThread(null); connect('logout');
     }));
   };
+  let fault;
+  function showFault(found) {
+    if (fault!==found.code) {
+      fault = found.code;
+      const box = document.createElement('div');
+      box.className = 'chat-fault';
+      for (const [tag,text] of [['b',found.title],['p',found.text],['small','Código: '+found.code]]) {
+        const line = document.createElement(tag);
+        line.textContent = text;
+        box.append(line);
+      }
+      box.append(found.setup ? button('Vincular de nuevo',player.setup) : button('Reintentar',()=>connect()));
+      note.replaceChildren(box);
+    }
+    if (!found.setup) timer = setTimeout(retry,8000);
+  }
+  function retry() {
+    if (active && fault && !busy && !document.hidden) connect('status',true);
+  }
+  // A phone without Tailscale leaves requests hanging. After a few seconds, look
+  // for the computer and give up early only if none of its private ports answer.
+  async function request(action) {
+    let probe, late;
+    const look = () => probe ??= Promise.resolve(player.reach?.() ?? {});
+    const lost = new Promise((_,reject)=>{
+      if (player.reach) late = setTimeout(async()=>{
+        const found = await look();
+        if (!found.chat && !found.sync) reject(Error('UNREACHABLE'));
+      },3000);
+    });
+    try { return await Promise.race([player.request(action),lost]); }
+    catch (e) {
+      const known = /^(\d{3}|PAIR)$/.test(e.message);
+      throw Object.assign(Error(e.message),{fault:diagnose(e.message,navigator.onLine,known ? {} : await look())});
+    } finally { clearTimeout(late); }
+  }
   async function connect(action='status', polling=false) {
     const token = ++revision;
     clearTimeout(timer);
@@ -469,10 +509,14 @@ export function createChatPage(player) {
       note.replaceChildren(button('Vincula tu computadora para conversar',player.setup));
       return;
     }
-    if (!polling) note.textContent = 'Conectando…';
+    if (!polling) {
+      fault = undefined;
+      note.textContent = 'Conectando…';
+    }
     try {
-      const data = await player.request(action);
+      const data = await request(action);
       if (token!==revision || !active) return;
+      fault = undefined;
       const accountState = data.state;
       web = !!data.web;
       connected = accountState === 'connected';
@@ -496,12 +540,12 @@ export function createChatPage(player) {
         }
       }
     } catch (e) {
-      if (token!==revision) return;
+      if (token!==revision || !active) return;
       if (e.message==='401') {
         attach(null);
         showThread(null);
       }
-      note.replaceChildren(button('Revisar conexión con tu computadora',()=>connect()));
+      showFault(e.fault || diagnose('',navigator.onLine,{chat:true}));
     }
     controls();
   }
@@ -549,7 +593,9 @@ export function createChatPage(player) {
       if (err.message==='429') note.textContent='Alcanzaste el límite de uso de tu plan.';
       else {
         connected = false;
-        note.replaceChildren(button('Revisar el chat antes de reenviar',()=>connect()));
+        const text = document.createElement('p');
+        text.textContent = 'No llegó la respuesta. Puede que Sol sí haya recibido tu mensaje.';
+        note.replaceChildren(text,button('Revisar el chat antes de reenviar',()=>connect()));
       }
     } finally {busy=false;compose();}
   };
@@ -607,6 +653,8 @@ export function createChatPage(player) {
       if (!active) {
         active=true;
         window.addEventListener('resize',resize);
+        window.addEventListener('online',retry);
+        document.addEventListener('visibilitychange',retry);
         window.visualViewport?.addEventListener('resize',resize);
         window.visualViewport?.addEventListener('scroll',resize);
         if (!busy) connecting = connect();
@@ -623,6 +671,8 @@ export function createChatPage(player) {
       dialog.close();
       clearTimeout(settle);
       window.removeEventListener('resize',resize);
+      window.removeEventListener('online',retry);
+      document.removeEventListener('visibilitychange',retry);
       window.visualViewport?.removeEventListener('resize',resize);
       window.visualViewport?.removeEventListener('scroll',resize);
     }

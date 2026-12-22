@@ -156,3 +156,47 @@ export async function testDiscoveryConsent(browser, app, check) {
     check('Discovery funciona solo con la biblioteca y explica qué permiso falta', ready && stats === 'No' && on === 'Sí', JSON.stringify({ ready, stats, on }));
   } finally { await ctx.close(); }
 }
+
+export async function testFaults(page, check) {
+  const r = await page.evaluate(async () => {
+    const { createChatPage } = await import('./chat.js');
+    let mode = 'hang', calls = 0;
+    const none = { chat: false, sync: false, open: false, web: true };
+    const c = createChatPage({
+      list: () => [], cur: () => null, norm: String, searchKey: String, playing: () => false,
+      audio: new Audio(), coverHTML: () => '', hydrate: () => {}, linked: () => true, setup: () => {},
+      reach: async () => ({ ...none, open: mode === 'hang' }),
+      request: () => {
+        calls++;
+        if (mode === 'hang') return new Promise(() => {});
+        if (mode === 'off') return Promise.reject(TypeError('Load failed'));
+        if (mode === '503') return Promise.reject(Error('503'));
+        return Promise.resolve({ state: 'connected', web: true, thread: { id: 'one', entries: [], messages: [{ role: 'assistant', text: 'hola' }] } });
+      },
+    });
+    document.querySelector('#view').replaceChildren(c.root);
+    const note = c.root.querySelector('.chat-note');
+    const until = async (ready) => { for (let i = 0; !ready(); i++) { if (i > 300) throw Error('Sin aviso: ' + ready + note.textContent); await new Promise((f) => setTimeout(f, 25)); } };
+    const code = () => note.querySelector('small')?.textContent.replace('Código: ', '') || '';
+    const seen = [];
+    c.enter();
+    await until(code);
+    seen.push(code());
+    for (mode of ['off', '503']) {
+      note.querySelector('button').click();
+      await until(() => code() && code() !== seen.at(-1));
+      seen.push(code());
+    }
+    // Coming back from the Tailscale app retries without a tap.
+    mode = 'ok';
+    const before = calls;
+    document.dispatchEvent(new Event('visibilitychange'));
+    await until(() => !note.textContent && c.root.querySelector('.answer'));
+    const input = c.root.querySelector('textarea');
+    input.value = 'x'; input.dispatchEvent(new Event('input'));
+    const ready = !c.root.querySelector('.submit-message').disabled;
+    c.leave();
+    return { seen, once: calls - before, ready };
+  });
+  check('Chat nombra la causa exacta y se reconecta solo al volver', r.seen.join() === 'TAILSCALE_APAGADO,PC_NO_RESPONDE,CHAT_CAIDO · HTTP 503' && r.once === 1 && r.ready, JSON.stringify(r));
+}
