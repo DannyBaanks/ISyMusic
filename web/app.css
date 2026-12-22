@@ -867,9 +867,38 @@ body.in-chat:has(#music-chat.typing) #view{bottom:0}
 #music-chat .answer code,#music-chat .answer pre{font:14px/1.5 var(--mono);background:var(--bg3);border-radius:6px;padding:2px 5px}
 #music-chat .answer pre{padding:12px;overflow:auto}
 #music-chat a{color:inherit;text-underline-offset:3px}
+#music-chat .answer-source{padding:3px 7px;border-radius:12px;font-size:12px;color:var(--tx2);background:var(--bg3);box-decoration-break:clone;-webkit-box-decoration-break:clone}
 #music-chat .answer-table{overflow:auto;margin:8px 0 16px}
 #music-chat table{border-collapse:collapse;min-width:100%;font-size:14px;text-align:left}
 #music-chat :is(td,th){padding:9px;border-bottom:1px solid var(--line);min-width:6em}
+#music-chat .matched-tracks :is(td,th){padding:11px 0;min-width:0}
+#music-chat .matched-tracks :is(td,th):not(:last-child){padding-right:10px}
+#music-chat .matched-tracks th{color:var(--tx2);font-size:12px;font-weight:500}
+#music-chat .matched-tracks :is(th,td):last-child{text-align:right}
+#music-chat .matched-tracks td:first-child{font-weight:600}
+#music-chat .match-result{font-size:12px;color:var(--tx2)}
+#music-chat .match-result[data-state=found]{color:var(--ac2)}
+#music-chat .match-result[data-state=review]{color:var(--ac)}
+#music-chat .answer-counts{display:flex;margin:20px 0 22px;font-variant-numeric:tabular-nums}
+#music-chat .answer-counts div{display:flex;flex:1;align-items:center;flex-direction:column-reverse;justify-content:flex-end;gap:4px;min-width:0}
+#music-chat .answer-counts div+div{border-left:1px solid var(--line)}
+#music-chat .answer-counts dt{color:var(--tx2);font-size:12px;text-align:center;line-height:1.25}
+#music-chat .answer-counts dd{margin:0;font-size:21px;font-weight:600;line-height:1.2;letter-spacing:-.03em}
+#music-chat .answer-pick{display:grid;grid-template-columns:25px minmax(0,1fr);gap:6px;padding:13px 0 7px;border-top:1px solid var(--line)}
+#music-chat .answer-pick>span{color:var(--tx3);font-size:13px;font-variant-numeric:tabular-nums;padding-top:2px}
+#music-chat .answer-pick div>span{display:block;color:var(--tx2);font-size:14px}
+#music-chat .answer-pick p{margin:6px 0 0;font-size:15px;line-height:1.45}
+#music-chat .answer-pick div>a{display:inline-flex;align-items:center;min-height:42px;font-size:14px;font-weight:500;text-decoration:none;color:var(--ac)}
+#music-chat .answer-pick div>a::after{content:'↗';margin-left:5px}
+@media(max-width:600px){
+  #music-chat .matched-tracks :is(table,thead,tbody){display:block}
+  #music-chat .matched-tracks tr{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+  #music-chat .matched-tracks :is(td,th){padding:0;border:none;line-height:1.4}
+  #music-chat .matched-tracks th:nth-child(2){position:absolute;clip-path:inset(50%)}
+  #music-chat .matched-tracks td:first-child{font-size:15px}
+  #music-chat .matched-tracks td:nth-child(2){font-size:13px;color:var(--tx2);grid-column:1}
+  #music-chat .matched-tracks td:last-child{grid-column:2;grid-row:1/3;max-width:33vw}
+}
 #music-chat .copy{margin-left:-12px;color:var(--tx2)}
 #music-chat .copy svg{width:19px}
 #music-chat .chat-start{margin:auto;max-width:100%;width:370px;text-align:center;padding:16px 0 8vh}

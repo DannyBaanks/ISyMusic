@@ -16,16 +16,133 @@ function inline(parent, text) {
       link.rel = 'noopener noreferrer';
       link.target = '_blank';
       parent.append(link);
-    } else parent.append(element(bold ? 'strong' : code ? 'code' : 'em', bold || code || italic));
+    } else if (bold) {
+      const strong = element('strong');
+      inline(strong,bold);
+      parent.append(strong);
+    } else parent.append(element(code ? 'code' : 'em', code || italic));
     start = match.index + raw.length;
   }
   parent.append(text.slice(start));
 }
+
+// Read cells without splitting code spans or escaped pipes. The web bridge can
+// flatten a rendered table to "a | b" rows, dropping the Markdown separator.
+function cells(line) {
+  if (!line?.includes('|')) return [];
+  const values = [''];
+  let code = false;
+  let s=line.trim().replace(/^\|/,'');
+  if (s.endsWith('|') && !s.endsWith('\\|')) s=s.slice(0,-1);
+  for (let i=0;i<s.length;i++) {
+    if (s[i]==='\\' && s[i+1]==='|') { values[values.length-1]+='|'; i++; continue; }
+    if (s[i]==='`') code=!code;
+    if (!code && s[i]==='|') values.push('');
+    else values[values.length-1]+=s[i];
+  }
+  return values.map(v=>v.trim());
+}
+
+function tableAt(lines, start) {
+  const head = cells(lines[start]);
+  if (head.length<2 || head.length>32) return;
+  const second = cells(lines[start+1]);
+  if (head.length!==second.length) return;
+  const markdown = second.every(c=>/^:?-{2,}:?$/.test(c));
+  const labels = head.map(h=>h.replaceAll('*','').toLowerCase());
+  const music = head.length===3 && /^(canción|cancion|pista|título|tema|track|song)$/.test(labels[0]) &&
+    /^(artista|artistas|artist)$/.test(labels[1]) && /biblioteca|disponible|estado|library|status|resultado/.test(labels[2]);
+  if (!markdown && !music && (/^(?:[-*•]|\d+[.)]) /.test(lines[start].trim()) ||
+      !lines[start].includes(' | ') || (start && lines[start-1].trim()) ||
+      cells(lines[start+2]).length!==head.length || head.some(c=>!c || c.length>60))) return;
+  let end=start+(markdown?2:1);
+  const rows=[];
+  for (;end<lines.length;end++) {
+    const row = cells(lines[end]);
+    if (row.length!==head.length || lines[end].trim().startsWith('```')) break;
+    rows.push(row);
+  }
+  const wrap = element('div'), table = element('table');
+  wrap.className = 'answer-table'+(music?' matched-tracks':'');
+  const header = table.createTHead().insertRow();
+  for (const value of head) {
+    const th=element('th');
+    th.scope='col';
+    inline(th,value);
+    header.append(th);
+  }
+  const tbody=table.createTBody();
+  for (const row of rows) {
+    const tr=tbody.insertRow();
+    row.forEach((value,j)=>{
+      const td=tr.insertCell();
+      const mark=music && j===2 && /^(❌|✅|✔️?|⚠️?)\s+(.+)$/u.exec(value);
+      if (mark) {
+        const status=element('span');
+        status.className='match-result';
+        status.dataset.state=mark[1]==='❌'?'missing':mark[1].startsWith('⚠')?'review':'found';
+        inline(status,mark[2]);
+        td.append(status);
+      } else inline(td,value);
+    });
+  }
+  wrap.append(table);
+  return {node:wrap,end:end-1};
+}
+
+function nextLine(lines,i) {
+  while (i<lines.length && !lines[i].trim()) i++;
+  return i;
+}
+
+// Sol sends the counts as separate headings underneath the track list.
+function countsAt(lines,start) {
+  const items=[];
+  let i=start;
+  while (i<lines.length && items.length<4) {
+    const label=lines[i].trim().replaceAll('**','');
+    if (!/^(coincidencias|encontrad[ao]s|no encontrad[ao]s|ambigu[ao]s|en tu biblioteca|pendientes|total)$/iu.test(label)) break;
+    const j=nextLine(lines,i+1);
+    const value=lines[j]?.trim().match(/^#{1,6}\s+(?:\*\*)?(\d+(?:\s*\/\s*\d+)?)(?:\*\*)?$/);
+    if (!value) break;
+    items.push([label,value[1]]);
+    i=nextLine(lines,j+1);
+  }
+  if (items.length<2) return;
+  const summary=element('dl');
+  summary.className='answer-counts';
+  for (const [label,value] of items) {
+    const item=element('div');
+    item.append(element('dt',label),element('dd',value));
+    summary.append(item);
+  }
+  return {node:summary,end:i-1};
+}
+
+function recommendationAt(lines,start) {
+  const title=/^\*\*(\d{1,2})[.)] (.+?) [—–-] (.+)\*\*$/.exec(lines[start].trim());
+  if (!title) return;
+  const description=nextLine(lines,start+1);
+  const end=nextLine(lines,description+1);
+  const link=lines[end]?.trim();
+  if (/^(?:\*\*\d+|#|>|[-•] |```)/.test(lines[description]?.trim())) return;
+  if (!/^\[(?:Escuchar|Abrir|Ver |Oír)[^\]]*\]\(https:\/\/[^\s)]+\)$/iu.test(link)) return;
+  const row=element('section'), body=element('div');
+  row.className='answer-pick';
+  const name=element('strong'), artist=element('span'), note=element('p');
+  inline(name,title[2]);
+  inline(artist,title[3]);
+  inline(note,lines[description].trim());
+  body.append(name,artist,note);
+  inline(body,link);
+  row.append(element('span',title[1].padStart(2,'0')),body);
+  return {node:row,end};
+}
+
 export function answer(text) {
   const body = element('article');
   body.className = 'answer';
   const lines = text.replaceAll('\r','').split('\n');
-  const cells = line => line.trim().replace(/^\||\|$/g,'').split('|').map(s=>s.trim());
   for (let i=0; i<lines.length; i++) {
     const line = lines[i].trim();
     if (!line) continue;
@@ -33,31 +150,31 @@ export function answer(text) {
       const code = [];
       while (++i < lines.length && !lines[i].startsWith('```')) code.push(lines[i]);
       body.append(element('pre',code.join('\n')));
-    } else if (line.includes('|') && lines[i+1]?.includes('|') && cells(lines[i+1]).every(c=>/^:?-{2,}:?$/.test(c))) {
-      const wrap = element('div'), table = element('table');
-      wrap.className = 'answer-table';
-      const header = i;
-      do {
-        const row = table.insertRow();
-        for (const value of cells(lines[i])) {
-          const cell = element(i === header ? 'th' : 'td');
-          inline(cell,value);
-          row.append(cell);
-        }
-        if (i === header) i++;
-      } while (lines[++i]?.includes('|'));
-      i--;
-      wrap.append(table);
-      body.append(wrap);
+      continue;
+    }
+    const block = (line.includes('|') && tableAt(lines,i)) ||
+      (line.startsWith('**') && recommendationAt(lines,i)) || countsAt(lines,i);
+    if (block) {
+      body.append(block.node);
+      i=block.end;
     } else if (/^[-*•] |^\d+[.)] /.test(line)) {
       const tag = /^\d/.test(line) ? 'ol' : 'ul';
       if (body.lastElementChild?.localName !== tag) body.append(element(tag));
       const li = element('li');
+      if (tag==='ol') li.value=parseInt(line,10);
       inline(li,line.replace(/^([-*•]|\d+[.)])\s+/,''));
       body.lastElementChild.append(li);
     } else {
       const node = element(/^#{1,6} /.test(line) ? 'h3' : line.startsWith('> ') ? 'blockquote' : 'p');
-      inline(node,line.replace(/^(#{1,6}|>) /,''));
+      // A flattened citation has a label but no link. Preserve it as text.
+      const citation = node.localName==='p' && /[.!?] ([\p{Lu}][\p{L}\d.-]{2,40}\+\d{1,2})$/u.exec(line);
+      const content = citation ? line.slice(0,-citation[1].length) : line;
+      inline(node,content.replace(/^(#{1,6}|>) /,''));
+      if (citation) {
+        const label=element('span',citation[1]);
+        label.className='answer-source';
+        node.append(label);
+      }
       body.append(node);
     }
   }
@@ -67,7 +184,7 @@ export function answer(text) {
 // Only a unique title + artist match gets local playback controls.
 export function matchingSong(text, player) {
   const heading = text.split('\n',1)[0];
-  const split = heading.replace(/[*`]/g,'').split(/\s+[–—-]\s+/);
+  const split = heading.replace(/^(?:#{1,6}\s+)?(?:🎵|🎧)\s*/u,'').replace(/[*`]/g,'').split(/\s+[–—-]\s+/);
   if (split.length !== 2) return;
   const [title, artist] = split.map(player.norm);
   if (!title || !artist) return;

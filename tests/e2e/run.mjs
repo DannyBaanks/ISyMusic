@@ -341,6 +341,32 @@ try {
         !window.chatCalls[1].song && window.chatCalls[1].threadId==='one' && !window.chatCalls[1].history.length));
     check('Chat aplica formato y evita HTML del modelo',await preview.locator('.answer li strong').count()===2 &&
       await preview.locator('.answer img').count()===0);
+    check('Chat adapta tablas de Sol, totales y recomendaciones sin activar HTML ni comandos', await preview.evaluate(async()=>{
+      const {answer}=await import('./answers.js');
+      const node=answer([
+        'Canción | Artista | En tu biblioteca',
+        'Una | Artista con un nombre muy largo | ❌ No encontrada',
+        'Otra | Dúo | ✅ Disponible',
+        'Tercera | Trío | ⚠️ Revisar',
+        '', 'Coincidencias', '', '# **1/3**', '', 'No encontradas', '# **1/3**', 'Ambiguas', '# **1**',
+        '', '**1. Canción — Artista**', '', 'Una **nota**. <img src=x>', '', '[Escuchar](https://example.org/)',
+        '', 'Fuente. Spotalike+3', '', '[Otro](ui://ejemplo)', '[Click](javascript:alert(1))',
+        '', '| A | B |', '| :--- | ---: |', '| x\\|y | `a|b` |',
+        '', '```', 'a | b', 'c | d', 'e | f', '```', 'Una | frase'
+      ].join('\n'));
+      document.querySelector('#music-chat .dialogue').append(node);
+      const table=node.querySelector('.matched-tracks');
+      const ok=table?.querySelectorAll('tbody tr').length===3 && table.scrollWidth<=table.clientWidth &&
+        [...node.querySelectorAll('.match-result')].map(el=>el.dataset.state).join()==='missing,found,review' &&
+        [...node.querySelectorAll('dd')].map(el=>el.textContent).join()==='1/3,1/3,1' &&
+        node.querySelector('.answer-pick a')?.href==='https://example.org/' &&
+        node.querySelector('.answer-source')?.textContent==='Spotalike+3' &&
+        node.querySelectorAll('a,img,iframe').length===1 && node.querySelectorAll('table').length===2 &&
+        node.querySelector('td code')?.textContent==='a|b' && node.textContent.includes('x|y') &&
+        node.querySelector('pre')?.textContent.includes('e | f') && node.lastChild.textContent==='Una | frase';
+      node.remove();
+      return ok;
+    }));
     await preview.tap('[aria-label="Nuevo chat"]');
     await preview.waitForSelector('.chat-start');
   } finally {
