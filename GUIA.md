@@ -20,7 +20,7 @@ También puedes abrir **Chat** directamente. Pulsa **+** para adjuntar una canci
 
 Si arriba dice **Sol 6.2 Instantánea**, escribe normalmente. La conversación de ChatGPT se conserva aunque cambies de pista. Toca el nombre del modelo y **Abrir en ChatGPT** para verla en la web. Arriba a la izquierda puedes retomar conversaciones y a la derecha puedes iniciar un **Nuevo chat**.
 
-Mientras esperas, la nota naranja identifica a **ISyMusic** y el gato verde a **ISyMCP**. Pulsa **Ver actividad** debajo de tu pregunta para revisar los pasos que informó el servicio en ese turno. En los chats de Sol, los pasos quedan junto a la respuesta al salir y volver. Los chats anteriores muestran solo los datos que aún se pueden comprobar. En el primer mensaje de Sol verás puntos animados mientras se vincula la conversación. Al continuar, el texto puede aparecer por partes. Si la conexión se corta, revisa el chat antes de volver a enviar.
+Mientras esperas, la nota naranja identifica a **ISyMusic** y el gato verde a **ISyMCP**. Pulsa **Ver actividad** debajo de tu pregunta para revisar los pasos que informó el servicio en ese turno. En los chats de Sol, los pasos quedan junto a la respuesta al salir y volver. Los chats anteriores muestran solo los datos que aún se pueden comprobar. En el primer mensaje de Sol verás puntos animados mientras se vincula la conversación. Al continuar, el texto puede aparecer por partes. Si la conexión se corta, pulsa **Revisar el chat antes de reenviar**. Si Sol ya contestó, verás la respuesta y se quitará el borrador. Si sigue contestando, Chat espera sin volver a enviar.
 
 ## Explorar géneros en Discovery
 

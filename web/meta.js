@@ -81,6 +81,8 @@ async function readMP4(file) {
       } else if (item.type === 'gnre' && payload.length >= 2) {
         // Género numérico de MP4: índice ID3v1 + 1.
         out.numericGenre = ID3V1_GENRES[((payload[0] << 8) | payload[1]) - 1];
+      } else if ((item.type === 'trkn' || item.type === 'disk') && payload.length >= 4) {
+        out[item.type === 'trkn' ? 'trackNo' : 'discNo'] = (payload[2] << 8) | payload[3];
       } else if (keys[item.type]) {
         out[keys[item.type]] = td('utf-8').decode(payload).trim();
       }
@@ -190,7 +192,7 @@ async function readID3(file) {
   if (size < 0 || 10 + size > file.size) return null;
   const u8 = await slice(file, 10, 10 + size);
   const out = {};
-  const map = { TIT2: 'title', TPE1: 'artist', TALB: 'album', TPE2: 'albumArtist', TCON: 'genre', TYER: 'year', TDRC: 'year' };
+  const map = { TIT2: 'title', TPE1: 'artist', TALB: 'album', TPE2: 'albumArtist', TCON: 'genre', TYER: 'year', TDRC: 'year', TRCK: 'trackNo', TPOS: 'discNo' };
   let o = 0, frames = 0;
   while (o + 10 <= u8.length && ++frames <= 4096) {
     const id = latin1(u8.subarray(o, o + 4));
@@ -257,6 +259,68 @@ export function filenameCredit(t) {
       (weakTitle || title === pair.title))) return pair;
 }
 
+// "3/12" -> 3. Zero means the file was read and carries no usable number.
+const position = (v) => { const n = parseInt(v, 10); return n > 0 && n < 10000 ? n : 0; };
+
+// ---------- Álbumes ----------
+const NAMES = new Intl.Collator('es', { numeric: true, sensitivity: 'base' });
+export function albumOrder(a, b) {
+  return (a.discNo || 1) - (b.discNo || 1) || (a.trackNo || Infinity) - (b.trackNo || Infinity) ||
+    NAMES.compare(a.fileName || '', b.fileName || '') || NAMES.compare(a.title || '', b.title || '');
+}
+// Only used to compare credits: "Banda feat. Ana" belongs to the album by "Banda".
+const leadArtist = (t) => genreKey((t.albumArtist || t.artist || '').trim())
+  .split(/\s*(?:[,;/&]|[([]?\b(?:feat|ft|featuring)\b\.?|\sx\s)\s*/)[0].trim();
+
+// Without an album artist tag, a compilation looks like several albums with one
+// title. Track numbers tell them apart: a compilation does not repeat positions.
+function isCompilation(groups) {
+  const tracks = groups.flat(), seen = new Set();
+  let numbered = true;
+  for (const t of tracks) {
+    if (!t.trackNo) { numbered = false; continue; }
+    const place = (t.discNo || 1) + '/' + t.trackNo;
+    if (seen.has(place)) return false;
+    seen.add(place);
+  }
+  return groups.length > 2 || (numbered && new Set(tracks.map((t) => t.year).filter(Boolean)).size < 2);
+}
+
+/** Álbumes de la biblioteca, con sus pistas en orden: [{ key, name, artist, tracks }]. */
+export function albumGroups(tracks) {
+  const titles = new Map();
+  for (const t of tracks) {
+    if (!t.album) continue;
+    if (!titles.has(t.album)) titles.set(t.album, new Map());
+    const leads = titles.get(t.album), lead = leadArtist(t);
+    if (!leads.has(lead)) leads.set(lead, []);
+    leads.get(lead).push(t);
+  }
+  const albums = [];
+  for (const [name, leads] of titles) {
+    const unknown = leads.get('');
+    if (unknown && leads.size === 2) {
+      leads.delete('');
+      leads.values().next().value.push(...unknown);
+    }
+    const loose = [...leads].filter(([, ts]) => !ts.some((t) => t.albumArtist));
+    if (loose.length > 1 && isCompilation(loose.map(([, ts]) => ts))) {
+      for (const [lead] of loose) leads.delete(lead);
+      leads.set('*', loose.flatMap(([, ts]) => ts));
+    }
+    for (const [lead, ts] of leads) {
+      ts.sort(albumOrder);
+      const credit = ts.find((t) => t.albumArtist)?.albumArtist || ts.find((t) => genreKey(t.artist || '') === lead)?.artist || ts[0].artist;
+      albums.push({ key: JSON.stringify([name, lead]), name, artist: lead === '*' ? 'Varios artistas' : credit || '', tracks: ts });
+    }
+  }
+  return albums.sort((a, b) => NAMES.compare(a.name, b.name) || NAMES.compare(a.artist, b.artist));
+}
+
+/** Álbum al que pertenece una pista, o undefined. */
+export const albumOf = (tracks, song) => song.album ? albumGroups(tracks.filter((t) => t.album === song.album))
+  .find((g) => g.tracks.some((t) => t === song || (t.id !== undefined && t.id === song.id))) : undefined;
+
 export async function readMeta(file) {
   let tags = null;
   try {
@@ -279,6 +343,8 @@ export async function readMeta(file) {
     year: tags.year || '',
     duration: tags.duration || 0,
     cover: tags.cover && tags.cover.size > 100 ? tags.cover : null,
+    trackNo: position(tags.trackNo),
+    discNo: position(tags.discNo),
     tagged: !!(tags.title || tags.artist),
   };
 }

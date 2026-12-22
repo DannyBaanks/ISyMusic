@@ -388,9 +388,24 @@ export function createChatPage(player) {
     bottom();
     controls();
   }
+  // A dropped connection does not mean the message was lost. When the thread
+  // comes back with a new answer to it, the draft must not invite a second send.
+  let unconfirmed;
+  const asked = (list, text) => list.filter((t,i)=>
+    t.role==='user' && t.text===text && list[i+1]?.role==='assistant').length;
+  function settleDraft() {
+    if (!unconfirmed || asked(turns,unconfirmed.text) <= unconfirmed.answered) return;
+    if (input.value.trim()===unconfirmed.prompt) {
+      input.value='';
+      attach(null);
+      compose();
+    }
+    unconfirmed = undefined;
+  }
   function showThread(data) {
     thread = data;
     turns = data?.messages || [];
+    settleDraft();
     note.textContent = data?.unavailable ? 'Este chat ya no está disponible. Elige otra conversación o crea una nueva.' : '';
     draw();
   }
@@ -403,6 +418,7 @@ export function createChatPage(player) {
       const data = web ? await player.request('thread',{id}) : {};
       input.value = '';
       attach(null);
+      unconfirmed = undefined;
       showThread(data.thread);
     } catch { note.textContent = 'No se pudo cambiar de conversación. Comprueba la conexión.'; }
     finally { busy = false; compose(); }
@@ -488,6 +504,9 @@ export function createChatPage(player) {
     if (!prompt || !connected || busy || thread?.unavailable) return;
     const song = attached && {title:attached.title,artist:attached.artist,album:attached.album};
     const history = web ? [] : turns.slice(-8).map(t=>({role:t.role,content:t.text.slice(0,3000)}));
+    // The computer stores the message without the optional /sol prefix.
+    const text = prompt.replace(/^\/sol(?:\s+|$)/iu,'');
+    unconfirmed = {prompt,text,answered:asked(turns,text)};
     busy = true;
     controls();
     log.querySelector('.chat-start')?.remove();
@@ -500,6 +519,7 @@ export function createChatPage(player) {
     try {
       const result = await player.request('ask',{prompt,history,song,threadId:thread?.id},live.update);
       if (!result.text) throw Error(result.state);
+      unconfirmed = undefined;
       if (web) {
         const entries = thread.entries.filter(e=>e.id!==result.threadId);
         const title = thread.entries.find(e=>e.id===result.threadId)?.title || prompt.slice(0,70);

@@ -104,7 +104,8 @@ createServer(async (req,res) => {
   if (req.url === '/status') {
     const status = auth.status();
     try {
-      return send(200, {...status, web, busy:!!busy, ...(web && status.state === 'connected' && {thread:conversations().snapshot(cardFor)})});
+      const thread = web && status.state === 'connected' ? conversations().snapshot(cardFor) : undefined;
+      return send(200, {...status, web, busy:!!busy || !!thread?.waiting, ...(thread && {thread})});
     } catch { return send(503); }
   }
   busy = true;

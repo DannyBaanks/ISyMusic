@@ -197,6 +197,9 @@ Consulta la [guía de sincronización y recuperación](GUIA.md#sincronizar-con-t
 - **Ajustes &rarr; Mi biblioteca &rarr; Portadas y datos** identifica canciones con MusicBrainz y busca portada en Cover Art Archive. Si no hay coincidencia clara o falta portada, usa iTunes Search API (desactivable). Solo se envían título, artista y duración.
 - **Editar información** cambia título, artista y álbum. Con *Guardar también en el archivo* reescribe las etiquetas de la copia guardada en la app y recalcula su SHA-256. El original de Archivos no se toca, y favoritos, historial y cola se conservan.
 - Un álbum editado a mano no se sobrescribe en una identificación posterior.
+- **Los álbumes siguen el número de disco y de pista** del archivo. Si falta, usan el nombre del archivo. En bibliotecas anteriores, el número se lee de la copia guardada al abrir la app.
+- Dos álbumes con el mismo título y distinto artista aparecen por separado. Los recopilatorios sin artista de álbum se reconocen por sus números de pista.
+- **Volver a los datos originales** recupera también la portada que trae el archivo.
 
 </details>
 

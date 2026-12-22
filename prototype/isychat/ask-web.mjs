@@ -55,10 +55,22 @@ export function observeTurn({thread, id, url, text, started, emit}) {
 export async function askWeb(message, track, transport = fetch, token = bridgeToken, thread, expected, emit, readCard) {
   const request = readCard && thread.needsCover(message) ? coverRequest() : null;
   const text = (track ? message + attachment + JSON.stringify(track) : message) + (request?.suffix || '');
-  let reported = [];
   const url = thread?.current(expected);
   const headers = {'content-type':'application/json','x-isymcp-token':await token()};
   const started = Date.now();
+  // From here on the bridge may finish the turn even if this request does not.
+  thread?.begin?.({text, started, title:message, cardKey:request?.key, track:!!track});
+  try {
+    return await sendTurn({message, track, transport, thread, expected, emit, readCard, request, text, url, headers, started});
+  } catch (e) {
+    // After a timeout the bridge is still working: leave the turn recoverable.
+    if (e.name !== 'TimeoutError') thread?.end?.(started);
+    throw e;
+  }
+}
+
+async function sendTurn({message, track, transport, thread, expected, emit, readCard, request, text, url, headers, started}) {
+  let reported = [];
   const stop = new AbortController();
   let timer, res;
   if (emit && url && expected) {

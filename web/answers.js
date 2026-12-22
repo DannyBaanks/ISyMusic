@@ -1,3 +1,5 @@
+import {albumOf} from './meta.js';
+
 // Small Markdown subset. Model output is text, never HTML, frame source or a tool call.
 function element(tag, text) {
   const node = document.createElement(tag);
@@ -195,11 +197,11 @@ export function matchingSong(text, player) {
 // Host the packaged ISyMCP template with a read-only album from this device.
 // No generated script, tools/call, remote media or provider HTML enters the frame.
 export async function showAlbum(container, song, player, signal) {
-  const tracks = player.list().filter(t => t.album === song.album && t.artist === song.artist)
-    .slice(0,100).map(({title,artist,duration},i)=>({title,artist,trackId:String(i+1),duration}));
+  const group = albumOf(player.list(),song)?.tracks ?? [song];
+  const tracks = group.slice(0,100)
+   .map(({title,artist,duration},i)=>({title,artist,trackId:String(i+1),duration}));
   const album = {albumId:'local',album:song.album,artist:song.artist,tracks};
-  const art = song.hasCover ? song : player.list().find(t=>
-    t.hasCover && t.album===song.album && t.artist===song.artist);
+  const art = song.hasCover ? song : group.find(t=>t.hasCover);
   let html;
   try {
     const res = await fetch('./vendor/isymcp-album.html',{signal});

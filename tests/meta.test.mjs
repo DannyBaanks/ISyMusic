@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, openAsBlob, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { readMeta, parseFileName, normalizeGenre } from '../web/meta.js';
+import { readMeta, parseFileName, normalizeGenre, albumGroups, albumOf } from '../web/meta.js';
 
 const dir = mkdtempSync(join(tmpdir(), 'isymusic-'));
 const ff = (...a) => execFileSync('ffmpeg', ['-v', 'error', '-y', ...a]);
@@ -98,4 +98,34 @@ test('M4A con nombre numérico conserva las etiquetas y el artista de álbum', a
   assert.equal(m.artist,'Example');
   assert.equal(m.albumArtist,'Various Artists');
   assert.ok(!m.filenameFallback);
+});
+
+test('Número de pista y de disco en MP3 y M4A', async () => {
+  for (const ext of ['mp3','m4a']) {
+    const p = join(dir,'pista.'+ext);
+    ff('-f','lavfi','-i','anullsrc','-t','1','-metadata','title=T','-metadata','track=7/12','-metadata','disc=2/2',p);
+    const m = await readMeta(await file(p,'pista.'+ext));
+    assert.deepEqual([m.trackNo,m.discNo],[7,2],ext);
+  }
+  const p = join(dir,'sin-pista.mp3');
+  ff('-f','lavfi','-i','anullsrc','-t','1','-metadata','title=T',p);
+  assert.equal((await readMeta(await file(p,'sin-pista.mp3'))).trackNo,0);
+});
+
+const song = (title,artist,album,trackNo,extra) => ({id:title,title,artist,album,trackNo,...extra});
+const shape = (tracks) => albumGroups(tracks).map((a) => [a.artist,a.tracks.map((t) => t.title).join()]);
+test('Un álbum sigue el orden de disco y pista; sin número, el del nombre del archivo', () => {
+  assert.deepEqual(shape([song('D','B','X',1,{discNo:2}),song('C','B','X',10),song('B','B','X',2),song('A','B','X',1,{discNo:1})]),[['B','A,B,C,D']]);
+  assert.deepEqual(shape([song('Z','B','X',0,{fileName:'2 Z.mp3'}),song('A','B','X',undefined,{fileName:'10 A.mp3'}),song('M','B','X',5)]),[['B','M,Z,A']]);
+});
+test('Dos álbumes con el mismo título no se mezclan; colaboraciones y recopilatorios siguen juntos', () => {
+  const ana = song('a','Ana','Greatest Hits',1), beto = song('b','Beto','Greatest Hits',1);
+  assert.deepEqual(shape([ana,beto]),[['Ana','a'],['Beto','b']]);
+  assert.deepEqual(shape([{...ana,trackNo:0},{...beto,trackNo:0}]),[['Ana','a'],['Beto','b']]);
+  assert.equal(albumOf([ana,beto],beto).tracks[0],beto);
+  assert.deepEqual(shape([song('2','Banda feat. Ana','Mixto',2),song('1','Banda','Mixto',1)]),[['Banda','1,2']]);
+  assert.deepEqual(shape([song('2','Banda','Mixto',2),song('1','Otro','Mixto',1,{albumArtist:'Banda'})]),[['Banda','1,2']]);
+  assert.deepEqual(shape([song('3','C','Verano',3),song('1','A','Verano',1),song('2','B','Verano',2)]),[['Varios artistas','1,2,3']]);
+  assert.deepEqual(shape([song('1','A','Éxitos',1),song('2','','Éxitos',2)]),[['A','1,2']]);
+  assert.equal(albumOf([ana],song('s','Ana','')),undefined);
 });

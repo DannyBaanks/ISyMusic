@@ -4,7 +4,7 @@ import { prefHeader, prefIndex, filterPrefs } from './settings.js';
 import { thumbnail } from './catalog-sync.js';
 import { createMusicSync, metadata as syncMetadata } from './private-sync.js';
 import { db, saveAudio, loadAudio, deleteAudio, removeAudio, audioBackend, wipeLibraryData, setDbBlockedHandler } from './db.js';
-import { readMeta, genreIndex, genreKey, genreNames } from './meta.js';
+import { readMeta, genreIndex, genreKey, genreNames, albumGroups, albumOf } from './meta.js';
 import { mergeMatch, isFetchedCover } from './enrich.js';
 import { createIdentifier, createCoverFetcher, acceptCached } from './sources.js';
 import { runDiscovery, testConnection, normalizeRelay, validMbid, POLICY } from './discovery.js';
@@ -175,8 +175,7 @@ let azMap = null; // Map letra → índice del primer elemento en la lista marca
 function groupBy(key) {
   const m = new Map();
   for (const t of list()) {
-    const k = key === 'artist' ? (t.albumArtist || t.artist || 'Artista desconocido') : key === 'album' ? (t.album || '') : (t.folder || 'Importadas');
-    if (!k) continue;
+    const k = key === 'artist' ? (t.albumArtist || t.artist || 'Artista desconocido') : (t.folder || 'Importadas');
     if (!m.has(k)) m.set(k, []);
     m.get(k).push(t);
   }
@@ -441,10 +440,10 @@ function renderLibrary() {
   }
   if (seg === 'artists') { const g = groupBy('artist'); azMap = azFirst(g.map(([a]) => a)); return h + `<div class="grid artist-constellation-grid" data-azlist>${g.map(([a, ts]) => tile(a, `${songCount(ts.length)}`, ts.find((t) => t.hasCover) || ts[0], `data-open="artist" data-key="${esc(a)}"`, true)).join('')}</div>`; }
   if (seg === 'albums') {
-    const g = groupBy('album');
+    const g = albumGroups(list());
     if (!g.length) return h + `<div class="empty"><b>Sin álbumes</b>Tus archivos no traen etiqueta de álbum. Aparecerán aquí cuando la tengan.</div>`;
-    azMap = azFirst(g.map(([a]) => a));
-    return h + `<div class="grid album-sleeve-grid" data-azlist>${g.map(([a, ts]) => tile(a, ts[0].albumArtist || ts[0].artist, ts.find((t) => t.hasCover) || ts[0], `data-open="album" data-key="${esc(a)}"`)).join('')}</div>`;
+    azMap = azFirst(g.map((a) => a.name));
+    return h + `<div class="grid album-sleeve-grid" data-azlist>${g.map(albumTile).join('')}</div>`;
   }
   if (seg === 'folders') return h + `<div class="rows">${groupBy('folder').map(([f, ts]) => `<button class="row" data-open="folder" data-key="${esc(f)}"><div class="cover gen" style="--h:${hue(f)}"><span>/</span></div><div class="tx"><b>${esc(f)}</b><span>${songCount(ts.length)}</span></div></button>`).join('')}</div>`;
   if (seg === 'playlists') {
@@ -454,11 +453,19 @@ function renderLibrary() {
   return h;
 }
 
+const albumTile = (a) => tile(a.name, a.artist, a.tracks.find((t) => t.hasCover) || a.tracks[0], `data-open="album" data-key="${esc(a.key)}"`);
+function openAlbum(t) { const a = albumOf(list(), t); if (a) openGroup('album', a.key); }
 function subTracks() { return groupTracks(S.sub.kind, S.sub.key); }
 function groupTracks(kind, key) {
   if (kind === 'playlist') { const p = S.playlists.find((x) => x.id === key); return { name: p ? p.name : 'Playlist', ts: p ? p.trackIds.map((i) => S.tracks.get(i)).filter(Boolean) : [] }; }
-  const ts = list().filter((t) => kind === 'artist' ? (t.albumArtist || t.artist || 'Artista desconocido') === key || t.artist === key : kind === 'album' ? t.album === key : (t.folder || 'Importadas') === key);
-  return { name: key, ts: kind === 'album' ? ts : sorted(ts, 'title') };
+  if (kind === 'album') {
+    // Editing a track can change the credit of an open album; fall back to its title.
+    const all = albumGroups(list()), name = JSON.parse(key)[0];
+    const album = all.find((a) => a.key === key) || all.find((a) => a.name === name);
+    return { name, artist: album?.artist || '', ts: album?.tracks || [] };
+  }
+  const ts = list().filter((t) => kind === 'artist' ? (t.albumArtist || t.artist || 'Artista desconocido') === key || t.artist === key : (t.folder || 'Importadas') === key);
+  return { name: key, ts: sorted(ts, 'title') };
 }
 function renderSub() {
   const { kind, key } = S.sub; const { name, ts } = subTracks();
@@ -491,11 +498,11 @@ function renderResults() {
   const hit = (s) => terms.every((w) => s.includes(w));
   const songs = list().filter((t) => hit(t._n));
   const artists = groupBy('artist').filter(([a]) => hit(norm(a))).slice(0, 10);
-  const albums = groupBy('album').filter(([a]) => hit(norm(a))).slice(0, 10);
+  const albums = albumGroups(list()).filter((a) => hit(norm(a.name))).slice(0, 10);
   const pls = S.playlists.filter((p) => hit(norm(p.name)));
   let h = '';
   if (artists.length) h += `<h3>Artistas</h3><div class="rail">${artists.map(([a, ts]) => tile(a, 'Artista', ts.find((t) => t.hasCover) || ts[0], `data-open="artist" data-key="${esc(a)}"`, true)).join('')}</div>`;
-  if (albums.length) h += `<h3>Álbumes</h3><div class="rail">${albums.map(([a, ts]) => tile(a, ts[0].artist, ts.find((t) => t.hasCover) || ts[0], `data-open="album" data-key="${esc(a)}"`)).join('')}</div>`;
+  if (albums.length) h += `<h3>Álbumes</h3><div class="rail">${albums.map(albumTile).join('')}</div>`;
   if (pls.length) h += `<h3>Playlists</h3>${pls.map((p) => `<button class="row" data-open="playlist" data-key="${esc(p.id)}">${coverHTML(S.tracks.get(p.trackIds[0]))}<div class="tx"><b>${esc(p.name)}</b><span>${songCount(p.trackIds.length)}</span></div></button>`).join('')}`;
   if (songs.length) h += `<h3>Canciones</h3>${rows(sorted(songs, 'title').slice(0, 200), 'search')}`;
   box.innerHTML = h || `<div class="empty"><pre>  ( · _ · )\n   &lt;)   )&gt;\n    /   \\</pre><b>Sin resultados para "${esc(S.q)}"</b>Prueba con otra palabra o revisa la ortografía.</div>`;
@@ -824,7 +831,7 @@ async function importBatch(files) {
           return true;
         },
       }, build: (storage) => ({
-        id, title: m.title, artist: m.artist, album: m.album, albumArtist: m.albumArtist, genre: m.genre, year: m.year,
+        id, title: m.title, artist: m.artist, album: m.album, albumArtist: m.albumArtist, genre: m.genre, year: m.year, trackNo: m.trackNo, discNo: m.discNo,
         duration: m.duration, format: (file.name.split('.').pop() || '').toLowerCase(), mime: file.type, container, size: file.size,
         fileName: file.name, filenameFallback: m.filenameFallback, folder: dir || '', hasCover: !!m.cover, addedAt: Date.now(), storage,
         fav: false, plays: 0, lastPlayed: 0, sourceId: (file.name.match(/\[([A-Za-z0-9_-]{6,})\]/) || [])[1] || '',
@@ -1688,12 +1695,12 @@ function menu(t, opts = {}) {
     else if (k === 'radio') { const ids = groupTracks('artist', t.artist).ts.map((x) => x.id); playList(ids, Math.max(0, ids.indexOf(t.id)), true); }
     else if (k === 'fav') toggleFav(t.id);
     else if (k === 'artist') openGroup('artist', t.artist);
-    else if (k === 'album') openGroup('album', t.album);
+    else if (k === 'album') openAlbum(t);
     else if (k === 'pl') pickPlaylist(t);
     else if (k === 'cover') pickCover(t);
     else if (k === 'edit') editTrack(t);
     else if (k === 'mb') { E.queue = [t.id, ...E.queue.filter((x) => x !== t.id)]; E.force.add(t.id); runEnrich(); }
-    else if (k === 'orig') { Object.assign(t, t.orig); delete t.orig; delete t.mb; delete t.userEdited; t._n = searchKey(t); if (cur()?.id === t.id) setMediaSession(t); if (t.coverSource === 'user' || isFetchedCover(t.coverSource)) { await db.del('covers', t.id); t.hasCover = false; dropCover(t.id); delete t.coverSource; } await db.replaceTrack(strip(t)); mini.dataset.id = ''; render(true); updateUI(); }
+    else if (k === 'orig') await restoreOriginal(t);
     else if (k === 'unpl') { const p = S.playlists.find((x) => x.id === S.sub.key); p.trackIds = p.trackIds.filter((x) => x !== t.id); await db.put('playlists', p); render(true); }
     else if (k === 'del') {
       if (!confirm(`¿Quitar «${t.title}» de la app? El archivo original no se toca.`)) return;
@@ -1720,6 +1727,28 @@ function menu(t, opts = {}) {
     }
   });
 }
+async function restoreOriginal(t) {
+  Object.assign(t, t.orig);
+  delete t.orig; delete t.mb; delete t.userEdited;
+  t._n = searchKey(t);
+  if (t.coverSource === 'user' || isFetchedCover(t.coverSource)) {
+    // La portada del archivo sigue dentro del audio guardado: se lee antes de quitar la actual.
+    try {
+      const blob = await loadAudio(t);
+      if (!blob) throw Error('audio');
+      const { cover } = await readMeta(new File([blob], t.fileName || `audio.${t.format}`, { type: t.mime || blob.type }));
+      if (cover) await db.put('covers', cover, t.id); else await db.del('covers', t.id);
+      t.hasCover = !!cover;
+      delete t.coverSource; delete t.coverStamp; delete t.origHadCover;
+      dropCover(t.id);
+      if (cover) scanPalettes([t.id]);
+    } catch { toast('No se pudo leer el archivo: se conserva la portada actual'); }
+  }
+  await db.replaceTrack(strip(t));
+  mini.dataset.id = '';
+  if (cur()?.id === t.id) setMediaSession(t);
+  render(true); updateUI();
+}
 // «A continuación» / «al final» para una o varias canciones (artista, álbum, playlist).
 function enqueue(ids, where) {
   if (!ids.length) return;
@@ -1731,10 +1760,9 @@ function enqueue(ids, where) {
 }
 // Menú de un grupo: artista, álbum, carpeta o playlist (toque largo sobre su tarjeta o fila).
 function groupMenu(kind, key) {
-  const { name, ts } = groupTracks(kind, key); if (!ts.length) return;
+  const { name, artist = '', ts } = groupTracks(kind, key); if (!ts.length) return;
   const ids = ts.map((t) => t.id), lead = ts.find((t) => t.hasCover) || ts[0];
   const label = { artist: 'Artista', album: 'Álbum', folder: 'Carpeta', playlist: 'Playlist' }[kind] || '';
-  const artist = kind === 'album' ? (lead.albumArtist || lead.artist) : '';
   const m = document.createElement('div'); m.className = 'menu';
   const tile = (k, icon, full, short) => `<button class="mi mt" data-m="${k}" aria-label="${esc(full)}">${icon}<span class="sr-only">${esc(full)}</span><span aria-hidden="true">${esc(short)}</span></button>`;
   m.innerHTML = `<div><div class="mh hero">${coverHTML(lead, kind === 'artist' ? 'round' : '')}<div><b>${esc(name)}</b><span>${label} · ${ts.length} ${ts.length === 1 ? 'canción' : 'canciones'}</span><small>${fmt(ts.reduce((a, t) => a + (t.duration || 0), 0))}</small></div>
@@ -1960,7 +1988,7 @@ document.addEventListener('click', async (e) => {
     review: showReview,
     enrichItunes: async () => { ENR.itunes = !useItunes(); await saveENR().catch(() => {}); render(true); toast(ENR.itunes ? 'iTunes activado como fuente' : 'iTunes desactivado'); },
     goArtist: () => { const t = cur(); if (t?.artist) openGroup('artist', t.artist); },
-    goAlbum: () => { const t = cur(); if (t?.album) openGroup('album', t.album); },
+    goAlbum: () => { const t = cur(); if (t) openAlbum(t); },
     eqToggle: async () => {
       EQS.on = !EQS.on; await saveEQ();
       if (EQS.on) enableDSP(); else disableDSP();
@@ -2679,6 +2707,23 @@ async function readMissingGenres() {
   }
 }
 
+// Bibliotecas anteriores no guardaban el número de pista. Se lee una vez de la copia local.
+async function readTrackNumbers() {
+  let found = 0;
+  for (const t of list().filter((x) => x.album && x.trackNo === undefined)) {
+    const id = t.id;
+    try {
+      const blob = await loadAudio(t);
+      if (!blob) continue;
+      const { trackNo, discNo } = await readMeta(new File([blob], t.fileName || `audio.${t.format}`, { type: t.mime || blob.type }));
+      const saved = await db.changeTrack(id, (latest) => Object.assign(latest, { trackNo, discNo }));
+      if (saved && S.tracks.get(id) === t) { Object.assign(t, { trackNo, discNo }); if (trackNo) found++; }
+    } catch { /* Sin leer: se reintenta al abrir la app. */ }
+    await new Promise((r) => setTimeout(r, 20));
+  }
+  if (found && S.tab === 'library' && (S.sub?.kind === 'album' || S.libSeg === 'albums')) render(true);
+}
+
 function renderConstellationHTML() {
   const all = list(), { groups, missing } = genreIndex(all);
   const group = genreFilter.startsWith('g:') && groups.get(genreFilter.slice(2));
@@ -2903,6 +2948,7 @@ Object.assign(ACTIONS_EXTRA, {
   if (E.queue.length && !E.paused) runEnrich(); updateUI();
   setTimeout(() => $('#splash').classList.add('out'), 250);
   setTimeout(() => scanPalettes(), 4000);
+  setTimeout(readTrackNumbers, 6000);
   // Restaurar cola, pista y posición. La posición solo se aplica si pertenece a esa misma pista.
   if (st && cur()) {
     const samePos = !st.trackId || st.trackId === cur().id;

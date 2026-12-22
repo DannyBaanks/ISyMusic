@@ -92,7 +92,7 @@ Con el puente habilitado, Sol 6.2 Instantánea es la opción predeterminada. Esc
 
 El primer mensaje crea un hilo. El servicio asocia su URL al dispositivo y a la identidad vinculada. Los mensajes siguientes vuelven al mismo hilo, incluso al preguntar desde el reproductor. El menú **Conversaciones** muestra hasta 40 hilos y la vista recupera hasta 40 mensajes recientes. Pulsa **Nuevo chat** para empezar otro. Las consultas pueden quedar guardadas en ChatGPT.com y en el historial local de ISyMCP.
 
-Si se alcanza un límite, se conserva el borrador. El servicio no cambia de vía automáticamente. Si hay un corte, revisa el hilo antes de reenviar. Si el vínculo a la conversación ya no está disponible, selecciona otro hilo o crea uno nuevo.
+Si se alcanza un límite, se conserva el borrador. El servicio no cambia de vía automáticamente. Si hay un corte, revisa el hilo antes de reenviar. Si la primera respuesta de un chat nuevo tarda más de 100 segundos, el servicio busca en el historial local de ISyMCP el registro de ese mensaje exacto y vincula el hilo cuando termina. Mientras tanto no acepta otro envío, hasta un máximo de cuatro minutos. Si pulsas **Nuevo chat**, la respuesta tardía se añade a **Conversaciones** sin cambiar de hilo. Si el vínculo a la conversación ya no está disponible, selecciona otro hilo o crea uno nuevo.
 
 ## Límites
 

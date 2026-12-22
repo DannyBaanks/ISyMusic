@@ -144,3 +144,68 @@ test('activity and an exact cover survive restart and thread changes without rep
   assert.deepEqual(expired.activity,result.activity);
   assert(!JSON.stringify(restored).includes('isychat-'));
 });
+
+test('a new chat whose first answer arrives late or fails is recovered without sending it again',async()=>{
+  const setup = ()=>{
+    const dir = mkdtempSync(join(tmpdir(),'music-late-'));
+    return {
+      open:()=>threads(dir,'device','account',dir),
+      write:(id,url,messages,created=new Date().toISOString())=>writeFileSync(join(dir,id+'.json'),
+        JSON.stringify({id,conversation_url:url,tools_enabled:false,created_at:created,messages}))
+    };
+  };
+  const at = ()=>new Date().toISOString();
+  const timeout = async()=>{ throw new DOMException('late','TimeoutError'); };
+  const send = (store,transport,text='hola')=>askWeb(text,null,transport,async()=>'test',store,null);
+  const url = 'https://chatgpt.com/c/late';
+  {
+    const {open,write} = setup();
+    let asked;
+    await assert.rejects(send(open(),async()=>{
+      asked = {role:'user',text:'hola',ts:at()};
+      write(chat.id,null,[asked]);
+      write('c_00000000000000ff','https://chatgpt.com/c/other',[{role:'user',text:'otra',ts:at()},{role:'assistant',text:'x',ts:at()}]);
+      return timeout();
+    }),{name:'TimeoutError'});
+    const early = open().snapshot();
+    assert.equal(early.waiting,true);
+    assert.deepEqual(early.messages,[{role:'user',text:'hola'}]);
+    let sent = 0;
+    await assert.rejects(send(open(),async()=>{sent++;}),/STALE/);
+    assert.equal(sent,0);
+    write(chat.id,url,[asked,{role:'assistant',text:'tarde',ts:at()}],asked.ts);
+    const late = open().snapshot();
+    assert.equal(late.waiting,false);
+    assert.equal(late.id,chat.id);
+    assert.equal(late.url,url);
+    assert.deepEqual(late.entries,[{id:chat.id,title:'hola'}]);
+    assert.deepEqual(late.messages.map(m=>m.text),['hola','tarde']);
+  }
+  {
+    // "New chat" while waiting: the answer joins the history without taking over.
+    const {open,write} = setup();
+    await assert.rejects(send(open(),timeout));
+    open().select(null);
+    assert.equal(open().snapshot().waiting,false);
+    write(chat.id,url,[{role:'user',text:'hola',ts:at()},{role:'assistant',text:'tarde',ts:at()}]);
+    const state = open().snapshot();
+    assert.equal(state.id,null);
+    assert.equal(state.entries.length,1);
+  }
+  {
+    // ChatGPT kept the conversation but the bridge could not read the answer.
+    const {open,write} = setup();
+    await assert.rejects(send(open(),async()=>{
+      write(chat.id,url,[{role:'user',text:'hola',ts:at()},{role:'error',text:'no',ts:at()}]);
+      return Response.json({ok:false});
+    }),/BRIDGE/);
+    assert.equal(open().snapshot().id,chat.id);
+    assert.equal(open().snapshot().waiting,false);
+  }
+  {
+    // Nothing was ever created: do not leave the chat waiting.
+    const {open} = setup();
+    await assert.rejects(send(open(),async()=>{ throw new TypeError('fetch failed'); }));
+    assert.deepEqual([open().snapshot().waiting,open().snapshot().entries.length],[false,0]);
+  }
+});

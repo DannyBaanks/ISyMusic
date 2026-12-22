@@ -3,6 +3,7 @@ import { testSettings } from './settings.mjs';
 // Sirve web/ bajo /ISyMusic/ (como GitHub Pages), con builds A y B estampados, audio sintético de ffmpeg.
 // Salida: tests/e2e/out/ (capturas + results.json). Una prueba en Chromium NO equivale a un iPhone físico.
 import { testPairCamera } from './pair-qr.mjs';
+import { testAlbums, testDraft } from './albums.mjs';
 import { createRequire } from 'node:module';
 import http from 'node:http';
 import { execFileSync } from 'node:child_process';
@@ -78,7 +79,7 @@ const longPressRow = async (page2, sel, ms = 700) => {
   await client.detach(); await page2.waitForTimeout(400);
 };
 
-const browser = await chromium.launch({ channel: process.env.E2E_CHANNEL, args: ['--autoplay-policy=no-user-gesture-required', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const browser = await chromium.launch({ channel: process.env.E2E_CHANNEL, args: ['--mute-audio', '--autoplay-policy=no-user-gesture-required', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 const iphone = devices['iPhone 13'];
 const ctx = await browser.newContext({ viewport: iphone.viewport, deviceScaleFactor: 2, isMobile: true, hasTouch: true, userAgent: iphone.userAgent, locale: 'es-ES' });
 const page = await ctx.newPage();
@@ -100,6 +101,7 @@ try {
 
   await testSettings(browser, APP, OUT);
   check("Ajustes a 320 px, búsqueda, navegación y permisos independientes", true);
+  await testAlbums(browser, APP, join(tmp, 'albums'), check);
   const qrPage = await ctx.newPage();
   try {
     await testPairCamera(qrPage, APP);
@@ -369,6 +371,7 @@ try {
     }));
     await preview.tap('[aria-label="Nuevo chat"]');
     await preview.waitForSelector('.chat-start');
+    await testDraft(preview, check);
   } finally {
     await chatContext.close();
   }
