@@ -65,6 +65,7 @@
       <ul>
         <li>Identificación opcional con MusicBrainz + Cover Art Archive y, si no hay coincidencia clara, iTunes Search API.</li>
         <li>Solo se envían título, artista y duración. iTunes se puede desactivar en Ajustes → Mi biblioteca.</li>
+        <li>Pregunta por una canción desde el reproductor y continúa en Chat.</li>
         <li>Discovery opcional: recomendaciones con tu propia clave a través de un relay HTTPS tuyo.</li>
       </ul>
     </td>
@@ -200,6 +201,17 @@ Consulta la [guía de sincronización y recuperación](GUIA.md#sincronizar-con-t
 </details>
 
 <details>
+<summary><strong>Chat y preguntas sobre tu música</strong></summary>
+
+<br />
+
+Toca el globo de diálogo en el reproductor para pedir música parecida, conocer la historia de la canción o escribir una pregunta. Al enviar se adjuntan título, artista y álbum. Desde **Chat** también puedes elegir una pista con **+**.
+
+La [conexión privada de ISyChat](prototype/isychat/GUIA.md) requiere una computadora vinculada. Si habilitas el puente de ISyMCP, Sol responde en el mismo hilo de ChatGPT.com hasta que elijas otro o pulses **Nuevo chat**. Para abrir Discovery toca el nombre del modelo y selecciona **Explorar en Discovery**.
+
+</details>
+
+<details>
 <summary><strong>Discovery (opcional)</strong></summary>
 
 <br />
@@ -283,7 +295,7 @@ CI (`.github/workflows/pages.yml`) corre las pruebas Node y el E2E en Chromium, 
 
 | Archivo | Qué hace |
 |---|---|
-| `web/index.html` &middot; `app.css` &middot; `app.js` | Shell, pestañas (Inicio, Biblioteca, Buscar, Discovery, Ajustes), minirreproductor, reproductor, estado y vistas |
+| `web/index.html` &middot; `app.css` &middot; `app.js` | Shell, pestañas (Inicio, Biblioteca, Buscar, Chat, Ajustes), minirreproductor, reproductor, estado y vistas |
 | `web/pair-camera.js` &middot; `pair-qr-worker.js` | Lectura local del QR y cierre de la cámara |
 | `web/private-sync.js` &middot; `catalog-sync.js` | Sincronización opcional, permisos y cambios reversibles del catálogo |
 | `web/playback.js` | Cargador con generaciones (la última intención gana), errores tipados, detección de contenedor y diagnóstico |
@@ -315,7 +327,7 @@ CI (`.github/workflows/pages.yml`) corre las pruebas Node y el E2E en Chromium, 
 <a id="seguridad-y-licencia"></a>
 <h2>Seguridad, alcance y licencia</h2>
 
-- **Privacidad:** sin cuentas ni analítica. El audio nunca sale del dispositivo. La identificación de metadatos, Discovery y la sincronización con ISyMCP son servicios de red opcionales. Los fotogramas de la cámara se procesan en el teléfono.
+- **Privacidad:** la reproducción local funciona sin cuenta. Chat comparte tu mensaje y la ficha que adjuntes, sin enviar el audio ni la portada. Chat, la identificación de metadatos, Discovery y la sincronización con ISyMCP son servicios de red opcionales. Los fotogramas de la cámara se procesan en el teléfono.
 - **Integridad del shell:** los hashes por recurso detectan archivos que no corresponden al Service Worker publicado. **No** autentican un servidor completamente comprometido. GitHub Pages comparte origen con otros proyectos del mismo usuario: ver [`SECURITY.md`](SECURITY.md).
 - **Límites conocidos:** OPFS e IndexedDB no comparten transacción. Quedan escenarios de interrupción y de varias pestañas a la vez por validar.
 - **Lo que una PWA no da:** aparecer en la app Música, Siri, CarPlay o widgets. Eso exige una app nativa.

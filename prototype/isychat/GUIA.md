@@ -1,4 +1,4 @@
-# ISyChat en Discovery
+# Chat de ISyMusic
 
 ## Conectar la computadora
 
@@ -17,10 +17,10 @@ tailscale serve --bg --https=10444 http://127.0.0.1:47839
 
 Solo la PWA de `https://dannybaanks.github.io` con el vínculo activo puede solicitar la conexión desde el navegador. No habilites Funnel para este puerto. El servicio lee la identidad del teléfono en `music.sqlite` y deriva una credencial independiente de la clave de vinculación. Mantén privado el directorio `~/.local/share/isymusic-sync/`.
 
-1. En **Discovery → ISyChat**, pulsa **Continuar con ChatGPT**. El navegador se abre en la computadora. El retorno a 127.0.0.1 solo funciona en esa máquina. Si no terminas en cinco minutos, repite el intento.
-2. Autoriza el uso del plan si está disponible. El servicio prueba primero GPT-6.2-Sol con esfuerzo bajo si tu cuenta lo ofrece. Si el proveedor rechaza específicamente el modelo, prueba otro visible y recuerda el que devolvió texto durante la sesión del servicio. Las credenciales se guardan en `isychat/profile.json` dentro del directorio privado, con permisos 0600. No pegues direcciones de autorización ni credenciales en un chat.
-3. Vuelve a ISyChat. Con la casilla de compartir activa, pregunta «¿De qué álbum es esta canción?». Solo se permite consultar los datos de la pista elegida. El reproductor funciona localmente con o sin este servicio.
-4. Para desconectar, usa **Cerrar sesión de ChatGPT**. Si la revocación falla, retira el acceso también desde la configuración de ChatGPT. Para detener el servicio en terminal pulsa Ctrl+C. Si se inició como unidad temporal, usa `systemctl --user stop isychat`. Para desactivar únicamente esta ruta usa `tailscale serve --https=10444 off`.
+1. En **Chat**, pulsa **Continuar con ChatGPT**. El navegador se abre en la computadora. El retorno a 127.0.0.1 solo funciona en esa máquina. Si no terminas en cinco minutos, repite el intento.
+2. Autoriza el uso del plan si está disponible. En el modo OAuth, el servicio prueba primero GPT-6.2-Sol con esfuerzo bajo si tu cuenta lo ofrece. Si el proveedor rechaza específicamente el modelo, prueba otro visible y recuerda el que devolvió texto durante la sesión del servicio. Las credenciales se guardan en `isychat/profile.json` dentro del directorio privado, con permisos 0600. No pegues direcciones de autorización ni credenciales en un chat.
+3. Vuelve a **Chat**. Pulsa **+**, adjunta una canción y pregunta «¿De qué álbum es esta canción?». Solo se permite consultar los datos de la pista elegida. El reproductor funciona localmente con o sin este servicio.
+4. Para desconectar, toca el nombre del modelo y elige **Cerrar sesión de ChatGPT**. Si la revocación falla, retira el acceso también desde la configuración de ChatGPT. Para detener el servicio en terminal pulsa Ctrl+C. Si se inició como unidad temporal, usa `systemctl --user stop isychat`. Para desactivar únicamente esta ruta usa `tailscale serve --https=10444 off`.
 
 Si ves **Volver a comprobar**, verifica Tailscale, la sincronización del teléfono y que el servicio siga abierto. Si el puerto está ocupado, comprueba `systemctl --user is-active isychat` antes de iniciar otra copia. La unidad temporal dura hasta que termina la sesión del gestor de usuario. Tras reiniciar, vuelve a iniciar el servicio.
 
@@ -28,7 +28,7 @@ Si ves **Volver a comprobar**, verifica Tailscale, la sincronización del teléf
 
 **Alcanzaste el límite** indica que debes consultar [Gestionar uso](https://chatgpt.com/settings/usage). Revisa el límite de ISyMusic y el de tu plan. Puedes seguir escuchando música y conservar el borrador mientras esperas. Cuando tengas uso disponible, vuelve a pulsar Enviar. El servidor conserva la sesión y detiene los reintentos al recibir el límite.
 
-Cada mensaje permite hasta seis llamadas en total entre solicitudes al modelo y consultas locales a la música. El máximo es un límite de seguridad. Un mensaje sencillo normalmente requiere una sola solicitud al modelo. Las respuestas de GPT usan la cuota compartida de ChatGPT. Reproducir música local funciona sin usarla.
+En el modo OAuth, cada mensaje permite hasta seis llamadas en total entre solicitudes al modelo y consultas locales a la música. El máximo es un límite de seguridad. Un mensaje sencillo normalmente requiere una sola solicitud al modelo. Las respuestas de GPT usan la cuota compartida de ChatGPT. Reproducir música local funciona sin usarla.
 
 ## Pruebas de desarrollo
 
@@ -82,12 +82,14 @@ ChatKit thread created and reloaded from memory with album card and action
 
 En una PC personal con ISyMCP iniciado en el puerto local 8791 y la sesión web abierta, arranca el servicio con `ISYCHAT_ASK=1 node daemon.mjs`. Esta opción está desactivada por defecto. Habilítala solo si quieres que el teléfono vinculado pueda enviar consultas a la cuenta abierta en el navegador de la PC, que puede ser distinta de la cuenta de OAuth. Para desactivarla inicia de nuevo el servicio sin esa variable.
 
-En la caja de ISyChat, escribe `/sol Recomiéndame tres canciones parecidas`. Marca la casilla de compartir para incluir título, artista y álbum. Cada consulta crea una conversación independiente que puede quedar guardada en ChatGPT.com y en el historial local de ISyMCP. Se pide Sol 6.2 Instantánea sin activar herramientas locales. Se aplican los límites de la cuenta web.
+Con el puente habilitado, Sol 6.2 Instantánea es la opción predeterminada. Escribe tu pregunta sin prefijo. La sesión de OAuth sigue siendo necesaria para acceder al servicio. El mensaje se dirige a la cuenta web de la PC y se aplican sus límites. Las herramientas locales de Ask permanecen desactivadas.
 
-Sin el prefijo, ISyChat usa OAuth y excluye los turnos web del contexto. Si se alcanza un límite se conserva el borrador. Nunca se reenvía automáticamente por la otra vía. Si hay un corte, revisa el historial de la PC antes de repetir una consulta web.
+El primer mensaje crea un hilo. El servicio asocia su URL al dispositivo y a la identidad vinculada. Los mensajes siguientes vuelven al mismo hilo, incluso al preguntar desde el reproductor. El menú **Conversaciones** muestra hasta 40 hilos y la vista recupera hasta 40 mensajes recientes. Pulsa **Nuevo chat** para empezar otro. Las consultas pueden quedar guardadas en ChatGPT.com y en el historial local de ISyMCP.
+
+Si se alcanza un límite, se conserva el borrador. El servicio no cambia de vía automáticamente. Si hay un corte, revisa el hilo antes de reenviar. Si el vínculo a la conversación ya no está disponible, selecciona otro hilo o crea uno nuevo.
 
 ## Límites
 
-El hilo de ChatKit de la prueba vive en memoria. La PWA usa su propio diálogo y un historial temporal independiente de ChatGPT.com. Las pruebas simuladas no demuestran que la cuenta tenga acceso al plan.
+El modo OAuth sin puente mantiene un historial temporal independiente de ChatGPT.com. La prueba de ChatKit usa memoria y respuestas simuladas. En la PWA, las tarjetas de álbum usan el componente incluido con ISyMusic y datos de tu biblioteca. Si falta el componente sin conexión, verás la lista local de pistas.
 
 La prueba de Chrome usa un origen local simulado porque Chrome falló al crear el iframe aislado desde una página sin origen. No hace falta desactivar el aislamiento.

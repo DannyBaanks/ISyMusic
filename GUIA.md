@@ -10,17 +10,19 @@ Elige **V → Mostrar FPS**. Espera un par de segundos. El contador muestra por 
 
 Para comparar, usa la misma canción y calidad, prueba **Cristal líquido** y **Cromo** y toca la portada. Con **V → Ocultar FPS** se apaga el contador. La app recuerda la elección en ese dispositivo.
 
-## Escuchar y preguntar en ISyChat
+## Preguntar sobre una canción
 
-Abre **Discovery → ISyChat**. Pulsa ▶ para escuchar la canción en este dispositivo. Puedes pausar, buscar otra con **Elegir otra canción** o cerrar la ventana y seguir escuchando en el minirreproductor. Funciona sin conexión y sin cuenta. Si la biblioteca está vacía, toca **Importar música** y elige un archivo de audio. La tarjeta de ejemplo solo enseña cómo se ve un álbum.
+1. Abre el reproductor grande y toca el globo de diálogo de arriba a la derecha.
+2. Elige **Recomiéndame algo parecido**, **Cuéntame su historia** o **¿Con qué la mezclarías?**. Puedes cambiar la sugerencia o escribir tu propia pregunta.
+3. Comprueba la canción y toca la flecha de envío. Se abre **Chat** sin interrumpir la reproducción. Se comparten tu mensaje, el título, el artista y el álbum. El audio y la portada se quedan en el dispositivo.
 
-Para conversar con GPT, conecta tu computadora en **Ajustes → Mis dispositivos** y activa Tailscale en ambos dispositivos. Con el [servicio de ISyChat](prototype/isychat/GUIA.md) activo, pulsa **Continuar con ChatGPT** y acepta el acceso en el navegador de tu computadora. Regresa a ISyChat para escribir. El acceso al plan depende de tu cuenta y las consultas consumen uso de ese plan.
+También puedes abrir **Chat** directamente. Pulsa **+** para adjuntar una canción a tu siguiente mensaje. Para conversar, vincula la computadora en **Ajustes → Mis dispositivos**, conecta ambos equipos a Tailscale y activa el [servicio de ISyChat](prototype/isychat/GUIA.md). Si ves **Continuar con ChatGPT**, completa el acceso en la computadora.
 
-ISyChat incluye tu pregunta y hasta ocho mensajes anteriores de esta ventana. Marca **Compartir título, artista y álbum con GPT** para consultar la canción seleccionada. El audio y la portada se quedan en el dispositivo. Cambiar de canción desmarca la casilla y empieza una conversación nueva. Cerrar la ventana descarta la conversación. Para desconectar la cuenta, pulsa **Cerrar sesión de ChatGPT**.
+Si arriba dice **Sol 6.2 Instantánea**, escribe normalmente. La conversación de ChatGPT se conserva aunque cambies de pista. Toca el nombre del modelo y **Abrir en ChatGPT** para verla en la web. Arriba a la izquierda puedes retomar conversaciones y a la derecha puedes iniciar un **Nuevo chat**.
 
 ## Explorar géneros en Discovery
 
-Abre **Discovery → Todos los géneros**. Junto al selector verás cuántas canciones tienen género. Una canción con varias etiquetas aparece en cada género, pero cuenta una sola vez en ese total.
+En **Chat**, toca el nombre de la parte superior y elige **Explorar en Discovery → Todos los géneros**. Junto al selector verás cuántas canciones tienen género. Una canción con varias etiquetas aparece en cada género, pero cuenta una sola vez en ese total.
 
 El mapa dibuja hasta seis géneros y catorce artistas a la vez. El selector incluye todos los géneros. Elige uno para ver sus artistas y, debajo del mapa, reproducir sus canciones. También puedes tocar un género del mapa y elegir **Ver canciones**.
 

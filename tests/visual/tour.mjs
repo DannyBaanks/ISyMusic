@@ -84,7 +84,9 @@ try {
   await page.mouse.move(pb.x + pb.width * 0.25, pb.y + pb.height * 0.6, { steps: 6 }); await page.mouse.up(); await wait(400);
   console.log('tras deslizar:', await page.evaluate(() => ISyMusicDebug.visual().environment));
   await page.click('#player [data-act=close]'); await wait(500);
-  await page.click('#tabs [data-tab=discovery]'); await wait(1800); await shot('05-discovery');
+  await page.click('#tabs [data-tab=chat]');
+  await page.click('.chat-model');
+  await page.click('#music-chat [data-tab-jump=discovery]'); await wait(1800); await shot('05-discovery');
   const cb = await page.locator('.c3d-canvas').boundingBox();
   if (cb) {
     await page.mouse.move(cb.x + cb.width * 0.3, cb.y + cb.height * 0.5); await page.mouse.down();

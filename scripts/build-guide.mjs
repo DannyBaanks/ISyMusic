@@ -27,7 +27,9 @@ try {
   const ctx = await browser.newContext({ ...devices['iPhone 13'], colorScheme: 'dark', serviceWorkers: 'block' });
   const p = await ctx.newPage();
   await p.goto(APP); await p.waitForSelector('#splash.out', { timeout: 20000 });
-  await p.click('[data-tab=discovery]'); await p.waitForSelector('#dsRelay');
+  await p.click('#tabs [data-tab=chat]');
+  await p.click('.chat-model');
+  await p.click('#music-chat [data-tab-jump=discovery]'); await p.waitForSelector('#dsRelay');
   await p.fill('#dsKey', 'nvapi-ejemplo-no-es-una-clave-real');
   await p.fill('#dsRelay', 'https://mi-pc.tail1234.ts.net/nim');
   // Sin barra de pestañas ni mini reproductor encima del recorte.
