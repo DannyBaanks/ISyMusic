@@ -15,6 +15,35 @@ export function parsePair(text) {
   return match && { url: match[1], key: match[2] };
 }
 
+// Decode complete UTF-8 records across arbitrary network chunk boundaries.
+export async function chatResponse(res, notify, current = () => true) {
+  if (!res.ok || !current()) throw Error(String(res.status));
+  if (!res.headers.get('content-type')?.startsWith('application/x-ndjson')) return res.json();
+  const reader = res.body.getReader(), decoder = new TextDecoder();
+  let pending = '';
+  try {
+    while (true) {
+      const {done,value} = await reader.read();
+      if (!current()) throw Error('PAIR');
+      if (done) throw Error('INTERRUPTED');
+      pending += decoder.decode(value,{stream:true});
+      let end;
+      while ((end = pending.indexOf('\n')) >= 0) {
+        const line = pending.slice(0,end);
+        pending = pending.slice(end+1);
+        if (!line) continue;
+        const event = JSON.parse(line);
+        if (event.type === 'end') {
+          if (event.code !== 200) throw Error(String(event.code));
+          return event.data;
+        }
+        if (event.type === 'progress' || event.type === 'tool') notify?.(event);
+      }
+      if (pending.length > 1024*1024) throw Error('INVALID');
+    }
+  } finally { await reader.cancel().catch(()=>{}); }
+}
+
 export function createMusicSync({ db, tracks, current, stats, execute, notify, details, queue, edit, receive }) {
   let config, pending, timer, lastCatalog, lastScan = 0, lastSuccess, failure, ack;
   let importAck, editAck, photos = [];
@@ -222,7 +251,7 @@ export function createMusicSync({ db, tracks, current, stats, execute, notify, d
     db.put('kv', { event, at: Date.now(), track: metadata(t) }, eventPrefix + event)
       .then(() => schedule()).catch(() => notify('No se pudo guardar la escucha pendiente'));
   }
-  async function chat(action, data = {}) {
+  async function chat(action, data = {}, onEvent) {
     const cfg = config;
     if (!cfg || !parsePair(cfg.url + ' ' + cfg.key)) throw Error('PAIR');
     const bytes = new TextEncoder();
@@ -237,11 +266,11 @@ export function createMusicSync({ db, tracks, current, stats, execute, notify, d
     const res = await fetch(endpoint, {
       method:'POST', credentials:'omit', redirect:'error', cache:'no-store', referrerPolicy:'no-referrer',
       signal: AbortSignal.timeout(action === 'ask' ? 110000 : 15000),
-      headers:{ Authorization:'Bearer ' + token, 'Content-Type':'application/json' },
+      headers:{ Authorization:'Bearer ' + token, 'Content-Type':'application/json',
+        ...(action==='ask' && onEvent && {Accept:'application/x-ndjson'}) },
       body:JSON.stringify(data),
     });
-    if (!res.ok || config !== cfg) throw Error(String(res.status));
-    return res.json();
+    return chatResponse(res,onEvent,()=>config===cfg);
   }
   return { start, section, chat, linked: () => !!config, action, played, dirty, wake: () => schedule() };
 }

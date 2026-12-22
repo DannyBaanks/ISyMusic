@@ -2838,7 +2838,7 @@ function chatPlayer() {
     list, cur, audio, coverHTML, hydrate, searchKey, norm,
     playing: id => cur()?.id === id && loader.owns(id) && !audio.paused,
     play: playLibraryTrack, linked: musicSync.linked,
-    request: (action, data) => musicSync.chat(action, data),
+    request: musicSync.chat,
     setup: () => openPref('sync'),
   };
 }

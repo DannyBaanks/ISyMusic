@@ -302,9 +302,16 @@ try {
       const c=createChatPage({
         list:()=>[t],cur:()=>t,norm:String,searchKey:x=>x.title,playing:()=>false,
         audio:new Audio(),coverHTML:()=>'',hydrate:()=>{},linked:()=>true,
-        request:async (action,body)=>{
+        request:async (action,body,emit)=>{
           if(action==='ask'){
             window.chatCalls.push(body);
+            if (window.chatCalls.length===1) {
+              emit({type:'tool',tool:'library_query',state:'ok'});
+              emit({type:'tool',tool:'isymcp_ask',state:'running'});
+              emit({type:'progress',text:'**En curso** <img src=x>'});
+              await new Promise(resolve=>{ window.finishChat=resolve; });
+              emit({type:'tool',tool:'isymcp_ask',state:'ok'});
+            }
             return {threadId:'one',text:'**Tono Medio — Prueba**\n- **BPM:** 90\n<img src=x>',url:'https://chatgpt.com/c/test'};
           }
           return {state:'connected',web:true,thread:{id:null,entries:[],messages:[]}};
@@ -315,6 +322,16 @@ try {
     });
     await preview.tap('.suggestion');
     await preview.tap('.submit-message');
+    await preview.waitForSelector('.live-copy strong');
+    check('Chat distingue ISyMusic e ISyMCP durante el turno sin interpretar HTML',
+      await preview.locator('.tool-step.music[data-state=ok]').count()===1 &&
+      await preview.locator('.tool-step.mcp[data-state=running]').count()===1 &&
+      await preview.locator('.live-copy img').count()===0 && await preview.isDisabled('.submit-message'));
+    await preview.evaluate(()=>window.finishChat());
+    await preview.waitForSelector('.chat-activity');
+    check('La respuesta final sustituye el avance y conserva la actividad',
+      await preview.locator('.live-reply').count()===0 && await preview.locator('.chat-activity [data-state=ok]').count()===2 &&
+      await preview.locator('.chat-activity summary > svg').count()===1 && !(await preview.textContent('.chat-activity summary')).includes('<svg'));
     await preview.waitForSelector('.answer strong');
     await preview.fill('#music-chat textarea','¿Y otra?');
     await preview.tap('.submit-message');

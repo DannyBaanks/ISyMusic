@@ -24,6 +24,12 @@ Solo la PWA de `https://dannybaanks.github.io` con el vínculo activo puede soli
 
 Si ves **Volver a comprobar**, verifica Tailscale, la sincronización del teléfono y que el servicio siga abierto. Si el puerto está ocupado, comprueba `systemctl --user is-active isychat` antes de iniciar otra copia. La unidad temporal dura hasta que termina la sesión del gestor de usuario. Tras reiniciar, vuelve a iniciar el servicio.
 
+## Respuestas en curso
+
+La PWA solicita `application/x-ndjson` en `/ask`. Los clientes anteriores reciben el JSON final habitual. El modo OAuth admite fragmentos de texto y llamadas del lector musical. Sol obtiene avances del estado local de ISyMCP cuando coinciden la conversación, su URL y el mensaje pendiente. En hilos nuevos o si el puente no publica avances, Chat mantiene una animación hasta la respuesta final.
+
+Al adjuntar una pista, **Leer la ficha de la canción** consulta los datos que has compartido. **Consultar a Sol** indica que el puente está atendiendo tu solicitud. Solo se muestran operaciones adicionales si llegan eventos identificados del turno. Las llamadas internas del sitio que el puente no reporta quedan fuera del registro. El contenido de la respuesta no activa herramientas.
+
 ## Si el chat no responde
 
 **Alcanzaste el límite** indica que debes consultar [Gestionar uso](https://chatgpt.com/settings/usage). Revisa el límite de ISyMusic y el de tu plan. Puedes seguir escuchando música y conservar el borrador mientras esperas. Cuando tengas uso disponible, vuelve a pulsar Enviar. El servidor conserva la sesión y detiene los reintentos al recibir el límite.

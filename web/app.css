@@ -928,3 +928,36 @@ body.in-chat #mini{display:none}
 @media(max-width:560px){
   .ask-song{margin:auto 0 0;max-width:100%;padding-bottom:max(16px,var(--sb));border-radius:24px 24px 0 0}
 }
+
+/* ISyChat · activity stays in the conversation while a response arrives. */
+#music-chat .tool-step,#music-chat .tool-brand,#music-chat .chat-activity summary,#music-chat .waiting:not([hidden]){
+  display:flex;align-items:center;gap:8px;color:var(--tx2);font-size:13px;line-height:1.4
+}
+#music-chat .tool-step{min-height:32px;padding:4px 0}
+#music-chat .tool-step>span:nth-child(2){min-width:0;overflow-wrap:anywhere}
+#music-chat .music{--brand:#ffa375}
+#music-chat .mcp{--brand:#66deb6}
+#music-chat .tool-brand{flex:none;gap:5px;color:var(--brand);font-size:12px;font-weight:600}
+#music-chat .tool-brand svg{width:17px;height:17px}
+#music-chat .tool-step i{display:grid;place-items:center;flex:none;color:var(--brand);font-style:normal}
+#music-chat .tool-step i svg{width:15px;height:15px}
+#music-chat .tool-step[data-state=failed] i{color:#ff817c;font-weight:700}
+#music-chat .tool-step[data-state=running] i{width:12px;height:12px;border:1.5px solid currentColor;border-right-color:transparent;border-radius:50%}
+#music-chat .chat-activity{margin:0 0 10px}
+#music-chat .chat-activity summary{cursor:pointer;list-style:none;min-height:44px;font-size:12px;flex-wrap:wrap}
+#music-chat .chat-activity summary::-webkit-details-marker{display:none}
+#music-chat .chat-activity summary>svg{width:14px;height:14px}
+#music-chat .chat-activity[open] summary>svg{transform:rotate(180deg)}
+#music-chat .steps:not(:empty){margin-bottom:12px}
+#music-chat .waiting:not([hidden]){gap:4px;min-height:30px}
+#music-chat .waiting i{background:currentColor;width:5px;height:5px;border-radius:50%}
+#music-chat .waiting span{margin-left:5px}
+#music-chat .live-copy .answer>:last-child::after{content:"";display:inline-block;background:currentColor;width:7px;height:7px;border-radius:50%;margin:0 0 2px 5px}
+@keyframes chat-rise{0%,70%,100%{transform:translateY(0);opacity:.48}35%{transform:translateY(-3px);opacity:1}}
+@keyframes chat-rotate{to{transform:rotate(1turn)}}
+@media(prefers-reduced-motion:no-preference){
+  #music-chat .waiting i,#music-chat [data-state=running] .tool-brand svg{animation:chat-rise 1.4s ease-in-out infinite}
+  #music-chat .waiting i:nth-child(2){animation-delay:.14s}
+  #music-chat .waiting i:nth-child(3){animation-delay:.28s}
+  #music-chat .tool-step[data-state=running] i{animation:chat-rotate .9s linear infinite}
+}

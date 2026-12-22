@@ -4,6 +4,101 @@ const icon = paths => '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+pa
 const play = icon('M7 4l13 8-13 8z'), pause = icon('M7 5h3v14H7zM15 5h3v14h-3z');
 const plus = icon('M5 12h14M12 5v14'), close = icon('M6 6l12 12M6 18L18 6');
 
+// Names come only from service events. Never infer a tool call from Markdown.
+const activityLabels = new Map([
+  ['isymcp_ask','Consultar a Sol'],
+  ['library_query','Leer la ficha de la canción'],
+  ['music_get_currently_playing','Consultar reproducción'],
+  ['music_match_tracks','Buscar en la biblioteca'],
+  ['music_suggest_cover','Preparar portada'],
+  ['music_open_player','Abrir reproductor'],
+  ['music_cover_preview','Revisar portada'],
+  ['music_play_track','Reproducir canción'],
+  ['music_get_devices','Consultar dispositivos'],
+  ['music_dj_generate_set','Preparar mezcla'],
+]);
+const musicMark = icon('M9 17V5l11-2v12M9 8l11-2M9 17a3.5 2.8 0 1 1-7 0 3.5 2.8 0 1 1 7 0M20 15a3.5 2.8 0 1 1-7 0 3.5 2.8 0 1 1 7 0');
+const mcpMark = icon('M4 12 3 3l6 4h6l6-4-1 9q0 4-8 4t-8-4M8 11h1m6 0h1M12 16v3H7m5 0h5M4 19h1m14 0h1');
+const check = icon('M5 12l4 4L19 6');
+
+function activityRow({tool,state}) {
+  const row = document.createElement('div');
+  const music = tool === 'library_query' || tool.startsWith('music_');
+  row.className = 'tool-step ' + (music?'music':'mcp');
+  row.dataset.state = state;
+  row.innerHTML = '<span class="tool-brand">'+(music?musicMark:mcpMark)+
+    (music?'ISyMusic':'ISyMCP')+'</span><span></span><i></i>';
+  row.children[1].textContent = activityLabels.get(tool) || tool.replace(/^(music_|isymcp_)/,'').replaceAll('_',' ');
+  row.title = tool;
+  const mark = row.lastElementChild;
+  mark.setAttribute('aria-label',state==='ok'?'Listo':state==='running'?'En curso':'Falló');
+  if (state==='ok') mark.innerHTML = check;
+  if (state==='failed') mark.textContent = '!';
+  return row;
+}
+
+function activityLog(items) {
+  const details = document.createElement('details');
+  details.className = 'chat-activity';
+  const summary = document.createElement('summary');
+  const brands = new Set();
+  for (const item of items) {
+    const row = activityRow(item);
+    const label = row.firstElementChild;
+    if (!brands.has(label.textContent)) {
+      const badge = label.cloneNode(true);
+      badge.classList.add(row.classList[1]);
+      summary.append(badge);
+      brands.add(label.textContent);
+    }
+    details.append(row);
+  }
+  summary.append(items.some(i=>i.state==='failed')?'Revisar actividad':'Ver actividad');
+  summary.insertAdjacentHTML('beforeend',icon('M6 9l6 6 6-6'));
+  details.prepend(summary);
+  return details;
+}
+
+function liveReply(log) {
+  const box = document.createElement('div');
+  box.className = 'live-reply';
+  box.innerHTML = '<div class="steps"></div><div class="live-copy"></div><div class="waiting" role="status">'+
+    '<i></i><i></i><i></i><span>Esperando respuesta</span></div>';
+  log.append(box);
+  const [steps,copy,waiting] = box.children;
+  const direct = [];
+  let reported = [], lastSteps = '', lastText = '';
+  const following = () => log.scrollHeight - log.scrollTop - log.clientHeight < 68;
+  const valid = item => typeof item?.tool==='string' && /^[a-zA-Z0-9_-]{1,80}$/.test(item.tool) &&
+    ['running','ok','failed'].includes(item.state);
+  function update(event) {
+    const follow = following();
+    if (event.type==='tool' && valid(event)) {
+      const running = direct.find(item=>item.tool===event.tool && item.state==='running');
+      if (running) running.state = event.state;
+      else if (direct.length<24) direct.push({tool:event.tool,state:event.state});
+    }
+    if (Array.isArray(event.tools)) reported = event.tools.filter(valid).slice(0,24);
+    const items = [...direct,...reported];
+    const signature = JSON.stringify(items);
+    if (signature!==lastSteps) {
+      steps.replaceChildren(...items.map(activityRow));
+      lastSteps = signature;
+    }
+    if (event.phase==='thinking') waiting.lastElementChild.textContent='Pensando';
+    if (typeof event.text==='string' && event.text && event.text!==lastText) {
+      lastText = event.text;
+      waiting.hidden = true;
+      copy.replaceChildren(answer(lastText));
+    }
+    if (follow) log.scrollTop = log.scrollHeight;
+  }
+  return {update,following,finish() {
+    box.remove();
+    return [...direct,...reported].filter(item=>item.state!=='running');
+  }};
+}
+
 export function createChatPage(player) {
   const root = document.createElement('section');
   root.id = 'music-chat';
@@ -180,7 +275,7 @@ export function createChatPage(player) {
     }
     log.append(start);
   }
-  function message({role,text}) {
+  function message({role,text,activity}) {
     if (role === 'user') {
       const bubble = document.createElement('div');
       bubble.className = 'bubble';
@@ -188,6 +283,7 @@ export function createChatPage(player) {
       log.append(bubble);
     } else {
       const node = answer(text);
+      if (activity?.length) node.prepend(activityLog(activity));
       const match = matchingSong(text,player);
       if (match) node.append(trackRow(match));
       const copy = button('',async()=>{
@@ -316,10 +412,11 @@ export function createChatPage(player) {
     message({role:'user',text:prompt});
     input.value='';
     compose();
-    note.textContent = 'Pensando…';
+    note.textContent = '';
+    const live = liveReply(log);
     bottom();
     try {
-      const result = await player.request('ask',{prompt,history,song,threadId:thread?.id});
+      const result = await player.request('ask',{prompt,history,song,threadId:thread?.id},live.update);
       if (!result.text) throw Error(result.state);
       if (web) {
         const entries = thread.entries.filter(e=>e.id!==result.threadId);
@@ -327,13 +424,14 @@ export function createChatPage(player) {
         entries.unshift({id:result.threadId,title});
         thread={id:result.threadId,entries,url:result.url};
       }
-      turns.push({role:'user',text:prompt},{role:'assistant',text:result.text});
+      const follow = live.following();
+      turns.push({role:'user',text:prompt},{role:'assistant',text:result.text,activity:live.finish()});
       message(turns.at(-1));
       attach(null);
       player.hydrate(log);
       paint();
       note.textContent='';
-      bottom();
+      if (follow) bottom();
     } catch (err) {
       input.value=prompt;
       draw();

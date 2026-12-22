@@ -20,6 +20,8 @@ También puedes abrir **Chat** directamente. Pulsa **+** para adjuntar una canci
 
 Si arriba dice **Sol 6.2 Instantánea**, escribe normalmente. La conversación de ChatGPT se conserva aunque cambies de pista. Toca el nombre del modelo y **Abrir en ChatGPT** para verla en la web. Arriba a la izquierda puedes retomar conversaciones y a la derecha puedes iniciar un **Nuevo chat**.
 
+Mientras esperas, la nota naranja identifica a **ISyMusic** y el gato verde a **ISyMCP**. Pulsa **Ver actividad** debajo de tu pregunta para revisar los pasos que informó el servicio en ese turno. La actividad es temporal. En el primer mensaje de Sol verás puntos animados mientras se vincula la conversación. Al continuar, el texto puede aparecer por partes. Si la conexión se corta, revisa el chat antes de volver a enviar.
+
 ## Explorar géneros en Discovery
 
 En **Chat**, toca el nombre de la parte superior y elige **Explorar en Discovery → Todos los géneros**. Junto al selector verás cuántas canciones tienen género. Una canción con varias etiquetas aparece en cada género, pero cuenta una sola vez en ese total.
