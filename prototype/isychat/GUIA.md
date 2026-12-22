@@ -93,3 +93,13 @@ Si se alcanza un límite, se conserva el borrador. El servicio no cambia de vía
 El modo OAuth sin puente mantiene un historial temporal independiente de ChatGPT.com. La prueba de ChatKit usa memoria y respuestas simuladas. En la PWA, las tarjetas de álbum usan el componente incluido con ISyMusic y datos de tu biblioteca. Si falta el componente sin conexión, verás la lista local de pistas.
 
 La prueba de Chrome usa un origen local simulado porque Chrome falló al crear el iframe aislado desde una página sin origen. No hace falta desactivar el aislamiento.
+
+## Probar las tarjetas que sirve ISyMCP
+
+Desde esta carpeta, con Bun, Chrome, FFmpeg y ambas copias de confianza con dependencias instaladas, ejecuta el siguiente comando. Para WebKit de Playwright añade `ENGINE=webkit` al inicio.
+
+```sh
+node card-browser.mjs ../../../ISyMCP-cards-live
+```
+
+La prueba crea una biblioteca aislada bajo `tests/e2e/out/isychat`, consulta las herramientas y el recurso MCP de la copia indicada y monta el HTML en la vista Chat mediante AppBridge. Simula la descarga de un archivo vencido y después entrega el icono local como imagen válida. Comprueba la vista previa de **Guardar portada** y los botones del álbum. No envía mensajes ni guarda nada en tu biblioteca. Los resultados de herramientas se entregan directamente al componente durante la prueba. La respuesta escrita de Sol por sí sola carece de esos datos.
