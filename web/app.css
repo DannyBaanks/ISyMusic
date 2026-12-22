@@ -844,7 +844,9 @@ body.in-chat #mini{display:none}
   background:var(--bg);font:16px/1.52 var(--sans);letter-spacing:-.01em;
   --side:max(18px,calc((100% - 740px)/2));
 }
-#music-chat.typing{height:var(--chat-height);padding-top:max(0px,calc(var(--st) - var(--chat-top)))}
+#music-chat.typing{height:var(--chat-height);padding-top:var(--st);padding-bottom:var(--sb)}
+body.in-chat:has(#music-chat.typing) #tabs{visibility:hidden}
+body.in-chat:has(#music-chat.typing) #view{bottom:0}
 @media(min-width:960px){
   body.in-chat #view{bottom:0}
   #music-chat{left:96px;height:var(--chat-height)}

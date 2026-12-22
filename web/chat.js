@@ -152,20 +152,38 @@ export function createChatPage(player) {
     $('.choose-song').disabled = busy;
     input.readOnly = busy;
   }
+  // In an installed iOS app innerHeight can shrink along with visualViewport.
+  // Keep the unfocused height for this orientation while the keyboard animates.
+  let fullHeight = 0, width = 0, settle;
   function resize() {
     if (!active) return;
     const v = window.visualViewport;
-    const typing = v && v.height < innerHeight - 100;
+    const focused = document.activeElement === input;
+    if (!focused || width!==innerWidth) {
+      width = innerWidth;
+      fullHeight = Math.max(innerHeight,document.documentElement.clientHeight);
+    }
+    const typing = focused && v && v.height < Math.max(fullHeight,innerHeight)-100;
     root.style.setProperty('--chat-height',typing ? v.height+'px' : 'var(--app-h,100dvh)');
-    root.style.setProperty('--chat-top',typing ? v.offsetTop+'px' : '0px');
+    root.style.setProperty('--chat-top',typing ? Math.max(0,v.offsetTop)+'px' : '0px');
     root.classList.toggle('typing',!!typing);
   }
+  function settleKeyboard() {
+    resize();
+    clearTimeout(settle);
+    settle = setTimeout(resize,350);
+  }
+  input.addEventListener('focus',settleKeyboard);
+  input.addEventListener('blur',settleKeyboard);
   function compose() {
     input.style.height = 'auto';
     input.style.height = Math.min(110,input.scrollHeight)+'px';
     controls();
   }
-  input.oninput = compose;
+  input.oninput = () => {
+    compose();
+    settleKeyboard();
+  };
   input.onkeydown = e => {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !matchMedia('(pointer:coarse)').matches) {
       e.preventDefault();
@@ -561,6 +579,7 @@ export function createChatPage(player) {
     enter() {
       if (!active) {
         active=true;
+        window.addEventListener('resize',resize);
         window.visualViewport?.addEventListener('resize',resize);
         window.visualViewport?.addEventListener('scroll',resize);
         if (!busy) connecting = connect();
@@ -575,6 +594,8 @@ export function createChatPage(player) {
       clearTimeout(timer);
       revision++;
       dialog.close();
+      clearTimeout(settle);
+      window.removeEventListener('resize',resize);
       window.visualViewport?.removeEventListener('resize',resize);
       window.visualViewport?.removeEventListener('scroll',resize);
     }

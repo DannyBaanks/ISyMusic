@@ -1,6 +1,7 @@
 import { createChatPage } from './chat.js';
 import { openChat } from './isychat.js';
 import { prefHeader, prefIndex, filterPrefs } from './settings.js';
+import { thumbnail } from './catalog-sync.js';
 import { createMusicSync, metadata as syncMetadata } from './private-sync.js';
 import { db, saveAudio, loadAudio, deleteAudio, removeAudio, audioBackend, wipeLibraryData, setDbBlockedHandler } from './db.js';
 import { readMeta, genreIndex, genreKey, genreNames } from './meta.js';
@@ -2839,6 +2840,7 @@ function chatPlayer() {
     playing: id => cur()?.id === id && loader.owns(id) && !audio.paused,
     play: playLibraryTrack, linked: musicSync.linked,
     request: musicSync.chat,
+    albumArt: async song => (await thumbnail(db,song))?.jpeg,
     saveChatCover: musicSync.saveChatCover, missingCoverPermission: musicSync.missingCoverPermission,
     coverSettings: () => openPref('assistant'),
     setup: () => openPref('sync'),

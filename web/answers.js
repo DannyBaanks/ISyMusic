@@ -81,6 +81,8 @@ export async function showAlbum(container, song, player, signal) {
   const tracks = player.list().filter(t => t.album === song.album && t.artist === song.artist)
     .slice(0,100).map(({title,artist,duration},i)=>({title,artist,trackId:String(i+1),duration}));
   const album = {albumId:'local',album:song.album,artist:song.artist,tracks};
+  const art = song.hasCover ? song : player.list().find(t=>
+    t.hasCover && t.album===song.album && t.artist===song.artist);
   let html;
   try {
     const res = await fetch('./vendor/isymcp-album.html',{signal});
@@ -93,6 +95,10 @@ export async function showAlbum(container, song, player, signal) {
     for (const t of tracks) list.append(element('li',t.title));
     container.replaceChildren(element('p',song.album),list);
     return;
+  }
+  if (art && player.albumArt && !signal.aborted) {
+    try { album.jpeg = await player.albumArt(art); }
+    catch { /* A missing or unreadable thumbnail should not hide the track list. */ }
   }
   mountPlayer(container,html,{tab:'album',album},signal);
 }

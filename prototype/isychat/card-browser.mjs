@@ -131,5 +131,29 @@ try {
   assert.equal(await page.evaluate(async id=>(await (await import('/db.js')).db.get('covers',id)).type,
     preview.track),'image/jpeg');
   console.log('PASS PWA chat activity + MCP cover after re-entry + local save');
+  await page.evaluate(async id=>{
+    const {showAlbum} = await import('/answers.js');
+    const {db} = await import('/db.js');
+    const {thumbnail} = await import('/catalog-sync.js');
+    const track = {...await db.get('tracks',id),album:'Prueba'};
+    const box = document.createElement('section');
+    box.id='local-album';
+    document.body.append(box);
+    await showAlbum(box,track,{list:()=>[track],albumArt:async t=>(await thumbnail(db,t))?.jpeg},
+      new AbortController().signal);
+  },preview.track);
+  await page.frameLocator('#local-album iframe').locator('.release img').evaluate(img=>img.decode());
+  await page.evaluate(()=>document.querySelector('#local-album').remove());
+  // Match iOS standalone when both reported heights shrink at the same time.
+  await page.focus('#music-chat textarea');
+  await page.setViewportSize({width:390,height:509});
+  await page.fill('#music-chat textarea','Varias líneas para probar el teclado. '.repeat(6));
+  await page.waitForSelector('#music-chat.typing');
+  const send = await page.locator('#music-chat .submit-message').boundingBox();
+  assert(send.y>0 && send.y+send.height<=509);
+  await page.evaluate(()=>document.activeElement.blur());
+  await page.setViewportSize({width:390,height:844});
+  await page.waitForSelector('#music-chat:not(.typing)');
+  console.log('PASS saved album art and multiline composer after viewport resize');
   assert.deepEqual(errors, []);
 } finally { await browser.close(); }
