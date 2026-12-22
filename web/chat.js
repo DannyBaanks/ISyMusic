@@ -377,7 +377,10 @@ export function createChatPage(player) {
       log.append(node);
     }
   }
-  function draw() {
+  let drawn;
+  const signature = () => JSON.stringify([thread?.id,connected,turns]);
+  function draw(keep) {
+    drawn = signature();
     cardLife.abort();
     cardLife = new AbortController();
     log.replaceChildren();
@@ -385,7 +388,8 @@ export function createChatPage(player) {
     for (const turn of turns) message(turn);
     player.hydrate(log);
     paint();
-    bottom();
+    if (keep===undefined) bottom();
+    else log.scrollTop = keep;
     controls();
   }
   // A dropped connection does not mean the message was lost. When the thread
@@ -402,12 +406,15 @@ export function createChatPage(player) {
     }
     unconfirmed = undefined;
   }
-  function showThread(data) {
+  // While polling, leave an unchanged thread alone and respect a reader who scrolled up.
+  function showThread(data, polling) {
+    const keep = polling && log.scrollHeight-log.scrollTop-log.clientHeight >= 68 ? log.scrollTop : undefined;
     thread = data;
     turns = data?.messages || [];
     settleDraft();
     note.textContent = data?.unavailable ? 'Este chat ya no está disponible. Elige otra conversación o crea una nueva.' : '';
-    draw();
+    if (polling && signature()===drawn) controls();
+    else draw(keep);
   }
   async function switchThread(id) {
     if (busy || !connected) return;
@@ -450,7 +457,7 @@ export function createChatPage(player) {
       dialog.close(); attach(null); input.value=''; showThread(null); connect('logout');
     }));
   };
-  async function connect(action='status') {
+  async function connect(action='status', polling=false) {
     const token = ++revision;
     clearTimeout(timer);
     connected = false;
@@ -462,7 +469,7 @@ export function createChatPage(player) {
       note.replaceChildren(button('Vincula tu computadora para conversar',player.setup));
       return;
     }
-    note.textContent = 'Conectando…';
+    if (!polling) note.textContent = 'Conectando…';
     try {
       const data = await player.request(action);
       if (token!==revision || !active) return;
@@ -472,12 +479,12 @@ export function createChatPage(player) {
       $('header b').textContent = connected ? (web?'Sol 6.2 Instantánea':'ChatGPT') : 'ISyChat';
       if (connected && action !== 'status') return connect();
       if (connected) {
-        if (web) showThread(data.thread);
+        if (web) showThread(data.thread,polling);
         else { note.textContent=''; draw(); }
         if (data.busy) {
           connected=false;
           note.textContent='Esperando respuesta…';
-          timer=setTimeout(()=>connect(),2200);
+          timer=setTimeout(()=>connect('status',true),2200);
         }
       } else {
         showThread(null);

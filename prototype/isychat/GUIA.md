@@ -20,9 +20,21 @@ Solo la PWA de `https://dannybaanks.github.io` con el vínculo activo puede soli
 1. En **Chat**, pulsa **Continuar con ChatGPT**. El navegador se abre en la computadora. El retorno a 127.0.0.1 solo funciona en esa máquina. Si no terminas en cinco minutos, repite el intento.
 2. Autoriza el uso del plan si está disponible. En el modo OAuth, el servicio prueba primero GPT-6.2-Sol con esfuerzo bajo si tu cuenta lo ofrece. Si el proveedor rechaza específicamente el modelo, prueba otro visible y recuerda el que devolvió texto durante la sesión del servicio. Las credenciales se guardan en `isychat/profile.json` dentro del directorio privado, con permisos 0600. No pegues direcciones de autorización ni credenciales en un chat.
 3. Vuelve a **Chat**. Pulsa **+**, adjunta una canción y pregunta «¿De qué álbum es esta canción?». Solo se permite consultar los datos de la pista elegida. El reproductor funciona localmente con o sin este servicio.
-4. Para desconectar, toca el nombre del modelo y elige **Cerrar sesión de ChatGPT**. Si la revocación falla, retira el acceso también desde la configuración de ChatGPT. Para detener el servicio en terminal pulsa Ctrl+C. Si se inició como unidad temporal, usa `systemctl --user stop isychat`. Para desactivar únicamente esta ruta usa `tailscale serve --https=10444 off`.
+4. Para desconectar, toca el nombre del modelo y elige **Cerrar sesión de ChatGPT**. Si la revocación falla, retira el acceso también desde la configuración de ChatGPT. Para detener el servicio en terminal pulsa Ctrl+C. Si se inició con systemd, usa `systemctl --user stop isychat`. Para desactivar únicamente esta ruta usa `tailscale serve --https=10444 off`.
 
-Si ves **Volver a comprobar**, verifica Tailscale, la sincronización del teléfono y que el servicio siga abierto. Si el puerto está ocupado, comprueba `systemctl --user is-active isychat` antes de iniciar otra copia. La unidad temporal dura hasta que termina la sesión del gestor de usuario. Tras reiniciar, vuelve a iniciar el servicio.
+Si ves **Volver a comprobar**, verifica Tailscale, la sincronización del teléfono y que el servicio siga abierto. Si el puerto está ocupado, comprueba `systemctl --user is-active isychat` antes de iniciar otra copia. 
+
+## Iniciar con la computadora
+
+`isychat.service` inicia el modo Sol desde `~/Development/ISyCo_Git/ISyMusic-qr21`. Si usas otra carpeta, cambia las dos rutas del archivo.
+
+```sh
+install -m 644 prototype/isychat/isychat.service ~/.config/systemd/user/isychat.service
+systemctl --user daemon-reload
+systemctl --user enable --now isychat
+```
+
+Si había una unidad temporal con el mismo nombre, detenla antes de instalar. Para que arranque sin iniciar sesión, activa `loginctl enable-linger`. Sol también necesita que ISyMCP esté encendido. Para quitar el arranque automático usa `systemctl --user disable --now isychat`.
 
 ## Respuestas en curso
 

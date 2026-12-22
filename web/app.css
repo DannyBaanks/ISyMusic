@@ -863,6 +863,8 @@ body.in-chat:has(#music-chat.typing) #view{bottom:0}
 #music-chat .answer h3{display:block;font-size:18px;letter-spacing:-.025em}
 #music-chat .answer li{margin:5px 0}
 #music-chat .answer :is(ul,ol){padding-left:23px}
+#music-chat .answer li>:is(ul,ol){margin:4px 0}
+#music-chat .answer hr{border:0;border-top:1px solid var(--line);margin:18px 0}
 #music-chat .answer blockquote{border-left:3px solid var(--tx3);padding-left:12px}
 #music-chat .answer code,#music-chat .answer pre{font:14px/1.5 var(--mono);background:var(--bg3);border-radius:6px;padding:2px 5px}
 #music-chat .answer pre{padding:12px;overflow:auto}

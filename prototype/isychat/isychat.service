@@ -1,0 +1,15 @@
+[Unit]
+Description=ISyChat para ISyMusic
+After=network.target isymusic-sync.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+WorkingDirectory=%h/Development/ISyCo_Git/ISyMusic-qr21/prototype/isychat
+Environment=ISYCHAT_ASK=1
+ExecStart=%h/.local/bin/node %h/Development/ISyCo_Git/ISyMusic-qr21/prototype/isychat/daemon.mjs
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target

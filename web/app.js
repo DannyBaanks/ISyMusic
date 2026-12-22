@@ -933,10 +933,12 @@ async function playLibraryTrack(id) {
     saveSoon();
     await loadTrack(cur());
   } else {
-    const next = S.queue.slice();
-    const index = Math.max(0, S.qi + 1);
-    next.splice(index, 0, id);
-    await playList(next, index);
+    // Se añade tras la que suena, sin tocar el modo aleatorio ni el orden original.
+    const r = queueInsert(S.queue, S.qi, [id], 'next');
+    S.queue = r.queue; S.qi = r.qi + 1;
+    if (!S.shuffle) S.origQueue = S.queue.slice();
+    saveSoon();
+    await loadTrack(cur());
   }
   return loader.owns(id) && !audio.paused;
 }
@@ -2838,10 +2840,10 @@ function renderDiscovery() {
       <button class="btn" data-act="dsConnect">Conectar Discovery</button>${DS.conn ? `<div class="sub" style="margin-top:10px">${esc(DS.conn)}</div>` : ''}</div>
       <div class="it" style="display:block;color:var(--tx3);font-size:12px">NVIDIA puede cambiar sus límites o condiciones.</div></div>` + dsRecsHTML(false);
   }
-  if (!DS.consentLib || !DS.consentStats) {
+  if (!DS.consentLib) {
     return h + `<div class="group"><div class="it" style="display:block;font-size:14px;color:var(--tx2);line-height:1.5"><b style="color:var(--tx)">¿Qué se comparte con NVIDIA?</b><br>Títulos, artistas, álbumes y géneros de tu biblioteca, y estadísticas agregadas (más escuchados, favoritos, saltos). Nunca el audio, tus archivos, la clave ni tus fotos.</div>
-      <label class="it"><b>Leer metadatos de la biblioteca</b><input type="checkbox" id="dsCLib" ${DS.consentLib ? 'checked' : ''}></label>
-      <label class="it"><b>Leer estadísticas de escucha</b><input type="checkbox" id="dsCStats" ${DS.consentStats ? 'checked' : ''}></label>
+      <label class="it"><b>Leer metadatos de la biblioteca (necesario)</b><input type="checkbox" id="dsCLib" ${DS.consentLib ? 'checked' : ''}></label>
+      <label class="it"><b>Leer estadísticas de escucha (opcional)</b><input type="checkbox" id="dsCStats" ${DS.consentStats ? 'checked' : ''}></label>
       <button class="it" data-act="dsConsent"><b style="color:var(--ac)">Continuar</b><span></span></button></div>` + dsRecsHTML(false);
   }
   h += `<div class="tools"><span>Experimentar</span><input type="range" min="0" max="100" value="${Math.round(DS.explore * 100)}" data-dsexp style="flex:1;margin:0 12px;accent-color:var(--ac)"><span class="db">${Math.round(DS.explore * 100)}%</span></div>`;
@@ -2855,6 +2857,7 @@ function renderDiscovery() {
   h += dsRecsHTML(true);
   h += `<div class="gtitle" style="margin-top:28px">Privacidad</div><div class="group">
     <button class="it" data-act="dsStats"><b>Estadísticas de escucha</b><span>${DS.statsOff ? 'Desactivadas' : 'Activadas'}</span></button>
+    <button class="it" data-act="dsShareStats"><b>Compartir estadísticas con NVIDIA</b><span>${!DS.consentStats ? 'No' : DS.statsOff ? 'Sí, pero están desactivadas' : 'Sí'}</span></button>
     <button class="it" data-act="dsForget"><b>Borrar historial de Discovery</b><span>Recomendaciones y feedback</span></button>
     <button class="it danger" data-act="dsDisconnect"><b>Desconectar</b><span>Olvida la clave</span></button>
     <details class="it" style="display:block"><summary>Permisos del agente (fijos)</summary><pre>${Object.entries(POLICY).map(([k, v]) => k.padEnd(24) + v).join('\n')}</pre></details></div>`;
@@ -2915,9 +2918,10 @@ Object.assign(ACTIONS_EXTRA, {
     g.querySelector('.g-x').onclick = () => g.remove();
     document.body.appendChild(g);
   },
-  dsConsent: () => { DS.consentLib = $('#dsCLib').checked; DS.consentStats = $('#dsCStats').checked; if (!DS.consentLib && !DS.consentStats) return toast('Sin ninguno de los dos, Discovery no puede personalizar'); saveDS(); render(true); },
+  dsConsent: () => { DS.consentLib = $('#dsCLib').checked; DS.consentStats = $('#dsCStats').checked; if (!DS.consentLib) return toast('Discovery necesita leer los metadatos de tu biblioteca. Las estadísticas son opcionales.'); saveDS(); render(true); },
   dsRun: () => dsRun(), dsStop: () => DS.ctrl?.abort(),
   dsStats: () => { DS.ctrl?.abort(); DS.statsOff = !DS.statsOff; musicSync.dirty(); saveDS(); render(true); },
+  dsShareStats: () => { DS.ctrl?.abort(); DS.consentStats = !DS.consentStats; saveDS(); render(true); },
   dsForget: () => { Object.assign(DS, { recs: [], hidden: [], saved: [], feedback: {}, steps: [], error: '' }); saveDS(); render(true); toast('Historial de Discovery borrado'); },
   dsDisconnect: () => { DS.ctrl?.abort(); Object.assign(DS, { key: '', remember: false, consentLib: false, consentStats: false }); saveDS(); render(true); },
 });
@@ -2966,7 +2970,7 @@ Object.assign(ACTIONS_EXTRA, {
 Object.defineProperty(window, 'ISyMusicDebug', { value: Object.freeze({
   build: BUILD,
   loaded: () => ({ id: loader.loadedId, gen: loader.gen, cur: cur()?.id || null, title: cur()?.title || null }),
-  update: () => ({ ...updater.st }), errors: () => ERRLOG.slice(), tracks: () => S.tracks.size, engine: () => engineText(), dspRoute: () => dsp.state(), features: () => ({ ...FEATURES }), eqSaved: () => ({ ...EQS }), queue: () => ({ ids: S.queue.slice(), qi: S.qi }), ytState: () => ({ mode: YT.state.mode, playing: YT.state.playing, playerState: YT.state.playerState, selected: YT.state.selected?.videoId || null, channel: YT.state.channel?.id || null }), lifecycleDiag: () => LIFE.exportSanitized(),
+  update: () => ({ ...updater.st }), errors: () => ERRLOG.slice(), tracks: () => S.tracks.size, engine: () => engineText(), dspRoute: () => dsp.state(), features: () => ({ ...FEATURES }), eqSaved: () => ({ ...EQS }), queue: () => ({ ids: S.queue.slice(), qi: S.qi, shuffle: S.shuffle }), ytState: () => ({ mode: YT.state.mode, playing: YT.state.playing, playerState: YT.state.playerState, selected: YT.state.selected?.videoId || null, channel: YT.state.channel?.id || null }), lifecycleDiag: () => LIFE.exportSanitized(),
   c3dPick: (kind = 'library_artist') => const3d?.frontmost(kind) || null,
   visual: () => ({ ...S.vis, ribbon: ribbon.stats(), coverFx: coverFx.stats(), fps: fps.read(), stageRunning: stageVis.running, origin: stageVis.origin, coverStats: stageVis.coverStats, dockOpen: !envDock.hidden, constellation: const3d ? { ...const3d.stats(), selected: const3d.selected } : null, atmosphere: stageVis.atmosphere, signal: currentSignal, stage: stageVis.stats(), pulse: pulseReader.pulse ? { bpm: pulseReader.pulse.bpm, frames: pulseReader.pulse.n, onsets: pulseReader.pulse.onsetT.length } : null }),
 }) });

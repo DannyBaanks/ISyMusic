@@ -4,6 +4,7 @@ import { testSettings } from './settings.mjs';
 // Salida: tests/e2e/out/ (capturas + results.json). Una prueba en Chromium NO equivale a un iPhone físico.
 import { testPairCamera } from './pair-qr.mjs';
 import { testAlbums, testDraft } from './albums.mjs';
+import { testParser, testPendingScroll, testChatAlbum, testShufflePlay, testDiscoveryConsent } from './chat-fixes.mjs';
 import { createRequire } from 'node:module';
 import http from 'node:http';
 import { execFileSync } from 'node:child_process';
@@ -102,6 +103,8 @@ try {
   await testSettings(browser, APP, OUT);
   check("Ajustes a 320 px, búsqueda, navegación y permisos independientes", true);
   await testAlbums(browser, APP, join(tmp, 'albums'), check);
+  await testShufflePlay(browser, APP, join(tmp, 'shuffle'), check);
+  await testDiscoveryConsent(browser, APP, check);
   const qrPage = await ctx.newPage();
   try {
     await testPairCamera(qrPage, APP);
@@ -372,6 +375,9 @@ try {
     await preview.tap('[aria-label="Nuevo chat"]');
     await preview.waitForSelector('.chat-start');
     await testDraft(preview, check);
+    await testParser(preview, check);
+    await testPendingScroll(preview, check);
+    await testChatAlbum(preview, check);
   } finally {
     await chatContext.close();
   }

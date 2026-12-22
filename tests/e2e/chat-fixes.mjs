@@ -1,0 +1,158 @@
+// Regresiones de la auditoría: formato de respuestas, lectura durante la espera, álbum en Chat, cola y permisos.
+import { execFileSync } from 'node:child_process';
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+
+export async function testParser(page, check) {
+  const r = await page.evaluate(async () => {
+    const { answer } = await import('./answers.js');
+    const html = (...lines) => answer(lines.join('\n')).innerHTML;
+    const link = answer('Ver [Queen](https://es.wikipedia.org/wiki/Queen_(banda)) (y [otro](https://example.org/a)).');
+    const pick = answer('**1. Tema — Grupo**\n\nUna nota.\n\n[Escuchar](https://example.org/T_(x))');
+    return {
+      hrefs: [...link.querySelectorAll('a')].map((a) => a.href).join(' '),
+      text: link.textContent,
+      pick: pick.querySelector('.answer-pick a')?.href,
+      code: html('- Uno', '  ```js', '  if (a) {', '    b();', '  }', '  ```', 'Después'),
+      longFence: html('````', '```', 'x', '````', 'Fin'),
+      rule: html('Antes', '---', 'Después', '* * *', '- - -'),
+      nested: html('- A', '  - B', '    - C', '  - D', '- E'),
+      mixed: html('1. A', '   - B', '   - C', '2. D', '\t- E'),
+      flat: html('- A', '- B', '', '1. C', '2. D'),
+      unsafe: answer('- a\n  - [x](javascript:alert(1)) <img src=x>').querySelectorAll('a,img').length,
+    };
+  });
+  const want = {
+    hrefs: 'https://es.wikipedia.org/wiki/Queen_(banda) https://example.org/a',
+    text: 'Ver Queen (y otro).',
+    pick: 'https://example.org/T_(x)',
+    code: '<ul><li>Uno</li></ul><pre>if (a) {\n  b();\n}</pre><p>Después</p>',
+    longFence: '<pre>```\nx</pre><p>Fin</p>',
+    rule: '<p>Antes</p><hr><p>Después</p><hr><hr>',
+    nested: '<ul><li>A<ul><li>B<ul><li>C</li></ul></li><li>D</li></ul></li><li>E</li></ul>',
+    mixed: '<ol><li value="1">A<ul><li>B</li><li>C</li></ul></li><li value="2">D<ul><li>E</li></ul></li></ol>',
+    flat: '<ul><li>A</li><li>B</li></ul><ol><li value="1">C</li><li value="2">D</li></ol>',
+    unsafe: 0,
+  };
+  for (const [k, label] of Object.entries({ hrefs: 'enlaces con paréntesis', text: 'texto junto a enlaces', pick: 'enlace de recomendación con paréntesis',
+    code: 'código con sangría', longFence: 'código que contiene comillas de código', rule: 'líneas separadoras', nested: 'sublistas', mixed: 'sublistas en lista numerada',
+    flat: 'listas simples', unsafe: 'sublistas sin HTML activo' })) check('Chat interpreta ' + label, r[k] === want[k], JSON.stringify(r[k]));
+}
+
+export async function testPendingScroll(page, check) {
+  const r = await page.evaluate(async () => {
+    const { createChatPage } = await import('./chat.js');
+    const long = Array.from({ length: 80 }, (_, i) => 'Línea ' + i).join('\n\n');
+    let messages = [{ role: 'user', text: 'uno' }, { role: 'assistant', text: long }], busy = true, polls = 0;
+    const c = createChatPage({
+      list: () => [], cur: () => null, norm: String, searchKey: String, playing: () => false,
+      audio: new Audio(), coverHTML: () => '', hydrate: () => {}, linked: () => true,
+      request: async () => { polls++; return { state: 'connected', web: true, busy, thread: { id: 'one', entries: [], messages } }; },
+    });
+    document.querySelector('#view').replaceChildren(c.root);
+    c.enter();
+    const log = c.root.querySelector('.dialogue');
+    const until = async (ready) => {
+      for (let i = 0; !ready(); i++) { if (i > 400) throw Error('Sin respuesta: ' + ready); await new Promise((f) => setTimeout(f, 25)); }
+    };
+    const gap = () => log.scrollHeight - log.scrollTop - log.clientHeight;
+    await until(() => log.querySelector('.answer'));
+    const opened = [gap(), log.scrollTop];
+    const node = log.querySelector('.answer');
+    log.scrollTop = 100;
+    await until(() => polls >= 2 && c.root.querySelector('.chat-note').textContent === 'Esperando respuesta…');
+    const waiting = log.scrollTop, same = node === log.querySelector('.answer');
+    messages = [...messages, { role: 'user', text: 'dos' }, { role: 'assistant', text: long }];
+    busy = false;
+    await until(() => log.querySelectorAll('.answer').length === 2);
+    const arrived = log.scrollTop;
+    c.leave();
+    return { opened, waiting, same, arrived };
+  });
+  check('Chat respeta tu lectura mientras espera y cuando llega la respuesta',
+    r.opened[0] < 68 && r.opened[1] > 200 && r.same && r.waiting === 100 && r.arrived === 100, JSON.stringify(r));
+}
+
+export async function testChatAlbum(page, check) {
+  const titles = await page.evaluate(async () => {
+    const { showAlbum } = await import('./answers.js');
+    const list = [
+      { id: 'b', title: 'Dos', artist: 'Banda feat. Ana', album: 'Disco', trackNo: 2 },
+      { id: 'a', title: 'Uno', artist: 'Banda', album: 'Disco', trackNo: 1 },
+      { id: 'x', title: 'Ajena', artist: 'Otro', album: 'Disco', trackNo: 1 },
+    ];
+    const box = document.createElement('div'), original = window.fetch;
+    // Without the template the same track list is rendered as plain text.
+    window.fetch = () => Promise.reject(Error('offline'));
+    try { await showAlbum(box, list[1], { list: () => list }, new AbortController().signal); }
+    finally { window.fetch = original; }
+    return [...box.querySelectorAll('li')].map((li) => li.textContent).join();
+  });
+  check('el álbum en Chat incluye las canciones con invitados', titles === 'Uno,Dos', titles);
+}
+
+export async function testShufflePlay(browser, app, dir, check) {
+  mkdirSync(dir, { recursive: true });
+  const files = ['Uno', 'Dos', 'Tres', 'Cuatro', 'Fuera'].map((title, i) => {
+    const path = join(dir, title + '.mp3');
+    execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-t', '30', '-i', 'anullsrc', '-metadata', 'title=' + title,
+      '-metadata', 'artist=Banda', '-metadata', 'album=' + (title === 'Fuera' ? 'Otro' : 'Cola'), '-metadata', 'track=' + (i + 1), path]);
+    return path;
+  });
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+  try {
+    const page = await ctx.newPage();
+    page.setDefaultTimeout(10000);
+    await page.goto(app);
+    await page.setInputFiles('#picker', files);
+    await page.waitForFunction(() => ISyMusicDebug.tracks() === 5 && !document.querySelector('.importing'));
+    await page.click('#tabs [data-tab=library]');
+    await page.click('[data-seg=albums]');
+    await page.locator('#view [data-open=album]', { hasText: 'Cola' }).click();
+    await page.click('#view [data-act=shuffleCtx]');
+    await page.waitForFunction(() => ISyMusicDebug.loaded().title && !document.querySelector('#audio').paused);
+    const before = await page.evaluate(() => ISyMusicDebug.queue());
+    await page.click('#tabs [data-tab=chat]');
+    await page.click('.choose-song');
+    await page.fill('dialog[open] input[type=search]', 'Fuera');
+    await page.click('dialog[open] .track-control');
+    await page.waitForFunction(() => ISyMusicDebug.loaded().title === 'Fuera');
+    const after = await page.evaluate(() => ISyMusicDebug.queue());
+    const rest = after.ids.filter((id) => before.ids.includes(id));
+    check('Play desde Chat conserva el aleatorio y el resto de la cola', before.shuffle === true && after.shuffle === true &&
+      after.ids.length === 5 && after.qi === before.qi + 1 && rest.join() === before.ids.join(), JSON.stringify({ before, after }));
+  } finally { await ctx.close(); }
+}
+
+export async function testDiscoveryConsent(browser, app, check) {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+  try {
+    const page = await ctx.newPage();
+    page.setDefaultTimeout(10000);
+    await page.goto(app);
+    await page.waitForFunction(() => window.ISyMusicDebug);
+    await page.evaluate(() => new Promise((resolve) => {
+      const open = indexedDB.open('isymusic');
+      open.onsuccess = () => {
+        const tx = open.result.transaction('kv', 'readwrite');
+        tx.objectStore('kv').put({ key: 'nvapi-prueba', relay: 'http://127.0.0.1:9', remember: true }, 'discovery');
+        tx.oncomplete = () => { open.result.close(); resolve(); };
+      };
+    }));
+    await page.reload();
+    await page.click('#tabs [data-tab=chat]');
+    await page.click('.chat-model');
+    await page.click('#music-chat [data-tab-jump=discovery]');
+    await page.check('#dsCStats');
+    await page.click('[data-act=dsConsent]');
+    await page.waitForSelector('#toast:has-text("necesita leer los metadatos")');
+    await page.uncheck('#dsCStats');
+    await page.check('#dsCLib');
+    await page.click('[data-act=dsConsent]');
+    const ready = await page.waitForSelector('[data-act=dsRun]').then(() => true, () => false);
+    const stats = ready && await page.textContent('[data-act=dsShareStats] span');
+    if (ready) await page.click('[data-act=dsShareStats]');
+    const on = ready && await page.textContent('[data-act=dsShareStats] span');
+    check('Discovery funciona solo con la biblioteca y explica qué permiso falta', ready && stats === 'No' && on === 'Sí', JSON.stringify({ ready, stats, on }));
+  } finally { await ctx.close(); }
+}

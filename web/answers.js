@@ -6,8 +6,9 @@ function element(tag, text) {
   if (text !== undefined) node.textContent = text;
   return node;
 }
+// Links may contain balanced parentheses, as in Wikipedia titles.
 function inline(parent, text) {
-  const tokens = /\*\*([^*\n]+)\*\*|\x60([^\x60\n]+)\x60|\[([^\]\n]+)\]\((https:\/\/[^\s)]+)\)|\*([^*\n]+)\*/g;
+  const tokens = /\*\*([^*\n]+)\*\*|\x60([^\x60\n]+)\x60|\[([^\]\n]+)\]\((https:\/\/(?:[^\s()]|\((?:[^\s()]|\([^\s()]*\))*\))+)\)|\*([^*\n]+)\*/g;
   let start = 0;
   for (const match of text.matchAll(tokens)) {
     const [raw, bold, code, label, href, italic] = match;
@@ -128,7 +129,7 @@ function recommendationAt(lines,start) {
   const end=nextLine(lines,description+1);
   const link=lines[end]?.trim();
   if (/^(?:\*\*\d+|#|>|[-•] |```)/.test(lines[description]?.trim())) return;
-  if (!/^\[(?:Escuchar|Abrir|Ver |Oír)[^\]]*\]\(https:\/\/[^\s)]+\)$/iu.test(link)) return;
+  if (!/^\[(?:Escuchar|Abrir|Ver |Oír)[^\]]*\]\(https:\/\/(?:[^\s()]|\((?:[^\s()]|\([^\s()]*\))*\))+\)$/iu.test(link)) return;
   const row=element('section'), body=element('div');
   row.className='answer-pick';
   const name=element('strong'), artist=element('span'), note=element('p');
@@ -141,17 +142,40 @@ function recommendationAt(lines,start) {
   return {node:row,end};
 }
 
+// Pick the list for an item. `lists` holds the open lists, outermost first.
+function listFor(body, lists, tag, indent) {
+  if (!lists.length || body.lastElementChild !== lists[0].node) lists.length = 0;
+  while (lists.length>1 && indent<lists.at(-1).indent) lists.pop();
+  const top = lists.at(-1);
+  const nested = top && indent>=top.indent+2 && lists.length<6;
+  if (!nested && top?.node.localName===tag) return top.node;
+  if (!nested) lists.pop();
+  const parent = lists.length ? lists.at(-1).node.lastElementChild : body;
+  let node = parent.lastElementChild;
+  if (node?.localName!==tag) parent.append(node = element(tag));
+  lists.push({node,indent});
+  return node;
+}
+
 export function answer(text) {
   const body = element('article');
   body.className = 'answer';
   const lines = text.replaceAll('\r','').split('\n');
+  const lists = [];
   for (let i=0; i<lines.length; i++) {
     const line = lines[i].trim();
     if (!line) continue;
-    if (line.startsWith('```')) {
-      const code = [];
-      while (++i < lines.length && !lines[i].startsWith('```')) code.push(lines[i]);
+    const fence = /^(`{3,})[^`]*$/.exec(line)?.[1];
+    if (fence) {
+      const code = [], indent = lines[i].search(/\S/);
+      const closes = s => /^`+$/.test(s) && s.length>=fence.length;
+      while (++i < lines.length && !closes(lines[i].trim()))
+        code.push(lines[i].slice(Math.min(indent,Math.max(0,lines[i].search(/\S|$/)))));
       body.append(element('pre',code.join('\n')));
+      continue;
+    }
+    if (/^([-*_])(?: ?\1){2,}$/.test(line)) {
+      body.append(element('hr'));
       continue;
     }
     const block = (line.includes('|') && tableAt(lines,i)) ||
@@ -161,11 +185,12 @@ export function answer(text) {
       i=block.end;
     } else if (/^[-*•] |^\d+[.)] /.test(line)) {
       const tag = /^\d/.test(line) ? 'ol' : 'ul';
-      if (body.lastElementChild?.localName !== tag) body.append(element(tag));
+      const indent = lines[i].match(/^\s*/)[0].replaceAll('\t','    ').length;
+      const list = listFor(body,lists,tag,indent);
       const li = element('li');
       if (tag==='ol') li.value=parseInt(line,10);
       inline(li,line.replace(/^([-*•]|\d+[.)])\s+/,''));
-      body.lastElementChild.append(li);
+      list.append(li);
     } else {
       const node = element(/^#{1,6} /.test(line) ? 'h3' : line.startsWith('> ') ? 'blockquote' : 'p');
       // A flattened citation has a label but no link. Preserve it as text.
