@@ -272,5 +272,26 @@ export function createMusicSync({ db, tracks, current, stats, execute, notify, d
     });
     return chatResponse(res,onEvent,()=>config===cfg);
   }
-  return { start, section, chat, linked: () => !!config, action, played, dirty, wake: () => schedule() };
+  const missingCoverPermission = () => !config?.extended ? 'Compartir detalles y portadas' :
+    !config.write ? 'Permitir cambios en mi biblioteca' : '';
+  async function saveChatCover(card, threadId) {
+    const cfg = config;
+    const allowed = () => config===cfg && !missingCoverPermission() && card.expires>Date.now();
+    if (!threadId || !allowed()) throw Error('permission');
+    const {thread} = await chat('status');
+    if (thread?.id!==threadId || !thread.messages.some(({card:c})=>c &&
+        ['track','revision','digest','jpeg','stamp','uri','expires'].every(k=>c[k]===card[k]))) throw Error('expired');
+    const track = await db.get('tracks',card.track);
+    if (!track || track.hasCover) throw Error('conflict');
+    const {tags,stamp} = describeTrack(track);
+    if (tags.title!==card.title || tags.artist!==card.artist || stamp!==card.stamp) throw Error('conflict');
+    const bytes = Uint8Array.from(atob(card.jpeg), c=>c.charCodeAt(0));
+    const hash = await crypto.subtle.digest('SHA-256',bytes);
+    const digest = Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');
+    const change = {id:crypto.randomUUID(),items:[{id:card.track,before:tags,stamp,patch:{},cover:'',
+      coverFrom:'proposal:'+digest,digest,jpeg:card.jpeg}]};
+    await edit(()=>applyEdit(db,change,allowed));
+    dirty();
+  }
+  return { start, section, chat, saveChatCover, missingCoverPermission, linked: () => !!config, action, played, dirty, wake: () => schedule() };
 }

@@ -42,7 +42,7 @@ try {
     _meta: { 'openai/subject': 'test', 'openai/session': 'test-thread' } });
   // Only the download is simulated. The validator, conversion, matching and resource are real.
   const file = { file_id: 'test', download_url: 'https://files.openai.com/test.png' };
-  const cover = { trackId: song.id, file };
+  const cover = { trackId: song.id, file, chatRef: "isychat-"+"a".repeat(32) };
   const suggest = () => call('music_suggest_cover', cover);
   globalThis.fetch = async () => new Response('expired', { status: 403 });
   const expired = await suggest();
@@ -55,6 +55,7 @@ try {
   };
   const proposal = await suggest();
   assert(!proposal.isError, proposal.content[0].text);
+  assert.equal(proposal.structuredContent.linked,true);
   assert(proposal.structuredContent.selection[0].coverPending);
   assert(proposal._meta.player.suggestions[song.id]);
   const album = { artist: song.artist, album: 'Mr. Foolish', year: 2015,

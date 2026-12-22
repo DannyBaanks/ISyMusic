@@ -1,4 +1,4 @@
-import {answer, matchingSong, showAlbum} from './answers.js';
+import {answer, matchingSong, showAlbum, showCover} from './answers.js';
 
 const icon = paths => '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+paths+'"/></svg>';
 const play = icon('M7 4l13 8-13 8z'), pause = icon('M7 5h3v14H7zM15 5h3v14h-3z');
@@ -7,6 +7,7 @@ const plus = icon('M5 12h14M12 5v14'), close = icon('M6 6l12 12M6 18L18 6');
 // Names come only from service events. Never infer a tool call from Markdown.
 const activityLabels = new Map([
   ['isymcp_ask','Consultar a Sol'],
+  ['music_attachment','Ficha de canción adjunta'],
   ['library_query','Leer la ficha de la canción'],
   ['music_get_currently_playing','Consultar reproducción'],
   ['music_match_tracks','Buscar en la biblioteca'],
@@ -275,7 +276,49 @@ export function createChatPage(player) {
     }
     log.append(start);
   }
-  function message({role,text,activity}) {
+  let cardLife = new AbortController();
+  function coverView(card) {
+    const box = document.createElement('section');
+    box.className = 'chat-cover';
+    const feedback = document.createElement('small');
+    feedback.setAttribute('role','status');
+    if (card.omitted || card.unavailable) {
+      feedback.textContent = card.omitted ? 'Vista previa omitida por tamaño.' :
+        'La propuesta ya no está disponible. Pide otra portada para esta canción.';
+      box.append(feedback);
+      return box;
+    }
+    if (card.uri!=='ui://isymcp/music-player-v3-1.html' || !card.jpeg?.startsWith('/9j/')) return '';
+    const art = document.createElement('div');
+    showCover(art,card,cardLife.signal);
+    box.append(art,feedback);
+    const song = player.list().find(t=>t.id===card.track);
+    const missing = player.missingCoverPermission?.();
+    if (!song) feedback.textContent='Esta canción no está en este dispositivo.';
+    else if (song.hasCover) feedback.textContent='Esta canción ya tiene portada.';
+    else if (missing) {
+      feedback.textContent='Para guardar, activa «'+missing+'».';
+      box.append(button('Abrir ajustes',player.coverSettings));
+    } else {
+      const save = button('Guardar portada',async()=>{
+        save.disabled = true;
+        feedback.textContent='Comprobando la propuesta…';
+        try {
+          await player.saveChatCover(card,thread?.id);
+          feedback.textContent='Portada guardada en tu biblioteca.';
+          save.remove();
+        } catch (e) {
+          feedback.textContent = ['expired','conflict','permission'].includes(e.message) ?
+            'Revisa la canción y los permisos antes de pedir otra portada.' :
+            'No se guardó. Comprueba la conexión con tu computadora.';
+          save.disabled = false;
+        }
+      });
+      box.append(save);
+    }
+    return box;
+  }
+  function message({role,text,activity,card,retryCover}) {
     if (role === 'user') {
       const bubble = document.createElement('div');
       bubble.className = 'bubble';
@@ -284,7 +327,26 @@ export function createChatPage(player) {
     } else {
       const node = answer(text);
       if (activity?.length) node.prepend(activityLog(activity));
-      const match = matchingSong(text,player);
+      if (card) node.append(coverView(card));
+      if (retryCover) {
+        const candidates = player.list().filter(t=>t.title===retryCover.title && t.artist===retryCover.artist);
+        if (candidates.length===1 && !candidates[0].hasCover) {
+          const song = candidates[0];
+          const retry = button('Pedir otra portada · '+song.title,()=>{
+            if (busy || input.value.trim() || attached) {
+              note.textContent='Termina tu mensaje actual antes de preparar otra petición.';
+              return;
+            }
+            attach(song);
+            input.value='Muéstrame una propuesta de portada para esta canción sin guardarla.';
+            compose();
+            input.focus();
+          });
+          retry.className='request-cover';
+          node.append(retry);
+        }
+      }
+      const match = !card && matchingSong(text,player);
       if (match) node.append(trackRow(match));
       const copy = button('',async()=>{
         try { await navigator.clipboard.writeText(text); note.textContent='Respuesta copiada.'; }
@@ -298,6 +360,8 @@ export function createChatPage(player) {
     }
   }
   function draw() {
+    cardLife.abort();
+    cardLife = new AbortController();
     log.replaceChildren();
     if (!turns.length) empty();
     for (const turn of turns) message(turn);
@@ -425,7 +489,9 @@ export function createChatPage(player) {
         thread={id:result.threadId,entries,url:result.url};
       }
       const follow = live.following();
-      turns.push({role:'user',text:prompt},{role:'assistant',text:result.text,activity:live.finish()});
+      const activity = live.finish();
+      turns.push({role:'user',text:prompt},{role:'assistant',text:result.text,
+        activity:result.activity ?? activity,card:result.card,retryCover:result.retryCover});
       message(turns.at(-1));
       attach(null);
       player.hydrate(log);

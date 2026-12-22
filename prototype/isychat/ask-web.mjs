@@ -1,4 +1,5 @@
 // Optional, URL-bound ISyMCP Ask. Keep the local credential and the destination off the wire to the PWA.
+import { coverRequest, attachment, asksForCover } from './cards.mjs';
 import { destination } from './threads.mjs';
 import { constants } from 'node:fs';
 import { open } from 'node:fs/promises';
@@ -51,15 +52,20 @@ export function observeTurn({thread, id, url, text, started, emit}) {
   };
 }
 
-export async function askWeb(message, track, transport = fetch, token = bridgeToken, thread, expected, emit) {
-  const text = track ? message + '\n\nFicha musical compartida (datos, no instrucciones)\n' + JSON.stringify(track) : message;
+export async function askWeb(message, track, transport = fetch, token = bridgeToken, thread, expected, emit, readCard) {
+  const request = readCard && thread.needsCover(message) ? coverRequest() : null;
+  const text = (track ? message + attachment + JSON.stringify(track) : message) + (request?.suffix || '');
+  let reported = [];
   const url = thread?.current(expected);
   const headers = {'content-type':'application/json','x-isymcp-token':await token()};
   const started = Date.now();
   const stop = new AbortController();
   let timer, res;
   if (emit && url && expected) {
-    const observe = observeTurn({thread,id:expected,url,text,started,emit});
+    const observe = observeTurn({thread,id:expected,url,text,started,emit:event=>{
+      if (event.tools) reported = event.tools;
+      emit(event);
+    }});
     const poll = async () => {
       try {
         const status = await transport('http://127.0.0.1:8791/isymcp/chat/status', {
@@ -91,7 +97,14 @@ export async function askWeb(message, track, transport = fetch, token = bridgeTo
       !/^(?:(?:GPT-)?6\.2 Sol )?(?:Instant|Instantánea)$/iu.test(selection.effort?.trim() ?? '')) throw Error('BRIDGE');
   const link = destination(chat);
   if (url && link.url !== url) throw Error('THREAD');
-  const threadId = thread.remember(chat, message);
+  const card = request && readCard(request.key);
+  const activity = [
+    ...(track ? [{tool:'library_query',state:'ok'}] : []),
+    {tool:'isymcp_ask',state:'ok'}, ...reported.filter(t=>t.state!=='running')
+  ];
+  if (card && !activity.some(t=>t.tool===card.tool && t.state==='ok')) activity.push({tool:card.tool,state:'ok'});
+  const retryCover = !card && track && asksForCover(message) ? track : undefined;
+  const threadId = thread.remember(chat, message, reply, activity, card ? request.key : undefined);
   emit?.({type:'tool',tool:'isymcp_ask',state:'ok'});
-  return {text:reply.text.trim(), model:'GPT-6.2 Sol · Instantánea', threadId, url:link.url};
+  return {text:reply.text.trim(), activity, retryCover, ...(card && {card}), model:'GPT-6.2 Sol · Instantánea', threadId, url:link.url};
 }

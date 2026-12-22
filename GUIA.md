@@ -20,7 +20,7 @@ También puedes abrir **Chat** directamente. Pulsa **+** para adjuntar una canci
 
 Si arriba dice **Sol 6.2 Instantánea**, escribe normalmente. La conversación de ChatGPT se conserva aunque cambies de pista. Toca el nombre del modelo y **Abrir en ChatGPT** para verla en la web. Arriba a la izquierda puedes retomar conversaciones y a la derecha puedes iniciar un **Nuevo chat**.
 
-Mientras esperas, la nota naranja identifica a **ISyMusic** y el gato verde a **ISyMCP**. Pulsa **Ver actividad** debajo de tu pregunta para revisar los pasos que informó el servicio en ese turno. La actividad es temporal. En el primer mensaje de Sol verás puntos animados mientras se vincula la conversación. Al continuar, el texto puede aparecer por partes. Si la conexión se corta, revisa el chat antes de volver a enviar.
+Mientras esperas, la nota naranja identifica a **ISyMusic** y el gato verde a **ISyMCP**. Pulsa **Ver actividad** debajo de tu pregunta para revisar los pasos que informó el servicio en ese turno. En los chats de Sol, los pasos quedan junto a la respuesta al salir y volver. Los chats anteriores muestran solo los datos que aún se pueden comprobar. En el primer mensaje de Sol verás puntos animados mientras se vincula la conversación. Al continuar, el texto puede aparecer por partes. Si la conexión se corta, revisa el chat antes de volver a enviar.
 
 ## Explorar géneros en Discovery
 
@@ -122,6 +122,8 @@ Para reutilizar una portada personal, selecciona su canción de origen en Biblio
 Una escucha se registra al acumular 30 segundos de reproducción o al finalizar la canción. Desactivar las estadísticas suspende el registro de escuchas. No se reconstruyen las fechas del historial previo. El servidor usa el día local de la PC.
 
 Sin conexión, las escuchas quedan pendientes y la biblioteca se conserva en el teléfono. Abre de nuevo la app cuando tengas red. Si iOS la suspendió, pulsa **Sincronizar ahora** para forzar una comprobación. El control remoto solo opera con la pantalla de la app visible. Las órdenes caducan en ocho segundos.
+
+Si adjuntas una canción sin portada y pides una, la propuesta aparece con **Guardar portada** cuando ISyMCP la vincula a ese mensaje. Tienes hasta una hora para guardarla. Si faltan permisos, pulsa **Abrir ajustes** y activa **Compartir detalles y portadas** y **Permitir cambios en mi biblioteca**. Si caducó o falta la tarjeta, **Pedir otra portada** prepara un borrador con la canción adjunta. Revísalo y pulsa enviar.
 
 ### Álbumes, portadas y reproducción desde el chat
 

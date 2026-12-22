@@ -96,6 +96,8 @@ Si se alcanza un límite, se conserva el borrador. El servicio no cambia de vía
 
 ## Límites
 
+En el modo Sol el índice privado conserva hasta 40 respuestas por conversación con los nombres y estados de actividad, sin argumentos ni imágenes. Para pedir una portada, el puente añade al mensaje de ChatGPT.com una referencia aleatoria del turno. ISyMCP debe admitir `chatRef` en `music_suggest_cover` o la misma referencia en `query` con `music_open_player`. Actualiza las herramientas del conector al cambiar la versión. La PWA recibe la propuesta vinculada mientras siga vigente y usa el reproductor incluido para mostrarla. Ningún enlace escrito por el modelo carga componentes. Una propuesta ajena, reemplazada o caducada no se aplica.
+
 El modo OAuth sin puente mantiene un historial temporal independiente de ChatGPT.com. La prueba de ChatKit usa memoria y respuestas simuladas. En la PWA, las tarjetas de álbum usan el componente incluido con ISyMusic y datos de tu biblioteca. Si falta el componente sin conexión, verás la lista local de pistas.
 
 La prueba de Chrome usa un origen local simulado porque Chrome falló al crear el iframe aislado desde una página sin origen. No hace falta desactivar el aislamiento.

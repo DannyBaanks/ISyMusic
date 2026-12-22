@@ -2839,6 +2839,8 @@ function chatPlayer() {
     playing: id => cur()?.id === id && loader.owns(id) && !audio.paused,
     play: playLibraryTrack, linked: musicSync.linked,
     request: musicSync.chat,
+    saveChatCover: musicSync.saveChatCover, missingCoverPermission: musicSync.missingCoverPermission,
+    coverSettings: () => openPref('assistant'),
     setup: () => openPref('sync'),
   };
 }

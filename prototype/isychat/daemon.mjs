@@ -1,3 +1,4 @@
+import { readCard } from './cards.mjs';
 import { createServer } from 'node:http';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
@@ -16,6 +17,7 @@ const home = join(homedir(), '.local/share/isymusic-sync');
 const dir = join(home, 'isychat');
 mkdirSync(dir, { recursive: true, mode: 0o700 });
 const db = new DatabaseSync(join(home, 'music.sqlite'), {readOnly:true});
+const cardFor = key => readCard(db,key);
 function proof() {
   const [,key] = readFileSync(join(home,'Vincular.txt'),'utf8').trim().split(' ');
   const phone = db.prepare("SELECT json_extract(data,'$.device') AS device FROM phone WHERE slot=1").get();
@@ -48,7 +50,7 @@ async function reply({prompt, song, history, threadId}, emit) {
       track = data.items[0];
       emit?.({type:'tool',tool:'library_query',state:'ok'});
     }
-    return askWeb(turn.message, track, undefined, undefined, conversations(), threadId, emit);
+    return askWeb(turn.message, track, undefined, undefined, conversations(), threadId, emit, cardFor);
   }
   reader.tools = reader.tools.filter(t => t.name === 'library_query' && song);
   const token = await auth.access();
@@ -102,7 +104,7 @@ createServer(async (req,res) => {
   if (req.url === '/status') {
     const status = auth.status();
     try {
-      return send(200, {...status, web, busy:!!busy, ...(web && status.state === 'connected' && {thread:conversations().snapshot()})});
+      return send(200, {...status, web, busy:!!busy, ...(web && status.state === 'connected' && {thread:conversations().snapshot(cardFor)})});
     } catch { return send(503); }
   }
   busy = true;
@@ -118,7 +120,7 @@ createServer(async (req,res) => {
     const body = JSON.parse(Buffer.concat(chunks).toString());
     if (req.url === '/thread') {
       if (!web || auth.status().state !== 'connected') return send(403);
-      return send(200, {thread:conversations().select(body.id)});
+      return send(200, {thread:conversations().select(body.id,cardFor)});
     }
     if (req.headers.accept === 'application/x-ndjson') {
       streaming = true;

@@ -94,9 +94,41 @@ export async function showAlbum(container, song, player, signal) {
     container.replaceChildren(element('p',song.album),list);
     return;
   }
+  mountPlayer(container,html,{tab:'album',album},signal);
+}
+
+// Only the packaged player may receive a card. No model-provided URL, HTML,
+// tool invocation or postMessage can authorize a change to the local library.
+export async function showCover(container, card, signal) {
+  const img = element('img');
+  img.alt = 'Portada propuesta';
+  img.src = 'data:image/jpeg;base64,'+card.jpeg;
+  const info = element('div');
+  info.append(element('b',card.title),element('small',card.artist));
+  container.replaceChildren(img,info);
+  try {
+    const res = await fetch('./vendor/isymcp-album.html',{signal});
+    if (!res.ok) return;
+    const html = await res.text();
+    if (!html.includes('id="hero"')) return;
+    const style = `<style>
+      body>:not(#hero),#mode,#facts,#coverAction button{display:none!important}
+      #hero{grid-template-columns:88px minmax(0,1fr);gap:14px;padding:6px 0}
+      #title{font-size:18px}#coverAction{pointer-events:none}#coverAction small{font-size:0}
+      #coverAction small::after{content:"Portada propuesta";font-size:12px;color:var(--signal)}
+    </style>`;
+    mountPlayer(container,html.replace('</head>',style+'</head>'),{
+      tab:'player',current:{id:card.track,title:card.title,artist:card.artist,revision:card.revision},
+      suggestions:{[card.track]:card.jpeg}, proofs:{[card.track]:card.digest}
+    },signal);
+  } catch { /* Keep the local image when the offline template is missing. */ }
+}
+
+function mountPlayer(container,html,state,signal) {
   if (signal.aborted) return;
   const frame = document.createElement('iframe');
-  frame.title = 'Álbum de tu biblioteca';
+  const cover = state.tab==='player';
+  frame.title = cover ? 'Portada propuesta' : 'Álbum de tu biblioteca';
   frame.setAttribute('sandbox','allow-scripts');
   const send = payload=>frame.contentWindow.postMessage({jsonrpc:'2.0',...payload},'*');
   window.addEventListener('message',({source,data})=>{
@@ -106,8 +138,8 @@ export async function showAlbum(container, song, player, signal) {
         hostCapabilities:{},hostContext:{theme:'dark',displayMode:'inline'}}});
     } else if (data.method === 'ui/notifications/initialized') {
       send({method:'ui/notifications/tool-result',params:{content:[],
-        _meta:{player:{kind:'isymusic',tab:'album',page:{items:[]},online:false,asOf:new Date().toISOString(),album}}}});
-    } else if (data.method === 'ui/notifications/size-changed' && Number.isFinite(data.params?.height)) {
+        _meta:{player:{kind:'isymusic',page:{items:[]},online:false,asOf:new Date().toISOString(),...state}}}});
+    } else if (!cover && data.method === 'ui/notifications/size-changed' && Number.isFinite(data.params?.height)) {
       frame.height = Math.min(640,Math.max(260,data.params.height));
     }
   },{signal});

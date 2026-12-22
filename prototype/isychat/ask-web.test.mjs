@@ -110,3 +110,37 @@ test('previews arrive before the final answer, with only one submitted request',
   assert.equal(result.text,'respuesta');
   assert.deepEqual(events.map(e=>e.state||e.text),['running','En curso','ok']);
 });
+
+test('activity and an exact cover survive restart and thread changes without replay or exposing the reference',async()=>{
+  const dir = mkdtempSync(join(tmpdir(),'music-card-'));
+  const open = ()=>threads(dir,'device','account',dir);
+  const track = {title:'Special',artist:'Airbird & Napolian'};
+  const reply = {role:'assistant',text:'Lista.',ts:'2026-12-21T00:01:00Z'};
+  let expected;
+  const send = async (_,opts)=>{
+    const {message} = JSON.parse(opts.body);
+    const ref = message.match(/chatRef=(isychat-[0-9a-f]{32})/)[1];
+    expected = (await import('node:crypto')).createHash('sha256').update(ref).digest('hex');
+    const messages = [{...reply,ts:'2026-12-21T00:00:00Z'},{role:'user',text:message},reply];
+    writeFileSync(join(dir,chat.id+'.json'),JSON.stringify({...chat,messages}));
+    return Response.json({...success,reply});
+  };
+  const card = {tool:'music_suggest_cover',jpeg:'preview'};
+  const resolve = key=>key===expected ? card : undefined;
+  const result = await askWeb('¿Le ponemos portada?',track,send,async()=>'test',open(),null,undefined,resolve);
+  assert.deepEqual(result.card,card);
+  open().select(null);
+  assert.equal(open().snapshot(resolve).messages.length,0);
+  const restored = open().select(chat.id,resolve).messages;
+  assert.deepEqual(restored[0],{role:'assistant',text:'Lista.'});
+  assert.deepEqual(restored[1],{role:'user',text:'¿Le ponemos portada?'});
+  assert.deepEqual(restored[2].activity.map(t=>t.tool),['library_query','isymcp_ask','music_suggest_cover']);
+  assert.deepEqual(restored[2].card,card);
+  assert.equal(open().needsCover('intenta de nuevo'),true);
+  assert.equal(open().needsCover('Recomiéndame un álbum'),false);
+  const expired = open().snapshot(()=>undefined).messages.at(-1);
+  assert.deepEqual(expired.card,{unavailable:true});
+  assert.deepEqual(expired.retryCover,track);
+  assert.deepEqual(expired.activity,result.activity);
+  assert(!JSON.stringify(restored).includes('isychat-'));
+});

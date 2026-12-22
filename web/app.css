@@ -961,3 +961,12 @@ body.in-chat #mini{display:none}
   #music-chat .waiting i:nth-child(3){animation-delay:.28s}
   #music-chat .tool-step[data-state=running] i{animation:chat-rotate .9s linear infinite}
 }
+
+#music-chat .chat-cover{display:grid;gap:8px;padding:12px 14px;margin:12px 0;border:1px solid var(--line);border-radius:18px}
+#music-chat .chat-cover>div{display:flex;align-items:center;gap:14px;min-width:0}
+#music-chat .chat-cover iframe{width:100%;height:108px;border:0}
+#music-chat .chat-cover img{width:88px;height:88px;border-radius:10px;object-fit:cover}
+#music-chat .chat-cover small{display:block;color:var(--tx2);font-size:13px}
+#music-chat .chat-cover small:empty{display:none}
+#music-chat .chat-cover button{background:var(--tx);color:var(--bg);border-radius:24px;font-size:14px;font-weight:600;min-height:44px}
+#music-chat .request-cover{display:block;min-height:44px;border-radius:22px;border:1px solid var(--line);color:var(--tx);font-size:14px;padding:8px 15px;text-align:left}
