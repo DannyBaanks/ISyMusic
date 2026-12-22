@@ -69,3 +69,44 @@ test('Sol by default, resume verified URL after restart, separate new chat and r
   assert.equal(store().snapshot().unavailable,true);
   assert.throws(()=>store().current(chat.id));
 });
+
+import { observeTurn } from './ask-web.mjs';
+test('live preview is bound to the pending message and URL, never includes private trace data',()=>{
+  const events=[];
+  const dir=mkdtempSync(join(tmpdir(),'music-turn-'));
+  const store=threads(dir,'device','account',dir);
+  const started=Date.now(), ts=new Date(started).toISOString();
+  const write=text=>writeFileSync(join(dir,chat.id+'.json'),JSON.stringify({...chat,messages:[{role:'user',text,ts}]}));
+  write('hola');
+  store.remember(chat,'hola');
+  const receive=observeTurn({thread:store,id:chat.id,url:chat.conversation_url,text:'hola',started,emit:e=>events.push(e)});
+  const status={phase:'thinking',since:ts,chat_id:chat.id,conversation_url:chat.conversation_url,
+    thought:'PRIVATE',partial:'Hola',tools:[{tool:'music_open_player',summary:'PRIVATE',state:'ok',correlation:'exact'},
+      {tool:'other',correlation:'legacy',state:'ok'}]};
+  for (const patch of [{chat_id:'other'},{conversation_url:'other'},{since:new Date(0).toISOString()}]) receive({...status,...patch});
+  write('wrong message');
+  receive(status);
+  assert.deepEqual(events,[]);
+  write('hola');
+  receive(status);
+  receive(status);
+  receive({...status,since:new Date(started+1).toISOString(),partial:'wrong turn'});
+  assert.deepEqual(events,[{type:'progress',phase:'thinking',text:'Hola',tools:[{tool:'music_open_player',state:'ok'}]}]);
+});
+test('previews arrive before the final answer, with only one submitted request',async()=>{
+  const events=[];
+  let count=0;
+  const result=await askWeb('hola',null,async(url,init)=>{
+    if(init.method==='POST'){
+      count++;
+      await new Promise(resolve=>setTimeout(resolve,650));
+      return Response.json(success);
+    }
+    assert(url.endsWith('/chat/status'));
+    return Response.json({phase:'thinking',since:new Date().toISOString(),chat_id:chat.id,
+      conversation_url:chat.conversation_url,partial:'En curso'});
+  },async()=>'test',{current:()=>chat.conversation_url,remember:()=>chat.id,pending:()=>true},chat.id,e=>events.push(e));
+  assert.equal(count,1);
+  assert.equal(result.text,'respuesta');
+  assert.deepEqual(events.map(e=>e.state||e.text),['running','En curso','ok']);
+});

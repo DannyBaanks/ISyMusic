@@ -1,5 +1,5 @@
 // The host supplies the authenticated client and selects a model from its account catalog.
-export async function ask({ client, model, reader, history = [], prompt, onResult, effort, budget = { left:6 } }) {
+export async function ask({ client, model, reader, history = [], prompt, onResult, emit, effort, budget = { left:6 } }) {
   const input = [...history, { role: 'user', content: prompt }];
   const tools = [{ type: 'namespace', name: 'music', description: 'ISyMusic, solo lectura',
     tools: reader.tools.map(t => ({ ...t, type: 'function', strict: false })) }];
@@ -13,13 +13,17 @@ export async function ask({ client, model, reader, history = [], prompt, onResul
         (allowTools ? 'Usa library_query con group_by track para consultar la única pista compartida.' :
           reader.tools.length ? 'Responde con los datos ya obtenidos.' : 'No hay canciones compartidas en este turno.'),
     });
-    let output;
+    let output, partial = '';
     for await (const e of events) {
       if (e.type === 'response.failed' || e.type === 'error') {
         const error = e.response?.error || e.error || e;
         throw Object.assign(Error('RESPONSE_FAILED'), {code:error.code, param:error.param});
       }
       if (e.type === 'response.incomplete') throw Error('INCOMPLETE');
+      if (emit && e.type === 'response.output_text.delta' && typeof e.delta === 'string') {
+        partial = (partial + e.delta).slice(0,16000);
+        emit({type:'progress',text:partial});
+      }
       if (e.type === 'response.completed') output = e.response.output;
     }
     if (!Array.isArray(output) || !output.length) throw Error('INCOMPLETE');
@@ -33,7 +37,9 @@ export async function ask({ client, model, reader, history = [], prompt, onResul
     budget.left -= calls.length;
     for (const call of calls) {
       if (call.namespace !== 'music' || !reader.tools.some(t => t.name === call.name)) throw Error('UNEXPECTED_NAMESPACE');
+      emit?.({type:'tool',tool:call.name,state:'running'});
       const result = await reader.call(call.name, JSON.parse(call.arguments));
+      emit?.({type:'tool',tool:call.name,state:result?.denied ? 'failed' : 'ok'});
       onResult?.(call.name, result);
       input.push({ type: 'function_call_output', call_id: call.call_id, output: JSON.stringify(result) });
     }

@@ -57,6 +57,11 @@ export function threads(dir, key, subject, chats = join(homedir(),'.codex-web-ht
       if (expected !== undefined && expected !== index.active) throw Error('STALE');
       return find(index.active)?.conversation_url;
     },
+    pending(id, text, started) {
+      if (!id || id !== index.active) return false;
+      const last = find(id).messages?.at(-1);
+      return last?.role === 'user' && last.text === text && Date.parse(last.ts) >= started;
+    },
     remember(chat, title) {
       const entry = destination(chat);
       const old = index.entries.find(e=>e.id===entry.id);

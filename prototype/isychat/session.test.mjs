@@ -71,3 +71,19 @@ test('reserves the sixth call for the answer after three local reads and two inf
   assert.equal(m.requests.length,3);
   assert.equal(m.requests[2].tools,undefined);
 });
+
+test('reports only public text deltas and actual library calls',async()=>{
+  const events=[];
+  const stream=[
+    [complete([{type:'function_call',namespace:'music',name:'library_query',arguments:'{}',call_id:'1'}])],
+    [{type:'response.reasoning_text.delta',delta:'PRIVATE'},
+      {type:'response.output_text.delta',delta:'O'},{type:'response.output_text.delta',delta:'K'},ok]
+  ];
+  const client={responses:{create:async()=>stream.shift()}};
+  const reader={tools:[{name:'library_query'}],call:async()=>({title:'PRIVATE'})};
+  assert.equal((await answer({client,reader,prompt:'test',emit:e=>events.push(e)},models[2])).text,'OK');
+  assert.deepEqual(events,[
+    {type:'tool',tool:'library_query',state:'running'},{type:'tool',tool:'library_query',state:'ok'},
+    {type:'progress',text:'O'},{type:'progress',text:'OK'}
+  ]);
+});
