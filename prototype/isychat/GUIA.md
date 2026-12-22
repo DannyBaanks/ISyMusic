@@ -18,13 +18,21 @@ tailscale serve --bg --https=10444 http://127.0.0.1:47839
 Solo la PWA de `https://dannybaanks.github.io` con el vínculo activo puede solicitar la conexión desde el navegador. No habilites Funnel para este puerto. El servicio lee la identidad del teléfono en `music.sqlite` y deriva una credencial independiente de la clave de vinculación. Mantén privado el directorio `~/.local/share/isymusic-sync/`.
 
 1. En **Discovery → ISyChat**, pulsa **Continuar con ChatGPT**. El navegador se abre en la computadora. El retorno a 127.0.0.1 solo funciona en esa máquina. Si no terminas en cinco minutos, repite el intento.
-2. Autoriza el uso del plan si está disponible. El servicio usa el primer modelo visible de tu cuenta. Las credenciales se guardan en `isychat/profile.json` dentro del directorio privado, con permisos 0600. No pegues direcciones de autorización ni credenciales en un chat.
+2. Autoriza el uso del plan si está disponible. El servicio prueba primero GPT-6.2-Sol con esfuerzo bajo si tu cuenta lo ofrece. Si el proveedor rechaza específicamente el modelo, prueba otro visible y recuerda el que devolvió texto durante la sesión del servicio. Las credenciales se guardan en `isychat/profile.json` dentro del directorio privado, con permisos 0600. No pegues direcciones de autorización ni credenciales en un chat.
 3. Vuelve a ISyChat. Con la casilla de compartir activa, pregunta «¿De qué álbum es esta canción?». Solo se permite consultar los datos de la pista elegida. El reproductor funciona localmente con o sin este servicio.
 4. Para desconectar, usa **Cerrar sesión de ChatGPT**. Si la revocación falla, retira el acceso también desde la configuración de ChatGPT. Para detener el servicio en terminal pulsa Ctrl+C. Si se inició como unidad temporal, usa `systemctl --user stop isychat`. Para desactivar únicamente esta ruta usa `tailscale serve --https=10444 off`.
 
 Si ves **Volver a comprobar**, verifica Tailscale, la sincronización del teléfono y que el servicio siga abierto. Si el puerto está ocupado, comprueba `systemctl --user is-active isychat` antes de iniciar otra copia. La unidad temporal dura hasta que termina la sesión del gestor de usuario. Tras reiniciar, vuelve a iniciar el servicio.
 
+## Si el chat no responde
+
+**Alcanzaste el límite** indica que debes consultar [Gestionar uso](https://chatgpt.com/settings/usage). Revisa el límite de ISyMusic y el de tu plan. Puedes seguir escuchando música y conservar el borrador mientras esperas. Cuando tengas uso disponible, vuelve a pulsar Enviar. El servidor conserva la sesión y detiene los reintentos al recibir el límite.
+
+Cada mensaje permite hasta seis llamadas en total entre solicitudes al modelo y consultas locales a la música. El máximo es un límite de seguridad. Un mensaje sencillo normalmente requiere una sola solicitud al modelo. Las respuestas de GPT usan la cuota compartida de ChatGPT. Reproducir música local funciona sin usarla.
+
 ## Pruebas de desarrollo
+
+`node --test session.test.mjs` comprueba la selección del modelo, la detección de límites y el número máximo de llamadas con respuestas simuladas.
 
 `node --test account.test.mjs` comprueba el retorno local, la firma, los permisos, la renovación y la revocación contra un proveedor simulado. El acceso real requiere el consentimiento del titular y un plan compatible.
 

@@ -6,7 +6,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import OpenAI from 'openai';
 import { account } from './account.mjs';
-import { ask } from './session.mjs';
+import { answer, failureStatus } from './session.mjs';
 import { discoveryReader } from '../../web/discovery.js';
 
 const origin = 'https://dannybaanks.github.io';
@@ -35,15 +35,9 @@ async function reply({prompt, song, history}) {
   reader.tools = reader.tools.filter(t => t.name === 'library_query' && song);
   const token = await auth.access();
   const client = new OpenAI({apiKey:token, organization:null, project:null, logLevel:'off', baseURL:'https://api.openai.com/v1', maxRetries:0, timeout:45000});
-  if (!model) {
-    const catalog = await client.get('/models');
-    model = catalog.models?.find(m => m.visibility === 'list' && m.slug);
-    if (!model) throw Error('MODEL');
-  }
-  const output = await ask({client, model:model.slug, reader, prompt, history:input});
-  const text = output.at(-1)?.content?.filter(i => i.type === 'output_text').map(i => i.text).join('\n');
-  if (!text) throw Error('INCOMPLETE');
-  return {text, model:model.display_name || model.slug};
+  const result = await answer({client, reader, prompt, history:input}, model);
+  model = result.model;
+  return {text:result.text, model:model.display_name || model.slug};
 }
 
 createServer(async (req,res) => {
@@ -84,7 +78,8 @@ createServer(async (req,res) => {
     return send(200,await reply(JSON.parse(Buffer.concat(chunks).toString())));
   } catch (e) {
     if (e.status === 401 || e.message === 'LOGIN') { auth.expired(); return send(200,{state:'expired'}); }
-    if (e.status === 429) return send(429);
+    const status = failureStatus(e);
+    if (status) return send(status);
     if (e.status === 403) return send(200,{state:'permission'});
     return send(e.message === 'INVALID' || e instanceof SyntaxError ? 400 : 502);
   } finally { busy = false; }
