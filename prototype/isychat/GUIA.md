@@ -78,6 +78,14 @@ ChatKit thread created and reloaded from memory with album card and action
 | UNKNOWN_TOOL | Discovery rechazó una función fuera de la lista de lectura. |
 | ChatKit y MCP Apps correctos | Son dos interfaces independientes. El widget de ChatKit solo declara la acción. La interacción en Chrome utiliza MCP Apps. |
 
+## Preguntar a Sol en ChatGPT.com
+
+En una PC personal con ISyMCP iniciado en el puerto local 8791 y la sesión web abierta, arranca el servicio con `ISYCHAT_ASK=1 node daemon.mjs`. Esta opción está desactivada por defecto. Habilítala solo si quieres que el teléfono vinculado pueda enviar consultas a la cuenta abierta en el navegador de la PC, que puede ser distinta de la cuenta de OAuth. Para desactivarla inicia de nuevo el servicio sin esa variable.
+
+En la caja de ISyChat, escribe `/sol Recomiéndame tres canciones parecidas`. Marca la casilla de compartir para incluir título, artista y álbum. Cada consulta crea una conversación independiente que puede quedar guardada en ChatGPT.com y en el historial local de ISyMCP. Se pide Sol 6.2 Instantánea sin activar herramientas locales. Se aplican los límites de la cuenta web.
+
+Sin el prefijo, ISyChat usa OAuth y excluye los turnos web del contexto. Si se alcanza un límite se conserva el borrador. Nunca se reenvía automáticamente por la otra vía. Si hay un corte, revisa el historial de la PC antes de repetir una consulta web.
+
 ## Límites
 
 El hilo de ChatKit de la prueba vive en memoria. La PWA usa su propio diálogo y un historial temporal independiente de ChatGPT.com. Las pruebas simuladas no demuestran que la cuenta tenga acceso al plan.

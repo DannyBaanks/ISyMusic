@@ -5,6 +5,7 @@ import { readFileSync, mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import OpenAI from 'openai';
+import { askWeb, route } from './ask-web.mjs';
 import { account } from './account.mjs';
 import { answer, failureStatus } from './session.mjs';
 import { discoveryReader } from '../../web/discovery.js';
@@ -31,11 +32,17 @@ async function reply({prompt, song, history}) {
   });
   const tracks = song ? [Object.fromEntries(['title','artist','album'].map(k =>
     [k, typeof song[k] === 'string' ? song[k].slice(0,180) : '']))] : [];
+  const turn = route(prompt, input);
+  if (turn.message) {
+    if (process.env.ISYCHAT_ASK !== '1') throw Error('BRIDGE');
+    if (auth.status().state !== 'connected') return {state:'expired'};
+    return askWeb(turn.message, tracks[0]);
+  }
   const reader = discoveryReader({tracks, consent:{library:!!song, stats:false}});
   reader.tools = reader.tools.filter(t => t.name === 'library_query' && song);
   const token = await auth.access();
   const client = new OpenAI({apiKey:token, organization:null, project:null, logLevel:'off', baseURL:'https://api.openai.com/v1', maxRetries:0, timeout:45000});
-  const result = await answer({client, reader, prompt, history:input}, model);
+  const result = await answer({client, reader, prompt, history:turn.history}, model);
   model = result.model;
   return {text:result.text, model:model.display_name || model.slug};
 }
