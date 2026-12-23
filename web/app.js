@@ -2338,7 +2338,7 @@ audio.addEventListener('loadedmetadata', async () => {
 });
 audio.addEventListener('ended', () => { closeSession(true); next(true); });
 // Escucha real: acumula segundos solo con avance continuo (ignora seeks/pausas); 1 sesión por carga de pista.
-// La entrega al teléfono viaja en base64: 64 MiB de audio son ~85 MiB de texto.
+// Sin tramos (PC con una versión anterior), la entrega viaja en base64: 64 MiB de audio son ~85 MiB de texto.
 const maxAudioBase64 = Math.ceil((64 * 1024 * 1024) / 3) * 4;
 const musicSync = createMusicSync({
   details: t => ({ pulse:PULSES.get(t.id), candidates:E.review.find(e=>e.id===t.id)?.candidates }),
@@ -2372,11 +2372,12 @@ const musicSync = createMusicSync({
       bpm: bpm >= 40 && bpm <= 240 ? Math.round(bpm) : null };
   },
   receive: async (delivery, allowed) => {
-    if (typeof delivery.audio !== 'string' || delivery.audio.length > maxAudioBase64 ||
+    const { blob, audio: text } = delivery;
+    if (!(blob instanceof Blob || (typeof text === 'string' && text.length <= maxAudioBase64)) ||
         !/^[a-f0-9]{64}$/.test(delivery.hash) || !/^[a-zA-Z0-9_-]{11}$/.test(delivery.videoId)) return false;
-    const bytes = Uint8Array.from(atob(delivery.audio), c => c.charCodeAt(0));
-    if (String.fromCharCode(...bytes.subarray(4,8)) !== 'ftyp') return false;
-    const file = new File([bytes], 'ISyTube [' + delivery.videoId + '].m4a', {type:'audio/mp4'});
+    const data = blob || new Blob([Uint8Array.from(atob(text), c => c.charCodeAt(0))]);
+    if (await data.slice(4,8).text() !== 'ftyp') return false;
+    const file = new File([data], 'ISyTube [' + delivery.videoId + '].m4a', {type:'audio/mp4'});
     if (await sha256(file) !== delivery.hash || !allowed()) return false;
     if (!S.tracks.has(delivery.hash)) await importFiles([file]);
     return S.tracks.has(delivery.hash);

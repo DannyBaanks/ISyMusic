@@ -44,9 +44,40 @@ export async function chatResponse(res, notify, current = () => true) {
   } finally { await reader.cancel().catch(()=>{}); }
 }
 
+// La PC entrega el audio en tramos: 46 MB en una sola respuesta base64 ocupan más de 100 MB de memoria
+// y un corte obliga a empezar de cero. Lo ya recibido se conserva en `part` para seguir desde ahí.
+export const AUDIO_CHUNK = 2 * 1024 * 1024, MAX_AUDIO = 64 * 1024 * 1024;
+export async function fetchAudio({ url, headers, delivery, part, allowed, signal, tries = 3, wait = 800, timeout = 30000 }) {
+  const { id, bytes } = delivery;
+  if (!/^[0-9a-f-]{36}$/.test(id) || !Number.isSafeInteger(bytes) || bytes < 8 || bytes > MAX_AUDIO) return null;
+  while (part.size < bytes) {
+    const end = Math.min(part.size + AUDIO_CHUNK, bytes) - 1;
+    for (let n = 1; ; n++) {
+      if (!allowed() || signal?.aborted) throw Error('PAUSED');
+      const request = new AbortController(), stop = () => request.abort(), timer = setTimeout(stop, timeout);
+      signal?.addEventListener('abort', stop);
+      try {
+        const res = await fetch(url + '/audio/' + id, { signal: request.signal, credentials: 'omit', redirect: 'error',
+          cache: 'no-store', referrerPolicy: 'no-referrer', headers: { ...headers, Range: `bytes=${part.size}-${end}` } });
+        if (res.status === 404) throw Error('GONE');
+        if (res.status !== 206) throw Error(String(res.status));
+        const chunk = await res.blob();
+        if (chunk.size !== end - part.size + 1) throw Error('SHORT');
+        part.chunks.push(chunk); part.size += chunk.size;
+        break;
+      } catch (e) {
+        if (e.message === 'GONE' || n >= tries) throw e;
+      } finally { clearTimeout(timer); signal?.removeEventListener('abort', stop); }
+      await new Promise((r) => setTimeout(r, wait * n));
+    }
+  }
+  return new Blob(part.chunks, { type: 'audio/mp4' });
+}
+
 export function createMusicSync({ db, tracks, current, stats, execute, notify, details, queue, edit, receive }) {
   let config, pending, timer, lastCatalog, lastScan = 0, lastSuccess, failure, ack;
   let importAck, editAck, photos = [];
+  let audioParts = false, part;
   let dataVersion = 0, revision = 0, initialized = false;
   const status = () => failure || (lastSuccess ? 'Sincronizado a las ' + lastSuccess.toLocaleTimeString() : 'Conectando…');
   function paint() {
@@ -70,7 +101,8 @@ export function createMusicSync({ db, tracks, current, stats, execute, notify, d
       const plays = stats() ? await db.pendingPlays() : [];
       const body = { device: cfg.device, current: current(), control: cfg.control && !document.hidden,
         stats: stats(), plays, ack };
-      if (dataVersion >= 3) Object.assign(body, { albumPlayer:true, imports:!!cfg.imports && !document.hidden, importAck });
+      if (dataVersion >= 3) Object.assign(body, { albumPlayer:true, imports:!!cfg.imports && !document.hidden, importAck,
+        ...(audioParts && { audioParts:true }) });
       if (cfg.extended) Object.assign(body, { extended:true, write:!!cfg.write, queue:queue(), editAck, photos });
       let serialized;
       if (!lastScan || Date.now() - lastScan > 60000) {
@@ -98,11 +130,13 @@ export function createMusicSync({ db, tracks, current, stats, execute, notify, d
       // La entrega de un audio grande (base64) puede tardar más que la propia petición.
       bodyTimer = setTimeout(() => request.abort(), 90000);
       if (!response.ok) {
-        if (response.status === 400 && dataVersion) { dataVersion = 0; lastScan = 0; }
+        if (response.status === 400 && dataVersion) { dataVersion = 0; audioParts = false; lastScan = 0; }
         throw new Error(String(response.status));
       }
       const data = await response.json();
+      clearTimeout(bodyTimer);
       if (config !== cfg) return;
+      audioParts = data.audioParts === true;
       const version = data.protocol >= 4 ? 4 : data.protocol >= 3 ? 3 : 0;
       const received = new Set(data.received);
       await db.ackPlays(plays.filter(e => received.has(e.event)).map(e => e.event));
@@ -121,14 +155,28 @@ export function createMusicSync({ db, tracks, current, stats, execute, notify, d
       importAck = undefined;
       if (data.delivery && cfg.imports && !document.hidden) {
         const delivery = data.delivery;
-        let ok = false;
-        try { ok = await receive(delivery, () => cfg === config && cfg.imports && !document.hidden); }
-        catch { notify('No se pudo importar la pista de ISyTube.'); }
+        const allowed = () => cfg === config && cfg.imports && !document.hidden;
+        let ok = false, later = false;
+        try {
+          if (delivery.bytes && !delivery.audio) {
+            if (part?.id !== delivery.id) part = { id:delivery.id, chunks:[], size:0 };
+            try { delivery.blob = await fetchAudio({ url:cfg.url, headers:{ Authorization:'Bearer ' + cfg.key }, delivery, part, allowed, signal:request.signal }); }
+            catch { later = true; }
+          }
+          if (!later) {
+            ok = await receive(delivery, allowed);
+            if (ok || allowed()) part = undefined;
+          }
+        } catch { part = undefined; notify('No se pudo importar la pista de ISyTube.'); }
         if (config !== cfg) return;
-        importAck = { id:delivery.id, ok:!!ok };
-        lastCatalog = undefined;
-        lastScan = 0;
-        delay = 0;
+        // Un corte o salir de la app no es un rechazo: la PC la conserva y se sigue en la próxima sincronización.
+        if (later || (!ok && !allowed())) delay = 20000;
+        else {
+          importAck = { id:delivery.id, ok:!!ok };
+          lastCatalog = undefined;
+          lastScan = 0;
+          delay = 0;
+        }
       }
       if (cfg.extended && cfg.write && data.edit) {
         let ok = false;
@@ -180,9 +228,9 @@ export function createMusicSync({ db, tracks, current, stats, execute, notify, d
   async function change(next) {
     if (next) await db.put('kv', next, settingsKey);
     else await db.dropMusicSync();
-    if (!next || next.url !== config?.url) dataVersion = 0;
+    if (!next || next.url !== config?.url) { dataVersion = 0; audioParts = false; }
     config = next;
-    importAck = undefined; editAck = undefined; photos = [];
+    importAck = undefined; editAck = undefined; photos = []; part = undefined;
     pending?.abort();
     lastCatalog = lastSuccess = ack = undefined;
     failure = '';
