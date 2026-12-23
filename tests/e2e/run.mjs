@@ -463,7 +463,8 @@ try {
   await tab('library');
 
   // ---------- 5b. Constelación sonora 3D (Discovery) ----------
-  await tab('chat'); await page.click('.chat-model'); await page.click('#music-chat [data-tab-jump=discovery]'); await settle(900);
+  // Aquí suena música: arriba está el minirreproductor y las opciones se abren desde Conversaciones.
+  await tab('chat'); await page.click('#music-chat [aria-label=Conversaciones]'); await page.click('#music-chat dialog >> text=Opciones del chat'); await page.click('#music-chat [data-tab-jump=discovery]'); await settle(900);
   await page.locator('.c3d-canvas').scrollIntoViewIfNeeded(); await settle(500);
   const C3 = await dbg(() => ISyMusicDebug.visual().constellation);
   check('Discovery monta la constelación 3D (lienzo vivo, núcleo + capas reales)', C3 && C3.nodes >= 3 && C3.edges >= 2 && C3.frames > 3, JSON.stringify(C3));
