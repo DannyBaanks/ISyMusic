@@ -16,6 +16,50 @@ const press = (text,fn,name) => {
   return b;
 };
 
+// Any other view of the ISyMCP player: what Sol showed, playable from this device.
+const views = {player:'Reproductor',library:'Biblioteca',queue:'Cola',favorites:'Favoritos',today:'Escuchado hoy',
+  missing:'Fichas incompletas',dj:'Para mezclar',review:'Cambios propuestos'};
+const fields = {title:'Título',artist:'Artista',album:'Álbum',date:'Fecha',genre:'Género',remix:'Remix',
+  collaborators:'Colaboradores',mood:'Ambiente',energy:'Energía',cover:'Portada'};
+const outcome = {preview:'Todavía no se aplica nada. Confírmalo en la tarjeta de ChatGPT.',pending:'Esperando a que tu iPhone lo aplique.',
+  applied:'Aplicado en tu biblioteca.',reverted:'Cambio revertido.',expired:'La propuesta caducó sin aplicarse.',conflict:'No se aplicó: la canción cambió mientras tanto.'};
+export function viewCard(card, player, trackRow, open) {
+  const box = make('section','','chat-album chat-view');
+  const head = make('header'), info = make('div'), list = make('div');
+  const total = card.total ?? card.items.length;
+  info.append(make('b',(views[card.tab] || 'ISyMusic')+(card.query ? ' · '+card.query : '')));
+  if (card.tab!=='player') info.append(make('small',total===1 ? '1 canción' : total+' canciones'));
+  head.append(info);
+  for (const t of card.items) {
+    const song = player.list().find(s=>s.id===t.trackId);
+    let row = song && trackRow(song);
+    if (!row) {
+      const text = make('div');
+      row = make('div','','track');
+      text.append(make('b',t.title),make('small',t.artist));
+      row.append(text);
+    }
+    list.append(row);
+    if (!t.changes) continue;
+    const changes = make('dl','','changes');
+    for (const {field,before,after} of t.changes) {
+      const line = make('div'), value = make('dd');
+      if (before) value.append(make('del',before),' ');
+      value.append(make('ins',after));
+      line.append(make('dt',fields[field] || field),value);
+      changes.append(line);
+    }
+    list.append(changes);
+  }
+  box.append(head,list);
+  if (!card.items.length) box.append(make('small',card.tab==='player' ? 'No había ninguna canción activa.' : 'No había canciones en esta vista.'));
+  else if (total>card.items.length) box.append(make('small','Y '+(total-card.items.length)+' más.'));
+  if (outcome[card.status]) box.append(make('small',outcome[card.status]));
+  if (card.status==='preview' && open) box.append(open);
+  player.hydrate(list);
+  return box;
+}
+
 export function albumCard(card, player, trackRow, signal) {
   const box = make('section','','chat-album');
   const head = make('header'), info = make('div');

@@ -19,6 +19,14 @@ export async function testParser(page, check) {
       nested: html('- A', '  - B', '    - C', '  - D', '- E'),
       mixed: html('1. A', '   - B', '   - C', '2. D', '\t- E'),
       flat: html('- A', '- B', '', '1. C', '2. D'),
+      facts: html('- **BPM:** 90', '- **Estado:** En *pausa*.'),
+      states: html('- 🟢 Lista', '- 🟡 Pendiente', '- [ ] Falta'),
+      mixedItems: html('- **BPM:** 90', '- Otra cosa'),
+      live: answer('- **Uno:** 1\n- **Dos:** 2\n- **Tr', true).innerHTML,
+      song: html('Va 🎵 **Uno (a) — Dos**'),
+      quote: html('> a', '> b', 'c'),
+      cite: html('Mucha personalidad. Otra frase. Tenement TV+1'),
+      bare: html('Ve https://www.example.org/a_b.'),
       unsafe: answer('- a\n  - [x](javascript:alert(1)) <img src=x>').querySelectorAll('a,img').length,
     };
   });
@@ -26,17 +34,59 @@ export async function testParser(page, check) {
     hrefs: 'https://es.wikipedia.org/wiki/Queen_(banda) https://example.org/a',
     text: 'Ver Queen (y otro).',
     pick: 'https://example.org/T_(x)',
-    code: '<ul><li>Uno</li></ul><pre>if (a) {\n  b();\n}</pre><p>Después</p>',
+    code: '<ul><li>Uno</li></ul><pre data-lang="js">if (a) {\n  b();\n}</pre><p>Después</p>',
     longFence: '<pre>```\nx</pre><p>Fin</p>',
     rule: '<p>Antes</p><hr><p>Después</p><hr><hr>',
     nested: '<ul><li>A<ul><li>B<ul><li>C</li></ul></li><li>D</li></ul></li><li>E</li></ul>',
     mixed: '<ol><li value="1">A<ul><li>B</li><li>C</li></ul></li><li value="2">D<ul><li>E</li></ul></li></ol>',
     flat: '<ul><li>A</li><li>B</li></ul><ol><li value="1">C</li><li value="2">D</li></ol>',
+    facts: '<dl class="answer-facts"><div><dt>BPM</dt><dd>90</dd></div><div><dt>Estado</dt><dd>En <em>pausa</em></dd></div></dl>',
+    states: '<ul class="answer-status"><li data-state="found"><span>Lista</span></li><li data-state="review"><span>Pendiente</span></li><li data-state="idle"><span>Falta</span></li></ul>',
+    mixedItems: '<ul><li><strong>BPM:</strong> 90</li><li>Otra cosa</li></ul>',
+    live: '<dl class="answer-facts"><div><dt>Uno</dt><dd>1</dd></div><div><dt>Dos</dt><dd>2</dd></div></dl>',
+    song: '<p>Va</p><section class="answer-song"><b>Uno (a)</b><small>Dos</small></section>',
+    quote: '<blockquote><p>a</p><p>b</p></blockquote><p>c</p>',
+    cite: '<p>Mucha personalidad. Otra frase. <span class="answer-source">Tenement TV+1</span></p>',
+    bare: '<p>Ve <a href="https://www.example.org/a_b" rel="noopener noreferrer" target="_blank">example.org/a_b</a>.</p>',
     unsafe: 0,
   };
   for (const [k, label] of Object.entries({ hrefs: 'enlaces con paréntesis', text: 'texto junto a enlaces', pick: 'enlace de recomendación con paréntesis',
     code: 'código con sangría', longFence: 'código que contiene comillas de código', rule: 'líneas separadoras', nested: 'sublistas', mixed: 'sublistas en lista numerada',
-    flat: 'listas simples', unsafe: 'sublistas sin HTML activo' })) check('Chat interpreta ' + label, r[k] === want[k], JSON.stringify(r[k]));
+    flat: 'listas simples', facts: 'fichas de datos', states: 'listas de estado', mixedItems: 'listas mixtas sin cambiarlas', live: 'fichas a medio llegar', song: 'el título de una canción', quote: 'citas de varias líneas', cite: 'fuentes sin enlace', bare: 'direcciones sueltas', unsafe: 'sublistas sin HTML activo' })) check('Chat interpreta ' + label, r[k] === want[k], JSON.stringify(r[k]));
+}
+
+export async function testCards(page, check) {
+  const r = await page.evaluate(async () => {
+    const { createChatPage } = await import('./chat.js');
+    const ok = (...t) => t.map((tool) => ({ tool, state: 'ok' }));
+    const view = (o) => ({ kind: 'view', tool: 'music_open_player', total: o.items.length, ...o });
+    const messages = [
+      { role: 'assistant', text: 'Cola', activity: ok('isymcp_ask', 'music_open_player'), card: view({ tab: 'queue', total: 9, items: [{ trackId: 'a', title: 'Mía', artist: 'X' }, { trackId: 'z', title: '<img src=x>', artist: 'Y' }] }) },
+      { role: 'assistant', text: 'Cambio', card: view({ tab: 'review', tool: 'music_preview_metadata', status: 'preview', items: [{ trackId: 'a', title: 'Mía', artist: 'X', changes: [{ field: 'genre', before: 'Pop', after: 'House' }] }] }) },
+      { role: 'assistant', text: 'Rara', card: { kind: 'futura', tool: 'isymcp_open_control_center' } },
+      { role: 'assistant', text: '🎵 **Mía — X**', activity: [...ok('library_query'), ...Array(5).fill(ok('music_import_status')[0])] },
+    ];
+    const songs = [{ id: 'a', title: 'Mía', artist: 'X' }];
+    const c = createChatPage({ list: () => songs, cur: () => null, norm: String, searchKey: String, playing: () => false, audio: new Audio(), coverHTML: () => '', hydrate: () => {}, linked: () => true,
+      request: async () => ({ state: 'connected', web: true, thread: { id: 'one', entries: [], url: 'https://chatgpt.com/c/x', messages } }) });
+    document.querySelector('#view').replaceChildren(c.root);
+    c.enter();
+    const all = (s) => [...c.root.querySelectorAll(s)];
+    for (let i = 0; all('.answer').length < 4 && i < 200; i++) await new Promise((f) => setTimeout(f, 25));
+    const [queue, review] = all('.chat-view'), icon = c.root.querySelector('.tool-step.mcp img');
+    await icon.decode();
+    const out = { queue: queue.textContent, review: review.textContent, plays: queue.querySelectorAll('.track-control').length, images: queue.querySelectorAll('img').length,
+      link: review.querySelector('a')?.href, other: c.root.querySelector('.card-elsewhere b')?.textContent, icon: icon.naturalWidth,
+      steps: [...all('.answer').at(-1).querySelectorAll('.tool-step')].map((x) => x.className + x.children[1].textContent).join('|'),
+      song: all('.answer').at(-1).querySelectorAll('.answer-song .track-control').length, rows: all('.answer').at(-1).querySelectorAll('.song-inline').length };
+    c.leave();
+    return out;
+  });
+  check('Chat muestra las demás vistas del reproductor y deja sonar lo que ya tienes', r.queue === 'Cola9 cancionesMíaX<img src=x>YY 7 más.' && r.plays === 1 && r.images === 0, JSON.stringify(r));
+  check('Chat muestra los cambios propuestos y dónde confirmarlos', /GéneroPop House/.test(r.review) && r.link === 'https://chatgpt.com/c/x', JSON.stringify(r));
+  check('Chat nombra una tarjeta que todavía no conoce', r.other === 'Centro de control', JSON.stringify(r));
+  check('las llamadas a ISyMCP llevan su ícono y las repetidas se juntan', r.icon === 96 && r.steps === 'tool-step musicLeer la ficha de la canción|tool-step mcpRevisar la descarga ×5', JSON.stringify(r));
+  check('Chat pone el reproductor en el título de la canción, una sola vez', r.song === 1 && r.rows === 1, JSON.stringify(r));
 }
 
 export async function testPendingScroll(page, check) {

@@ -4,7 +4,7 @@ import { testSettings } from './settings.mjs';
 // Salida: tests/e2e/out/ (capturas + results.json). Una prueba en Chromium NO equivale a un iPhone físico.
 import { testPairCamera } from './pair-qr.mjs';
 import { testAlbums, testDraft } from './albums.mjs';
-import { testParser, testPendingScroll, testChatAlbum, testShufflePlay, testDiscoveryConsent, testFaults, testAlbumCard } from './chat-fixes.mjs';
+import { testParser, testCards, testPendingScroll, testChatAlbum, testShufflePlay, testDiscoveryConsent, testFaults, testAlbumCard } from './chat-fixes.mjs';
 import { testRegressions } from './regressions.mjs';
 import { testQueueEdit } from './queue-edit.mjs';
 import { testDelivery } from './delivery.mjs';
@@ -353,7 +353,7 @@ try {
       await preview.evaluate(()=>JSON.stringify(window.chatCalls[0].song)===JSON.stringify({title:'Tono Medio',artist:'Prueba',album:'Disco'}) &&
         !window.chatCalls[1].song && window.chatCalls[1].threadId==='one' && !window.chatCalls[1].history.length));
     check('Chat aplica formato y evita HTML del modelo',await preview.locator('.answer li strong').count()===2 &&
-      await preview.locator('.answer img').count()===0);
+      await preview.locator('.answer img:not(.tool-brand img)').count()===0);
     check('Chat adapta tablas de Sol, totales y recomendaciones sin activar HTML ni comandos', await preview.evaluate(async()=>{
       const {answer}=await import('./answers.js');
       const node=answer([
@@ -384,6 +384,7 @@ try {
     await preview.waitForSelector('.chat-start');
     await testDraft(preview, check);
     await testParser(preview, check);
+    await testCards(preview, check);
     await testPendingScroll(preview, check);
     await testChatAlbum(preview, check);
     await testFaults(preview, check);
