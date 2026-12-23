@@ -32,7 +32,7 @@ try {
   page.on('pageerror', e=>errors.push(e.message));
   await page.route('**/*', r=>{
     const u = new URL(r.request().url());
-    if (u.origin === 'https://music.test' && ['/', '/answers.js', '/chat.js', '/app.css','/vendor/isymcp-album.html',
+    if (u.origin === 'https://music.test' && ['/', '/answers.js', '/chat.js', '/chat-fault.js', '/album-card.js', '/icons/isymcp.webp', '/app.css','/vendor/isymcp-album.html',
       '/db.js','/private-sync.js','/catalog-sync.js','/meta.js','/pair-camera.js'].includes(u.pathname))
       return r.fulfill({ path:resolve('../../web', u.pathname.slice(1) || 'index.html') });
     return r.abort();

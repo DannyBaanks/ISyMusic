@@ -4,7 +4,7 @@ import { testSettings } from './settings.mjs';
 // Salida: tests/e2e/out/ (capturas + results.json). Una prueba en Chromium NO equivale a un iPhone físico.
 import { testPairCamera } from './pair-qr.mjs';
 import { testAlbums, testDraft } from './albums.mjs';
-import { testParser, testPendingScroll, testChatAlbum, testShufflePlay, testDiscoveryConsent, testFaults, testAlbumCard } from './chat-fixes.mjs';
+import { testParser, testCards, testPendingScroll, testChatAlbum, testShufflePlay, testDiscoveryConsent, testFaults, testAlbumCard } from './chat-fixes.mjs';
 import { testRegressions } from './regressions.mjs';
 import { testQueueEdit } from './queue-edit.mjs';
 import { testDelivery } from './delivery.mjs';
@@ -210,10 +210,16 @@ try {
   const swY = await dbg(() => { const r = document.querySelector('.p-meta').getBoundingClientRect(); return r.top + r.height / 2; });
   // El gesto cuenta solo si dura menos de 800 ms (app.js). Con Humo por WebGL de software en CI el
   // navegador va lento y 6 pasos de arrastre podían pasar de ese límite; 2 bastan para medir dx.
-  await page.mouse.move(box.x + box.width * 0.97, swY); await page.mouse.down();
-  await page.mouse.move(box.x + box.width * 0.25, swY, { steps: 2 }); await page.mouse.up(); await settle(400);
+  // Si aun así la página lo midió más largo, no fue el gesto que se prueba: se repite, con tope.
+  await dbg(() => { const p = document.querySelector('#player'); p.addEventListener('pointerdown', () => { window.swDown = performance.now(); }, true); p.addEventListener('pointerup', () => { window.swMs = performance.now() - window.swDown; }, true); });
+  let swMs = [];
+  do {
+    await page.mouse.move(box.x + box.width * 0.97, swY); await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.25, swY, { steps: 2 }); await page.mouse.up(); await settle(400);
+    swMs.push(Math.round(await dbg(() => window.swMs)));
+  } while (swMs.at(-1) >= 800 && swMs.length < 4);
   const SW = await dbg(() => { const v = ISyMusicDebug.visual(); return { env: v.environment, origin: v.origin, cs: v.coverStats }; });
-  check('deslizar el fondo pasa al ambiente siguiente', SW.env === 'deep_space', JSON.stringify(SW.env));
+  check('deslizar el fondo pasa al ambiente siguiente', SW.env === 'deep_space', JSON.stringify({ env: SW.env, ms: swMs }));
   check('el escenario nace de la portada (origen y estadísticas de portada)', SW.origin && SW.origin[1] > 0.15 && SW.origin[1] < 0.6 && SW.cs && typeof SW.cs.lum === 'number', JSON.stringify(SW));
   await page.click('#player .p-mode'); await settle(300);
   await page.click('#player .p-env-dock [data-vis-env=liquid_crystal]'); await settle(200);
@@ -353,7 +359,7 @@ try {
       await preview.evaluate(()=>JSON.stringify(window.chatCalls[0].song)===JSON.stringify({title:'Tono Medio',artist:'Prueba',album:'Disco'}) &&
         !window.chatCalls[1].song && window.chatCalls[1].threadId==='one' && !window.chatCalls[1].history.length));
     check('Chat aplica formato y evita HTML del modelo',await preview.locator('.answer li strong').count()===2 &&
-      await preview.locator('.answer img').count()===0);
+      await preview.locator('.answer img:not(.tool-brand img)').count()===0);
     check('Chat adapta tablas de Sol, totales y recomendaciones sin activar HTML ni comandos', await preview.evaluate(async()=>{
       const {answer}=await import('./answers.js');
       const node=answer([
@@ -384,6 +390,7 @@ try {
     await preview.waitForSelector('.chat-start');
     await testDraft(preview, check);
     await testParser(preview, check);
+    await testCards(preview, check);
     await testPendingScroll(preview, check);
     await testChatAlbum(preview, check);
     await testFaults(preview, check);

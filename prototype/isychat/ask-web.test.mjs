@@ -244,3 +244,24 @@ test('a download card reaches the phone even when the message never mentions a c
   assert.equal(readCard(db,key,now+86400001*2),undefined);
   assert.equal(readCard(db,cardRequest().key),undefined);
 });
+test('other player views and reviews reach the phone with only what the card showed',()=>{
+  const db = new DatabaseSync(':memory:');
+  db.exec(`CREATE TABLE music_chat_cards(ref,scope,track,revision,digest,uri,tool,created);
+    CREATE TABLE music_albums(id,scope,data,jpeg,expires);CREATE TABLE music_suggestions(scope,track,revision,jpeg,expires);
+    CREATE TABLE music_tags(id,revision,body);CREATE TABLE tracks(id,title,artist);CREATE TABLE music_edits(id,status);`);
+  const now = Date.now(), uri = 'ui://isymcp/music-player-v3-1.html', items = [{trackId:'one',title:'Special',artist:'Airbird'}];
+  const save = (key,view,tool='music_open_player',from=uri)=>db.prepare('INSERT INTO music_chat_cards VALUES(?,?,?,?,?,?,?,?)')
+    .run(key,'PRIVATE',JSON.stringify(view),'','',from,tool,now);
+  const [queue,review,gone,foreign] = ['a','b','c','d'].map(c=>c.repeat(64));
+  save(queue,{tab:'queue',total:7,items});
+  assert.deepEqual(readCard(db,queue,now),{kind:'view',id:queue,tool:'music_open_player',tab:'queue',query:undefined,total:7,items});
+  assert.equal(readCard(db,queue,now+86400001),undefined);
+  db.exec("INSERT INTO music_edits VALUES('r','applied')");
+  save(review,{tab:'review',total:1,receipt:'r',items},'music_preview_metadata');
+  assert.equal(readCard(db,review,now).status,'applied');
+  assert(!('receipt' in readCard(db,review,now)));
+  save(gone,{tab:'review',total:1,receipt:'x',items},'music_preview_metadata');
+  assert.equal(readCard(db,gone,now).status,'expired');
+  save(foreign,{tab:'queue',total:1,items},'music_open_player','ui://otra');
+  assert.equal(readCard(db,foreign,now),undefined);
+});

@@ -8,13 +8,15 @@ function element(tag, text) {
 }
 // Links may contain balanced parentheses, as in Wikipedia titles.
 function inline(parent, text) {
-  const tokens = /\*\*([^*\n]+)\*\*|\x60([^\x60\n]+)\x60|\[([^\]\n]+)\]\((https:\/\/(?:[^\s()]|\((?:[^\s()]|\([^\s()]*\))*\))+)\)|\*([^*\n]+)\*/g;
+  const tokens = /\*\*([^*\n]+)\*\*|\x60([^\x60\n]+)\x60|\[([^\]\n]+)\]\((https:\/\/(?:[^\s()]|\((?:[^\s()]|\([^\s()]*\))*\))+)\)|\*([^*\n]+)\*|~~([^~\n]+)~~|(https:\/\/[^\s<>()[\]"'*\x60]*[^\s<>()[\]"'*\x60.,;:!?])/g;
   let start = 0;
   for (const match of text.matchAll(tokens)) {
-    const [raw, bold, code, label, href, italic] = match;
+    const [raw, bold, code, title, url, italic, struck, bare] = match;
+    const href = url || bare;
     parent.append(text.slice(start,match.index));
     if (href) {
-      const link = element('a',label);
+      const plain = bare?.replace(/^https:\/\/(www\.)?/,'').replace(/\/$/,'');
+      const link = element('a',title ?? (plain.length>42 ? plain.slice(0,41)+'…' : plain));
       link.href = href;
       link.rel = 'noopener noreferrer';
       link.target = '_blank';
@@ -23,10 +25,21 @@ function inline(parent, text) {
       const strong = element('strong');
       inline(strong,bold);
       parent.append(strong);
-    } else parent.append(element(code ? 'code' : 'em', code || italic));
+    } else parent.append(element(code ? 'code' : struck ? 'del' : 'em', code || struck || italic));
     start = match.index + raw.length;
   }
   parent.append(text.slice(start));
+}
+
+// The web bridge flattens a citation to its label and a count, with no link.
+const citation = /[.!?)] ([\p{Lu}\d](?:[\p{L}\d&'’ -]|\.(?=\S)){2,50}\+\d{1,2})$/u;
+function cited(parent, text) {
+  const label = citation.exec(text)?.[1];
+  inline(parent,label ? text.slice(0,-label.length) : text);
+  if (!label) return;
+  const source = element('span',label);
+  source.className = 'answer-source';
+  parent.append(source);
 }
 
 // Read cells without splitting code spans or escaped pipes. The web bridge can
@@ -52,6 +65,7 @@ function tableAt(lines, start) {
   const second = cells(lines[start+1]);
   if (head.length!==second.length) return;
   const markdown = second.every(c=>/^:?-{2,}:?$/.test(c));
+  const right = second.map(c=>markdown && /^-+:$/.test(c));
   const labels = head.map(h=>h.replaceAll('*','').toLowerCase());
   const music = head.length===3 && /^(canción|cancion|pista|título|tema|track|song)$/.test(labels[0]) &&
     /^(artista|artistas|artist)$/.test(labels[1]) && /biblioteca|disponible|estado|library|status|resultado/.test(labels[2]);
@@ -71,6 +85,7 @@ function tableAt(lines, start) {
   for (const value of head) {
     const th=element('th');
     th.scope='col';
+    if (right[header.cells.length]) th.className='number';
     inline(th,value);
     header.append(th);
   }
@@ -79,6 +94,7 @@ function tableAt(lines, start) {
     const tr=tbody.insertRow();
     row.forEach((value,j)=>{
       const td=tr.insertCell();
+      if (right[j]) td.className='number';
       const mark=music && j===2 && /^(❌|✅|✔️?|⚠️?)\s+(.+)$/u.exec(value);
       if (mark) {
         const status=element('span');
@@ -135,11 +151,77 @@ function recommendationAt(lines,start) {
   const name=element('strong'), artist=element('span'), note=element('p');
   inline(name,title[2]);
   inline(artist,title[3]);
-  inline(note,lines[description].trim());
+  cited(note,lines[description].trim());
   body.append(name,artist,note);
   inline(body,link);
   row.append(element('span',title[1].padStart(2,'0')),body);
   return {node:row,end};
+}
+
+const states = new Map([...'🟢✅☑✔'].map(c=>[c,'found']).concat([...'🟡🟠⚠⏳'].map(c=>[c,'review']),[...'🔴❌✖'].map(c=>[c,'missing']),[['⚪','idle']]));
+const stateOf = item => {
+  const [,mark,box,text] = /^(?:(🟢|✅|☑|✔|🟡|🟠|⚠|⏳|🔴|❌|✖|⚪)\ufe0f?|\[([ xX])\])\s+(\S.*)$/u.exec(item) || [];
+  return text && {state:mark ? states.get(mark) : box===' ' ? 'idle' : 'found',text};
+};
+const factOf = item => {
+  const [,strong,plain,value] = /^(?:\*\*([^*:]{2,34})(?::\*\*|\*\*:)|([^*:[\]|\x60]{2,30}):)\s+(\S.*)$/.exec(item) || [];
+  return value?.length<=110 && {label:strong ?? plain,strong:!!strong,value};
+};
+
+// Turn a flat list into a box only when every item has the same shape: a state
+// ("🟢 Listo") or a short label with its value ("**BPM:** 90").
+function boxAt(lines,start,live) {
+  const items=[];
+  let end=start;
+  for (let i=start;i<lines.length;i=nextLine(lines,i)) {
+    const item=/^[-*•] +(\S.*)$/.exec(lines[i].trimEnd())?.[1];
+    if (!item) {
+      if (/^\s+\S/.test(lines[i])) return; // It has sublists or continuation lines.
+      break;
+    }
+    items.push(item);
+    end=i++;
+  }
+  const kind=items.length>1 && (stateOf(items[0]) ? stateOf : factOf(items[0]) ? factOf : undefined);
+  if (!kind) return;
+  const read=items.map(kind);
+  // While it arrives, the last item may be half written. Leave it out for now.
+  if (live && end===lines.length-1 && !read.at(-1) && read.length>2) read.pop();
+  if (!read.every(Boolean) || kind===factOf && read.length<3 && !read.every(f=>f.strong)) return;
+  if (kind===stateOf) {
+    const list=element('ul');
+    list.className='answer-status';
+    for (const {state,text} of read) {
+      const li=element('li'), body=element('span');
+      li.dataset.state=state;
+      cited(body,text);
+      li.append(body);
+      list.append(li);
+    }
+    return {node:list,end};
+  }
+  const facts=element('dl');
+  facts.className='answer-facts';
+  for (const {label,value} of read) {
+    const row=element('div'), dd=element('dd');
+    if (value.replace(/[*\x60]/g,'').length>24) row.className='wide';
+    cited(dd,value.replace(/\.$/,''));
+    row.append(element('dt',label),dd);
+    facts.append(row);
+  }
+  return {node:facts,end};
+}
+
+// Sol opens with "🎵 **Canción — Artista**", sometimes after a short remark.
+function songAt(lines,start) {
+  const match=/^(?:#{1,6} )?([^*]*?)\s*(🎵|🎧|🎶)?\s*\*\*([^*]+?) [—–] ([^*]+)\*\*[.:]?$/u.exec(lines[start].trim());
+  if (!match) return;
+  const [,lead,mark,title,artist]=match;
+  if (!mark && (lead || !/^[-*•] /.test(lines[nextLine(lines,start+1)]?.trim() ?? ''))) return;
+  const node=element('section');
+  node.className='answer-song';
+  node.append(element('b',title),element('small',artist));
+  return {node,end:start,lead};
 }
 
 // Pick the list for an item. `lists` holds the open lists, outermost first.
@@ -157,7 +239,7 @@ function listFor(body, lists, tag, indent) {
   return node;
 }
 
-export function answer(text) {
+export function answer(text, live) {
   const body = element('article');
   body.className = 'answer';
   const lines = text.replaceAll('\r','').split('\n');
@@ -165,13 +247,15 @@ export function answer(text) {
   for (let i=0; i<lines.length; i++) {
     const line = lines[i].trim();
     if (!line) continue;
-    const fence = /^(`{3,})[^`]*$/.exec(line)?.[1];
+    const [,fence,lang] = /^(`{3,})\s*([\w+#.-]*)[^`]*$/.exec(line) || [];
     if (fence) {
       const code = [], indent = lines[i].search(/\S/);
       const closes = s => /^`+$/.test(s) && s.length>=fence.length;
       while (++i < lines.length && !closes(lines[i].trim()))
         code.push(lines[i].slice(Math.min(indent,Math.max(0,lines[i].search(/\S|$/)))));
-      body.append(element('pre',code.join('\n')));
+      const pre = element('pre',code.join('\n'));
+      if (lang) pre.dataset.lang = lang.slice(0,20);
+      body.append(pre);
       continue;
     }
     if (/^([-*_])(?: ?\1){2,}$/.test(line)) {
@@ -179,9 +263,19 @@ export function answer(text) {
       continue;
     }
     const block = (line.includes('|') && tableAt(lines,i)) ||
-      (line.startsWith('**') && recommendationAt(lines,i)) || countsAt(lines,i);
+      (line.startsWith('**') && recommendationAt(lines,i)) || countsAt(lines,i) ||
+      (line.includes('**') && songAt(lines,i)) || (/^[-*•] /.test(lines[i]) && boxAt(lines,i,live));
     if (block) {
-      body.append(block.node);
+      if (block.lead) {
+        const lead = element('p');
+        inline(lead,block.lead);
+        body.append(lead);
+      }
+      if (block.node.className==='answer-pick') {
+        if (body.lastElementChild?.className!=='answer-picks') body.append(element('div'));
+        body.lastElementChild.className = 'answer-picks';
+        body.lastElementChild.append(block.node);
+      } else body.append(block.node);
       i=block.end;
     } else if (/^[-*•] |^\d+[.)] /.test(line)) {
       const tag = /^\d/.test(line) ? 'ol' : 'ul';
@@ -189,18 +283,17 @@ export function answer(text) {
       const list = listFor(body,lists,tag,indent);
       const li = element('li');
       if (tag==='ol') li.value=parseInt(line,10);
-      inline(li,line.replace(/^([-*•]|\d+[.)])\s+/,''));
+      cited(li,line.replace(/^([-*•]|\d+[.)])\s+/,''));
       list.append(li);
     } else {
-      const node = element(/^#{1,6} /.test(line) ? 'h3' : line.startsWith('> ') ? 'blockquote' : 'p');
-      // A flattened citation has a label but no link. Preserve it as text.
-      const citation = node.localName==='p' && /[.!?] ([\p{Lu}][\p{L}\d.-]{2,40}\+\d{1,2})$/u.exec(line);
-      const content = citation ? line.slice(0,-citation[1].length) : line;
-      inline(node,content.replace(/^(#{1,6}|>) /,''));
-      if (citation) {
-        const label=element('span',citation[1]);
-        label.className='answer-source';
-        node.append(label);
+      const quote = /^>\s?/.test(line);
+      const node = element(/^#{1,2} /.test(line) ? 'h3' : /^#{3,6} /.test(line) ? 'h4' : 'p');
+      cited(node,line.replace(/^(#{1,6} |>\s?)/,''));
+      if (quote) {
+        // Consecutive quoted lines are one quotation.
+        if (body.lastElementChild?.localName!=='blockquote' || !lines[i-1]?.trim().startsWith('>')) body.append(element('blockquote'));
+        if (node.hasChildNodes()) body.lastElementChild.append(node);
+        continue;
       }
       body.append(node);
     }
@@ -213,7 +306,10 @@ export function matchingSong(text, player) {
   const heading = text.split('\n',1)[0];
   const split = heading.replace(/^(?:#{1,6}\s+)?(?:🎵|🎧)\s*/u,'').replace(/[*`]/g,'').split(/\s+[–—-]\s+/);
   if (split.length !== 2) return;
-  const [title, artist] = split.map(player.norm);
+  return localSong(...split,player);
+}
+export function localSong(name, by, player) {
+  const [title, artist] = [name,by].map(player.norm);
   if (!title || !artist) return;
   const matches = player.list().filter(t=>player.norm(t.title) === title && player.norm(t.artist) === artist);
   return matches.length === 1 ? matches[0] : undefined;

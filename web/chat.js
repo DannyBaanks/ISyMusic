@@ -1,6 +1,6 @@
 import {diagnose} from './chat-fault.js';
-import {albumCard} from './album-card.js';
-import {answer, matchingSong, showAlbum, showCover} from './answers.js';
+import {albumCard, viewCard} from './album-card.js';
+import {answer, localSong, matchingSong, showAlbum, showCover} from './answers.js';
 
 const icon = paths => '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+paths+'"/></svg>';
 const solid = paths => icon(paths).replace('<path','<path fill="currentColor"');
@@ -12,28 +12,73 @@ const activityLabels = new Map([
   ['isymcp_ask','Consultar a Sol'],
   ['music_attachment','Ficha de canción adjunta'],
   ['library_query','Leer la ficha de la canción'],
-  ['music_get_currently_playing','Consultar reproducción'],
+  ['music_get_currently_playing','Ver qué está sonando'],
+  ['music_library','Buscar en tu biblioteca'],
+  ['music_metadata','Leer fichas de canciones'],
   ['music_match_tracks','Preparar álbum'],
+  ['music_import_status','Revisar la descarga'],
   ['music_suggest_cover','Preparar portada'],
   ['music_open_player','Abrir reproductor'],
-  ['music_cover_preview','Revisar portada'],
+  ['music_preview_metadata','Proponer cambios de ficha'],
   ['music_play_track','Reproducir canción'],
+  ['music_control','Controlar la reproducción'],
   ['music_get_devices','Consultar dispositivos'],
   ['music_dj_generate_set','Preparar mezcla'],
+  ['tube_resolve_source','Buscar versiones'],
+  ['isymcp_find_files','Buscar archivos'],
+  ['isymcp_file_page','Buscar archivos'],
+  ['isymcp_file_preview','Leer un archivo'],
+  ['isymcp_read_selection','Leer el fragmento elegido'],
+  ['isymcp_open_editing_folder','Abrir carpeta de edición'],
+  ['isymcp_save_to_editing','Guardar en edición'],
+  ['isymcp_read_edit_selection','Ver la selección de edición'],
+  ['isymcp_open_video_demo','Explorar fotogramas'],
+  ['isymcp_read_video_selection','Ver los fotogramas elegidos'],
+  ['isymcp_open_control_center','Abrir el centro de control'],
+  ['isymcp_get_overview','Revisar el estado de la computadora'],
+  ['shell_exec','Ejecutar un comando'],
 ]);
-const cardTools = new Set(['music_match_tracks','music_suggest_cover','music_open_player','music_preview_metadata']);
-const musicMark = icon('M9 17V5l11-2v12M9 8l11-2M9 17a3.5 2.8 0 1 1-7 0 3.5 2.8 0 1 1 7 0M20 15a3.5 2.8 0 1 1-7 0 3.5 2.8 0 1 1 7 0');
-const mcpMark = icon('M4 12 3 3l6 4h6l6-4-1 9q0 4-8 4t-8-4M8 11h1m6 0h1M12 16v3H7m5 0h5M4 19h1m14 0h1');
+// Other ISyMCP tools are named by family. The exact name stays in the tooltip.
+const families = [[/^iphone_/,'Usar el iPhone'],[/^github_/,'Consultar GitHub'],[/^memory_/,'Consultar la memoria'],
+  [/^(media|video|audio)_/,'Revisar audio y video'],[/^(comfyui|creative)_/,'Crear una imagen'],[/^figma_/,'Trabajar en Figma'],
+  [/^codex_/,'Trabajar con Codex'],[/^tablero_/,'Consultar el tablero'],[/^disk_/,'Consultar el disco']];
+const labelOf = tool => activityLabels.get(tool) || families.find(([name])=>name.test(tool))?.[1] ||
+  tool.replace(/^(music_|isymcp_)/,'').replaceAll('_',' ');
+// Every ISyMCP tool that opens a ui:// card in ChatGPT, by the name of its card.
+const cardTools = new Map([
+  ['music_match_tracks','Álbum'],
+  ['music_suggest_cover','Portada propuesta'],
+  ['music_open_player','Reproductor de ISyMusic'],
+  ['music_preview_metadata','Cambios propuestos'],
+  ['isymcp_find_files','Archivos de tu computadora'],
+  ['isymcp_open_editing_folder','Carpeta de edición'],
+  ['isymcp_save_to_editing','Carpeta de edición'],
+  ['isymcp_open_video_demo','Fotogramas de Altura'],
+  ['isymcp_open_control_center','Centro de control'],
+]);
+const musicMark = '<img src="icons/icon.svg" alt="">';
+const mcpMark = '<img src="icons/isymcp.webp" alt="">';
 const check = icon('M5 12l4 4L19 6');
 
-function activityRow({tool,state}) {
+// Repeated calls, such as following a download, share one row with a count.
+function grouped(items) {
+  const rows = [];
+  for (const {tool,state} of items) {
+    const same = rows.find(r=>labelOf(r.tool)===labelOf(tool) && r.state===state);
+    if (same) same.count++;
+    else rows.push({tool,state,count:1});
+  }
+  return rows;
+}
+function activityRow({tool,state,count}) {
   const row = document.createElement('div');
-  const music = tool === 'library_query' || tool.startsWith('music_');
+  // ISyMusic reads its own song sheet. Everything else goes through ISyMCP.
+  const music = tool === 'library_query' || tool === 'music_attachment';
   row.className = 'tool-step ' + (music?'music':'mcp');
   row.dataset.state = state;
   row.innerHTML = '<span class="tool-brand">'+(music?musicMark:mcpMark)+
     (music?'ISyMusic':'ISyMCP')+'</span><span></span><i></i>';
-  row.children[1].textContent = activityLabels.get(tool) || tool.replace(/^(music_|isymcp_)/,'').replaceAll('_',' ');
+  row.children[1].textContent = labelOf(tool)+(count>1 ? ' ×'+count : '');
   row.title = tool;
   const mark = row.lastElementChild;
   mark.setAttribute('aria-label',state==='ok'?'Listo':state==='running'?'En curso':'Falló');
@@ -47,7 +92,7 @@ function activityLog(items) {
   details.className = 'chat-activity';
   const summary = document.createElement('summary');
   const brands = new Set();
-  for (const item of items) {
+  for (const item of grouped(items)) {
     const row = activityRow(item);
     const label = row.firstElementChild;
     if (!brands.has(label.textContent)) {
@@ -87,14 +132,14 @@ function liveReply(log) {
     const items = [...direct,...reported];
     const signature = JSON.stringify(items);
     if (signature!==lastSteps) {
-      steps.replaceChildren(...items.map(activityRow));
+      steps.replaceChildren(...grouped(items).map(activityRow));
       lastSteps = signature;
     }
     if (event.phase==='thinking') waiting.lastElementChild.textContent='Pensando';
     if (typeof event.text==='string' && event.text && event.text!==lastText) {
       lastText = event.text;
       waiting.hidden = true;
-      copy.replaceChildren(answer(lastText));
+      copy.replaceChildren(answer(lastText,true));
     }
     if (follow) log.scrollTop = log.scrollHeight;
   }
@@ -320,7 +365,9 @@ export function createChatPage(player) {
     }
     if (card.kind==='album') return albumCard(card,
       {...player,hydrate:node=>{player.hydrate(node);paint();}},trackRow,cardLife.signal);
-    if (card.uri!=='ui://isymcp/music-player-v3-1.html' || !card.jpeg?.startsWith('/9j/')) return '';
+    if (card.kind==='view') return viewCard(card,
+      {...player,hydrate:node=>{player.hydrate(node);paint();}},trackRow,chatLink());
+    if (card.uri!=='ui://isymcp/music-player-v3-1.html' || !card.jpeg?.startsWith('/9j/')) return elsewhere(card.tool);
     const art = document.createElement('div');
     showCover(art,card,cardLife.signal);
     box.append(art,feedback);
@@ -350,20 +397,26 @@ export function createChatPage(player) {
     }
     return box;
   }
+  function chatLink() {
+    if (!/^https:\/\/chatgpt\.com\/c\/[a-zA-Z0-9_-]+$/.test(thread?.url)) return;
+    const go = document.createElement('a');
+    go.textContent = 'Verla en ChatGPT';
+    go.href = thread.url;
+    go.target = '_blank';
+    go.rel = 'noopener noreferrer';
+    return go;
+  }
   // Say so when Sol opened a card that this page did not receive or cannot show.
-  function elsewhere() {
-    const line = document.createElement('small');
-    line.className = 'card-elsewhere';
-    line.textContent = 'Sol abrió una tarjeta que no se puede mostrar aquí. ';
-    if (/^https:\/\/chatgpt\.com\/c\/[a-zA-Z0-9_-]+$/.test(thread?.url)) {
-      const go = document.createElement('a');
-      go.textContent = 'Verla en ChatGPT';
-      go.href = thread.url;
-      go.target = '_blank';
-      go.rel = 'noopener noreferrer';
-      line.append(go);
-    }
-    return line;
+  function elsewhere(tool) {
+    const box = document.createElement('section'), info = document.createElement('div');
+    const name = document.createElement('b'), line = document.createElement('small');
+    box.className = 'card-elsewhere';
+    box.innerHTML = mcpMark;
+    name.textContent = cardTools.get(tool) || 'Tarjeta de ISyMCP';
+    line.textContent = 'Sol abrió esta tarjeta en ChatGPT.';
+    info.append(name,line);
+    box.append(info,chatLink() ?? '');
+    return box;
   }
   function message({role,text,activity,card,retryCover}) {
     if (role === 'user') {
@@ -375,7 +428,27 @@ export function createChatPage(player) {
       const node = answer(text);
       if (activity?.length) node.prepend(activityLog(activity));
       if (card) node.append(coverView(card));
-      else if (!retryCover && activity?.some(t=>t.state==='ok' && cardTools.has(t.tool))) node.append(elsewhere());
+      else if (!retryCover) {
+        const opened = activity?.findLast(t=>t.state==='ok' && cardTools.has(t.tool));
+        if (opened) node.append(elsewhere(opened.tool));
+      }
+      if (card) node.classList.add('with-card');
+      for (const pre of node.querySelectorAll('pre')) {
+        const box = document.createElement('div'), copyCode = button('Copiar',async()=>{
+          try { await navigator.clipboard.writeText(pre.textContent); copyCode.textContent='Copiado'; }
+          catch { note.textContent='Selecciona el código para copiarlo.'; }
+        });
+        box.className = 'answer-code';
+        pre.replaceWith(box);
+        box.append(pre.dataset.lang || 'Código',copyCode,pre);
+      }
+      let playable = false;
+      for (const named of card ? [] : node.querySelectorAll('.answer-song')) {
+        const song = localSong(named.children[0].textContent,named.children[1].textContent,player);
+        if (!song) continue;
+        named.replaceChildren(trackRow(song));
+        playable = true;
+      }
       if (retryCover) {
         const candidates = player.list().filter(t=>t.title===retryCover.title && t.artist===retryCover.artist);
         if (candidates.length===1 && !candidates[0].hasCover) {
@@ -394,7 +467,7 @@ export function createChatPage(player) {
           node.append(retry);
         }
       }
-      const match = !card && matchingSong(text,player);
+      const match = !card && !playable && matchingSong(text,player);
       if (match) node.append(trackRow(match));
       const copy = button('',async()=>{
         try { await navigator.clipboard.writeText(text); note.textContent='Respuesta copiada.'; }
