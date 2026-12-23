@@ -75,6 +75,7 @@ export async function testCards(page, check) {
     for (let i = 0; all('.answer').length < 4 && i < 200; i++) await new Promise((f) => setTimeout(f, 25));
     const [queue, review] = all('.chat-view'), icon = c.root.querySelector('.tool-step.mcp img');
     await icon.decode();
+    await c.root.querySelector('.tool-step.music img').decode();
     const out = { queue: queue.textContent, review: review.textContent, plays: queue.querySelectorAll('.track-control').length, images: queue.querySelectorAll('img').length,
       link: review.querySelector('a')?.href, other: c.root.querySelector('.card-elsewhere b')?.textContent, icon: icon.naturalWidth,
       steps: [...all('.answer').at(-1).querySelectorAll('.tool-step')].map((x) => x.className + x.children[1].textContent).join('|'),

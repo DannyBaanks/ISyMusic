@@ -56,7 +56,7 @@ const cardTools = new Map([
   ['isymcp_open_video_demo','Fotogramas de Altura'],
   ['isymcp_open_control_center','Centro de control'],
 ]);
-const musicMark = icon('M9 17V5l11-2v12M9 8l11-2M9 17a3.5 2.8 0 1 1-7 0 3.5 2.8 0 1 1 7 0M20 15a3.5 2.8 0 1 1-7 0 3.5 2.8 0 1 1 7 0');
+const musicMark = '<img src="icons/icon.svg" alt="">';
 const mcpMark = '<img src="icons/isymcp.webp" alt="">';
 const check = icon('M5 12l4 4L19 6');
 
