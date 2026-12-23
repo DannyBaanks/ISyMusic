@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { queueInsert, fisherYates, queueShuffleToggle, queueRemoveTrack, restoreQueueState } from '../web/queue-ops.js';
+import { queueInsert, fisherYates, queueShuffleToggle, queueRemoveTrack, restoreQueueState, queueMove, queueDrop } from '../web/queue-ops.js';
 import { createLoader } from '../web/playback.js';
 
 test('D02: queueRemoveTrack ajusta qi al borrar antes del índice actual y limpia referencias', () => {
@@ -170,4 +170,23 @@ test('app.js guarda origQueue y restaura la cola con restoreQueueState', () => {
   assert.match(src, /origQueue: S\.shuffle \? S\.origQueue/);
   assert.match(src, /restoreQueueState\(st, \(id\) => S\.tracks\.has\(id\)\)/);
   assert.doesNotMatch(src, /S\.qi = Math\.min\(st\.qi/);
+});
+
+test('editar la cola: mover y quitar solo tocan lo que falta por sonar', () => {
+  const q = ['a', 'b', 'c', 'd', 'e'];
+  assert.deepEqual(queueMove(q, 1, 4, 2), ['a', 'b', 'e', 'c', 'd']);
+  assert.deepEqual(queueMove(q, 1, 2, 4), ['a', 'b', 'd', 'e', 'c']);
+  assert.deepEqual(queueMove(q, 1, 3, 0), ['a', 'b', 'd', 'c', 'e'], 'no pasa por encima de la que suena');
+  assert.deepEqual(queueMove(q, 1, 1, 3), q, 'la que suena no se mueve');
+  assert.deepEqual(queueMove(q, 1, 9, 2), q);
+  assert.deepEqual(q, ['a', 'b', 'c', 'd', 'e'], 'no muta la entrada');
+  const r = queueDrop({ queue: q, qi: 1, origQueue: ['e', 'd', 'c', 'b', 'a'] }, 3);
+  assert.deepEqual(r, { queue: ['a', 'b', 'c', 'e'], origQueue: ['e', 'c', 'b', 'a'] });
+  assert.deepEqual(queueDrop({ queue: q, qi: 1, origQueue: q }, 1).queue, q, 'la que suena no se quita');
+  // Lo quitado con el aleatorio puesto no vuelve al apagarlo.
+  const off = queueShuffleToggle({ queue: r.queue, qi: 1, origQueue: r.origQueue, shuffle: true });
+  assert.deepEqual(off.queue, ['e', 'c', 'b', 'a']);
+  assert.equal(off.queue[off.qi], 'b');
+  // Una canción repetida: se va solo la que se tocó.
+  assert.deepEqual(queueDrop({ queue: ['a', 'b', 'a', 'b'], qi: 0, origQueue: ['a', 'b', 'a', 'b'] }, 3).queue, ['a', 'b', 'a']);
 });

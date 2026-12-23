@@ -16,6 +16,24 @@ export function queueInsert(queue, qi, ids, where) {
   return { queue: q, qi: nqi };
 }
 
+/** Mueve la canción de `from` a `to` dentro de lo que falta por sonar. La que suena y las anteriores no se tocan. */
+export function queueMove(queue, qi, from, to) {
+  const min = qi + 1, max = queue.length - 1;
+  if (!Number.isInteger(from) || !Number.isInteger(to) || from < min || from > max) return queue.slice();
+  const out = queue.slice(), [id] = out.splice(from, 1);
+  out.splice(Math.max(min, Math.min(max, to)), 0, id);
+  return out;
+}
+
+/** Quita de la cola la posición `at` (solo lo que falta por sonar). También sale del orden sin aleatorio, para que no vuelva. */
+export function queueDrop({ queue, qi, origQueue }, at) {
+  const orig = Array.isArray(origQueue) ? origQueue.slice() : [];
+  if (!Number.isInteger(at) || at <= qi || at >= queue.length) return { queue: queue.slice(), origQueue: orig };
+  const i = orig.lastIndexOf(queue[at]);
+  if (i >= 0) orig.splice(i, 1);
+  return { queue: queue.filter((_, k) => k !== at), origQueue: orig };
+}
+
 /** Mezcla insesgada Fisher-Yates (devuelve copia nueva). */
 export function fisherYates(arr, rand = Math.random) {
   const out = arr.slice();
