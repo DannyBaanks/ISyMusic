@@ -64,6 +64,7 @@ export function createMusicSync({ db, tracks, current, stats, execute, notify, d
     const request = new AbortController();
     pending = request;
     const timeout = setTimeout(() => request.abort(), 12000);
+    let bodyTimer;
     let delay = (cfg.control || cfg.write || cfg.imports) && !document.hidden ? 3000 : 9000;
     try {
       const plays = stats() ? await db.pendingPlays() : [];
@@ -93,6 +94,9 @@ export function createMusicSync({ db, tracks, current, stats, execute, notify, d
         headers: { Authorization: 'Bearer ' + cfg.key, 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
       });
+      clearTimeout(timeout);
+      // La entrega de un audio grande (base64) puede tardar más que la propia petición.
+      bodyTimer = setTimeout(() => request.abort(), 90000);
       if (!response.ok) {
         if (response.status === 400 && dataVersion) { dataVersion = 0; lastScan = 0; }
         throw new Error(String(response.status));
@@ -167,6 +171,7 @@ export function createMusicSync({ db, tracks, current, stats, execute, notify, d
       delay = 20000;
     } finally {
       clearTimeout(timeout);
+      clearTimeout(bodyTimer);
       pending = null;
       paint();
       schedule(config !== cfg ? 0 : delay);

@@ -2214,6 +2214,8 @@ audio.addEventListener('loadedmetadata', async () => {
 });
 audio.addEventListener('ended', () => { closeSession(true); next(true); });
 // Escucha real: acumula segundos solo con avance continuo (ignora seeks/pausas); 1 sesión por carga de pista.
+// La entrega al teléfono viaja en base64: 64 MiB de audio son ~85 MiB de texto.
+const maxAudioBase64 = Math.ceil((64 * 1024 * 1024) / 3) * 4;
 const musicSync = createMusicSync({
   details: t => ({ pulse:PULSES.get(t.id), candidates:E.review.find(e=>e.id===t.id)?.candidates }),
   queue: () => S.queue.slice(S.qi + 1, S.qi + 26),
@@ -2246,7 +2248,7 @@ const musicSync = createMusicSync({
       bpm: bpm >= 40 && bpm <= 240 ? Math.round(bpm) : null };
   },
   receive: async (delivery, allowed) => {
-    if (typeof delivery.audio !== 'string' || delivery.audio.length > 24 * 1024 * 1024 ||
+    if (typeof delivery.audio !== 'string' || delivery.audio.length > maxAudioBase64 ||
         !/^[a-f0-9]{64}$/.test(delivery.hash) || !/^[a-zA-Z0-9_-]{11}$/.test(delivery.videoId)) return false;
     const bytes = Uint8Array.from(atob(delivery.audio), c => c.charCodeAt(0));
     if (String.fromCharCode(...bytes.subarray(4,8)) !== 'ftyp') return false;
