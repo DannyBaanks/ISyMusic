@@ -205,7 +205,7 @@ export async function testAlbumCard(page, check, shot) {
   const r = await page.evaluate(async () => {
     const { createChatPage } = await import('./chat.js');
     const songs = [{ id: 'one', title: 'Tengo', artist: 'Irma Thomas', album: 'Single' }], calls = [];
-    const wanted = { title: 'Anyone Who Knows What Love Is', artist: 'Irma Thomas' };
+    const wanted = { title: 'Anyone Who Knows What Love Is (Will Understand) — Irma Thomas Remix', artist: 'Irma Thomas' };
     let status, fail = true, settings = 0;
     const view = () => ({ online: true, imports: status !== 'web', tracks: [{ title: 'Tengo', artist: 'Irma Thomas', trackId: 'one' }, { ...wanted, status, hash: status && 'two' }] });
     const album = { kind: 'album', id: 'k', tool: 'music_match_tracks', album: 'Single', artist: 'Irma Thomas', year: 1964, tracks: [{ title: 'Tengo' }, wanted] };
@@ -236,6 +236,9 @@ export async function testAlbumCard(page, check, shot) {
     tap('Reintentar');
     await until(() => $('.chat-album .track > button'));
     const owned = !!$('.chat-album .song-inline .track-control svg');
+    const dlg = c.root.querySelector('.dialogue'), cardEl = $('.chat-album');
+    const edge = cardEl.getBoundingClientRect().right + 1;
+    const fit = dlg.scrollWidth <= dlg.clientWidth && ![...cardEl.querySelectorAll('*')].some((el) => el.getBoundingClientRect().right > edge);
     tap('Descargar');
     await until(() => $('.versions button'));
     const safe = !$('.versions img') && $('.versions').textContent.includes('Irma · 3:00');
@@ -257,11 +260,11 @@ export async function testAlbumCard(page, check, shot) {
       c.leave();
       return { settings, quiet, ops: calls.map((d) => d.op).join(), sent: JSON.stringify(calls.find((d) => d.op === 'import')) };
     };
-    return { offline, owned, safe, locked, other: $('.card-elsewhere a')?.href, notes: c.root.querySelectorAll('.card-elsewhere').length };
+    return { offline, owned, safe, locked, fit, other: $('.card-elsewhere a')?.href, notes: c.root.querySelectorAll('.card-elsewhere').length };
   });
   await shot?.(page);
   const end = await page.evaluate(() => window.albumReady());
-  check('Chat muestra la tarjeta de descarga y conserva la lista sin conexión', r.offline && r.owned && r.safe && r.locked, JSON.stringify(r));
+  check('Chat muestra la tarjeta de descarga y conserva la lista sin conexión', r.offline && r.owned && r.safe && r.locked && r.fit, JSON.stringify(r));
   check('Chat avisa de una tarjeta que no puede mostrar', r.notes === 1 && r.other === 'https://chatgpt.com/c/x', JSON.stringify(r));
   check('la tarjeta descarga con permiso, sigue el progreso y termina en la biblioteca', end.settings === 1 && end.quiet &&
     end.sent === '{"op":"import","index":1,"videoId":"fixture1234","rightsConfirmed":true,"key":"k"}', JSON.stringify(end));

@@ -1009,7 +1009,8 @@ body.in-chat:has(#music-chat.typing) #view{bottom:0}
 #music-chat .chat-cover button{background:var(--tx);color:var(--bg);border-radius:24px;font-size:14px;font-weight:600;min-height:44px}
 #music-chat .request-cover{display:block;min-height:44px;border-radius:22px;border:1px solid var(--line);color:var(--tx);font-size:14px;padding:8px 15px;text-align:left}
 
-#music-chat .chat-album{display:grid;gap:10px;padding:14px;margin:12px 0;border:1px solid var(--line);border-radius:18px}
+#music-chat .chat-album{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;padding:14px;margin:12px 0;border:1px solid var(--line);border-radius:18px}
+#music-chat .chat-album>*{min-width:0}
 #music-chat .chat-album>header{display:flex;align-items:center;gap:14px;position:static;padding:0;height:auto;min-height:0;border:0;background:none}
 #music-chat .chat-album img:not(.song-inline img){width:72px;height:72px;border-radius:10px;object-fit:cover;flex:none}
 #music-chat .chat-album header div,#music-chat .chat-album .track>div:first-child{flex:1;min-width:0;overflow-wrap:anywhere}
