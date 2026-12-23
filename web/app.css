@@ -1008,3 +1008,23 @@ body.in-chat:has(#music-chat.typing) #view{bottom:0}
 #music-chat .chat-cover small:empty{display:none}
 #music-chat .chat-cover button{background:var(--tx);color:var(--bg);border-radius:24px;font-size:14px;font-weight:600;min-height:44px}
 #music-chat .request-cover{display:block;min-height:44px;border-radius:22px;border:1px solid var(--line);color:var(--tx);font-size:14px;padding:8px 15px;text-align:left}
+
+#music-chat .chat-album{display:grid;gap:10px;padding:14px;margin:12px 0;border:1px solid var(--line);border-radius:18px}
+#music-chat .chat-album>header{display:flex;align-items:center;gap:14px;position:static;padding:0;height:auto;min-height:0;border:0;background:none}
+#music-chat .chat-album img:not(.song-inline img){width:72px;height:72px;border-radius:10px;object-fit:cover;flex:none}
+#music-chat .chat-album header div,#music-chat .chat-album .track>div:first-child{flex:1;min-width:0;overflow-wrap:anywhere}
+#music-chat .chat-album small{display:block;color:var(--tx2);font-size:13px}
+#music-chat .chat-album small:empty,#music-chat .chat-album>div:empty{display:none}
+#music-chat .chat-album .track{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;min-height:52px;padding:6px 0;border-top:1px solid var(--line)}
+#music-chat .chat-album .track b{font-weight:560}
+#music-chat .chat-album .track>button,#music-chat .chat-album>div>button,#music-chat .versions button{min-height:44px;padding:8px 16px;border-radius:22px;border:1px solid var(--line);color:var(--tx);font-size:14px}
+#music-chat .versions{display:grid;gap:8px;width:100%}
+#music-chat .versions button{text-align:left;overflow-wrap:anywhere}
+#music-chat .versions button.primary{background:var(--tx);color:var(--bg);text-align:center;font-weight:600}
+#music-chat .versions button:disabled{opacity:.45}
+#music-chat .versions p{margin:0;overflow-wrap:anywhere}
+#music-chat .versions label{display:flex;align-items:center;gap:10px;min-height:44px;font-size:14px}
+#music-chat .versions input{width:20px;height:20px;flex:none}
+#music-chat .versions a,#music-chat .card-elsewhere a{color:var(--tx);text-decoration:underline}
+#music-chat .versions a{display:inline-flex;align-items:center;min-height:44px}
+#music-chat .card-elsewhere{display:block;color:var(--tx2);font-size:13px;margin:10px 0}

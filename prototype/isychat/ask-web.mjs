@@ -1,5 +1,5 @@
 // Optional, URL-bound ISyMCP Ask. Keep the local credential and the destination off the wire to the PWA.
-import { coverRequest, attachment, asksForCover } from './cards.mjs';
+import { cardRequest, attachment, asksForCover } from './cards.mjs';
 import { destination } from './threads.mjs';
 import { constants } from 'node:fs';
 import { open } from 'node:fs/promises';
@@ -53,7 +53,7 @@ export function observeTurn({thread, id, url, text, started, emit}) {
 }
 
 export async function askWeb(message, track, transport = fetch, token = bridgeToken, thread, expected, emit, readCard) {
-  const request = readCard && thread.needsCover(message) ? coverRequest() : null;
+  const request = readCard ? cardRequest() : null;
   const text = (track ? message + attachment + JSON.stringify(track) : message) + (request?.suffix || '');
   const url = thread?.current(expected);
   const headers = {'content-type':'application/json','x-isymcp-token':await token()};

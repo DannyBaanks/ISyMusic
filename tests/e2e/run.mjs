@@ -4,7 +4,7 @@ import { testSettings } from './settings.mjs';
 // Salida: tests/e2e/out/ (capturas + results.json). Una prueba en Chromium NO equivale a un iPhone físico.
 import { testPairCamera } from './pair-qr.mjs';
 import { testAlbums, testDraft } from './albums.mjs';
-import { testParser, testPendingScroll, testChatAlbum, testShufflePlay, testDiscoveryConsent, testFaults } from './chat-fixes.mjs';
+import { testParser, testPendingScroll, testChatAlbum, testShufflePlay, testDiscoveryConsent, testFaults, testAlbumCard } from './chat-fixes.mjs';
 import { createRequire } from 'node:module';
 import http from 'node:http';
 import { execFileSync } from 'node:child_process';
@@ -379,6 +379,7 @@ try {
     await testPendingScroll(preview, check);
     await testChatAlbum(preview, check);
     await testFaults(preview, check);
+    await testAlbumCard(preview, check, (p) => shot(p, '05c-tarjeta-descarga'));
   } finally {
     await chatContext.close();
   }

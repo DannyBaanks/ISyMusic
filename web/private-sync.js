@@ -272,6 +272,21 @@ export function createMusicSync({ db, tracks, current, stats, execute, notify, d
     });
     return chatResponse(res,onEvent,()=>config===cfg);
   }
+  // Album cards live next to the library on the computer, behind the same pairing key.
+  async function card(data) {
+    const cfg = config;
+    if (!cfg || !parsePair(cfg.url + ' ' + cfg.key)) throw Error('PAIR');
+    const res = await fetch(cfg.url + '/card', {
+      method:'POST', credentials:'omit', redirect:'error', cache:'no-store', referrerPolicy:'no-referrer',
+      signal:AbortSignal.timeout(25000),
+      headers:{ Authorization:'Bearer ' + cfg.key, 'Content-Type':'application/json' },
+      body:JSON.stringify(data),
+    });
+    if (config !== cfg) throw Error('PAIR');
+    if (res.status === 422) throw Object.assign(Error('CARD'), { card:String((await res.json()).error).slice(0,300) });
+    if (!res.ok) throw Error(String(res.status));
+    return res.json();
+  }
   // An opaque response is enough to know that an address answered. The open port
   // is Tailscale Funnel: it works without Tailscale on the phone, if enabled.
   async function reach() {
@@ -309,5 +324,5 @@ export function createMusicSync({ db, tracks, current, stats, execute, notify, d
     await edit(()=>applyEdit(db,change,allowed));
     dirty();
   }
-  return { start, section, chat, reach, saveChatCover, missingCoverPermission, linked: () => !!config, action, played, dirty, wake: () => schedule() };
+  return { start, section, chat, card, reach, saveChatCover, missingCoverPermission, linked: () => !!config, action, played, dirty, wake: () => schedule() };
 }

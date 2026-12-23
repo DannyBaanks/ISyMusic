@@ -2891,6 +2891,7 @@ function chatPlayer() {
     albumArt: async song => (await thumbnail(db,song))?.jpeg,
     saveChatCover: musicSync.saveChatCover, missingCoverPermission: musicSync.missingCoverPermission,
     coverSettings: () => openPref('assistant'),
+    card: musicSync.card, downloadSettings: () => openPref('downloads'),
     setup: () => openPref('sync'),
   };
 }

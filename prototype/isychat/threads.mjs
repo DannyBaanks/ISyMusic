@@ -117,10 +117,10 @@ export function threads(dir, key, subject, chats = join(homedir(),'.codex-web-ht
         if (record.cardKey) {
           const card = readCard?.(record.cardKey);
           if (!card) item.card = {unavailable:true};
-          else if (budget>=card.jpeg.length) {
+          else if (budget>=(card.jpeg?.length ?? 0)) {
             item.card = card;
-            budget -= card.jpeg.length;
-          } else item.card = {omitted:true};
+            budget -= card.jpeg?.length ?? 0;
+          } else item.card = card.kind==='album' ? {...card,jpeg:undefined} : {omitted:true};
         }
       } else if (m.meta?.url===chat.conversation_url && !m.meta.kind) {
         // Legacy bridge replies prove the Ask call only.
@@ -131,7 +131,7 @@ export function threads(dir, key, subject, chats = join(homedir(),'.codex-web-ht
         }
       }
       const question = history[i-1];
-      if (!item.card?.jpeg && question?.role==='user' && question.text.includes(attachment)) {
+      if (!item.card?.tool && question?.role==='user' && question.text.includes(attachment)) {
         const [prompt, metadata] = question.text.split(attachment);
         if (asksForCover(prompt)) {
           try {
@@ -181,11 +181,6 @@ export function threads(dir, key, subject, chats = join(homedir(),'.codex-web-ht
       if (!id || id !== index.active) return false;
       const last = find(id).messages?.at(-1);
       return last?.role === 'user' && last.text === text && Date.parse(last.ts) >= started;
-    },
-    needsCover(message) {
-      if (asksForCover(message)) return true;
-      return /intenta|prueba|nuevo|otra vez|repite|no sali[oó]|no (?:la )?veo|recupera|reintenta|mu[eé]stra|abre/i.test(message) &&
-        find(index.active)?.messages?.slice(-2).some(m=>m.role==='user' && m.text?.includes(marker));
     },
     remember(chat, title, reply, activity, cardKey) {
       const entry = destination(chat);

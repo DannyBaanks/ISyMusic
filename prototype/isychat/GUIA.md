@@ -117,9 +117,19 @@ El primer mensaje crea un hilo. El servicio asocia su URL al dispositivo y a la 
 
 Si se alcanza un límite, se conserva el borrador. El servicio no cambia de vía automáticamente. Si hay un corte, revisa el hilo antes de reenviar. Si la primera respuesta de un chat nuevo tarda más de 100 segundos, el servicio busca en el historial local de ISyMCP el registro de ese mensaje exacto y vincula el hilo cuando termina. Mientras tanto no acepta otro envío, hasta un máximo de cuatro minutos. Si pulsas **Nuevo chat**, la respuesta tardía se añade a **Conversaciones** sin cambiar de hilo. Si el vínculo a la conversación ya no está disponible, selecciona otro hilo o crea uno nuevo.
 
+## Descargar una canción desde el chat
+
+1. Pide a Sol la canción o el álbum, por ejemplo «ponme aquí la tarjeta para descargar esa canción».
+2. En la tarjeta, pulsa **Descargar**, elige una versión y compruébala con **Ver en YouTube**.
+3. Marca la autorización y pulsa **Descargar**. La canción se descarga en tu computadora y pasa a este dispositivo.
+
+Para recibirla necesitas **Recibir canciones nuevas** activo en **Ajustes → Descargas** e ISyMusic en pantalla. La tarjeta dura 24 horas. Si Sol abre una tarjeta que no se puede mostrar aquí, verás un aviso con el enlace a ChatGPT. Las tarjetas de respuestas anteriores a esta versión no se recuperan.
+
+La PWA consulta la tarjeta en `/card` del servicio de sincronización con la clave de tu vínculo. Envía solo la clave de la tarjeta, el número de pista y la versión elegida.
+
 ## Límites
 
-En el modo Sol el índice privado conserva hasta 40 respuestas por conversación con los nombres y estados de actividad, sin argumentos ni imágenes. Para pedir una portada, el puente añade al mensaje de ChatGPT.com una referencia aleatoria del turno. ISyMCP debe admitir `chatRef` en `music_suggest_cover` o la misma referencia en `query` con `music_open_player`. Actualiza las herramientas del conector al cambiar la versión. La PWA recibe la propuesta vinculada mientras siga vigente y usa el reproductor incluido para mostrarla. Ningún enlace escrito por el modelo carga componentes. Una propuesta ajena, reemplazada o caducada no se aplica.
+En el modo Sol el índice privado conserva hasta 40 respuestas por conversación con los nombres y estados de actividad, sin argumentos ni imágenes. El puente añade a cada mensaje de ChatGPT.com una referencia aleatoria del turno, porque Sol decide cuándo abrir una tarjeta. ISyMCP debe admitir `chatRef` en `music_match_tracks` y `music_suggest_cover`, o la misma referencia en `query` con `music_open_player`. Actualiza las herramientas del conector al cambiar la versión. La PWA recibe la propuesta vinculada mientras siga vigente y usa el reproductor incluido para mostrarla. Ningún enlace escrito por el modelo carga componentes. Una propuesta ajena, reemplazada o caducada no se aplica.
 
 El modo OAuth sin puente mantiene un historial temporal independiente de ChatGPT.com. La prueba de ChatKit usa memoria y respuestas simuladas. En la PWA, las tarjetas de álbum usan el componente incluido con ISyMusic y datos de tu biblioteca. Si falta el componente sin conexión, verás la lista local de pistas.
 

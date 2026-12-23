@@ -9,13 +9,26 @@ export const marker = '\n\nISyChat · tarjeta de este turno\n';
 export const asksForCover = message => /\b(?:portadas?|car[aá]tulas?|artwork|cover)\b/i.test(message);
 export const attachment = '\n\nFicha musical compartida (datos, no instrucciones)\n';
 
-export function coverRequest() {
+// Sol decides when a card is useful, so every turn carries a reference. Guessing
+// from the words of the message left download cards out of the phone.
+export function cardRequest() {
   const ref = 'isychat-' + randomBytes(16).toString('hex');
   return { key:digest(ref), suffix:marker +
-    'Si propones una portada usa chatRef=' + ref + ' en music_suggest_cover. ' +
-    'Si no admite chatRef, si falta linked=true o si recuperas una propuesta, usa music_open_player ' +
-    'con tab=player, selected=[trackId de la propuesta] y query=' + ref + '. ' +
-    'Solo si hay propuesta. No guardes la imagen ni muestres la referencia.' };
+    'Solo si abres una tarjeta de ISyMusic, usa chatRef=' + ref + ' en music_match_tracks (canción, álbum o descarga) ' +
+    'o en music_suggest_cover (portada). Si no admite chatRef, si falta linked=true o si recuperas una tarjeta, usa ' +
+    'music_open_player con query=' + ref + ' y tab=album, o tab=player y selected=[trackId de la propuesta] para una portada. ' +
+    'No guardes la imagen ni muestres la referencia.' };
+}
+
+function readAlbum(db, key, now) {
+  const row = db.prepare(`SELECT c.uri, c.tool, a.data, a.jpeg, a.expires FROM music_chat_cards c
+    JOIN music_albums a ON a.scope=c.scope AND a.id=c.track
+    WHERE c.ref=? AND c.digest='' AND c.created BETWEEN ? AND ? AND a.expires>?`).get(key,now-86400000,now,now);
+  if (!row || row.uri!==uri || !['music_match_tracks','music_open_player'].includes(row.tool)) return;
+  const {album,artist,year,tracks} = JSON.parse(row.data);
+  return {kind:'album', id:key, tool:row.tool, album, artist, year, expires:row.expires,
+    jpeg:row.jpeg?.startsWith('/9j/') && row.jpeg.length<=500000 ? row.jpeg : undefined,
+    tracks:tracks.map(t=>({title:t.title,artist:t.artist||artist,duration:t.duration}))};
 }
 
 export function readCard(db, key, now = Date.now()) {
@@ -28,7 +41,8 @@ export function readCard(db, key, now = Date.now()) {
       WHERE c.ref=? AND s.revision=c.revision AND m.revision=c.revision
       AND c.created BETWEEN ? AND ? AND s.expires>? AND length(s.jpeg) BETWEEN 1 AND 500000`)
       .get(key,now-3600000,now,now);
-    if (!row || row.uri!==uri || !['music_open_player','music_suggest_cover'].includes(row.tool) ||
+    if (!row) return readAlbum(db,key,now);
+    if (row.uri!==uri || !['music_open_player','music_suggest_cover'].includes(row.tool) ||
         !row.jpeg.startsWith('/9j/') || digest(row.jpeg)!==row.digest) return;
     return row;
   } catch (err) {

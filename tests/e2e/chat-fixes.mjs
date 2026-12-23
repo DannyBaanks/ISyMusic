@@ -200,3 +200,69 @@ export async function testFaults(page, check) {
   });
   check('Chat nombra la causa exacta y se reconecta solo al volver', r.seen.join() === 'TAILSCALE_APAGADO,PC_NO_RESPONDE,CHAT_CAIDO · HTTP 503' && r.once === 1 && r.ready, JSON.stringify(r));
 }
+
+export async function testAlbumCard(page, check, shot) {
+  const r = await page.evaluate(async () => {
+    const { createChatPage } = await import('./chat.js');
+    const songs = [{ id: 'one', title: 'Tengo', artist: 'Irma Thomas', album: 'Single' }], calls = [];
+    const wanted = { title: 'Anyone Who Knows What Love Is', artist: 'Irma Thomas' };
+    let status, fail = true, settings = 0;
+    const view = () => ({ online: true, imports: status !== 'web', tracks: [{ title: 'Tengo', artist: 'Irma Thomas', trackId: 'one' }, { ...wanted, status, hash: status && 'two' }] });
+    const album = { kind: 'album', id: 'k', tool: 'music_match_tracks', album: 'Single', artist: 'Irma Thomas', year: 1964, tracks: [{ title: 'Tengo' }, wanted] };
+    const ok = (tool) => [{ tool, state: 'ok' }];
+    const c = createChatPage({
+      list: () => songs, cur: () => null, norm: String, searchKey: String, playing: () => false,
+      audio: new Audio(), coverHTML: () => '', hydrate: () => {}, linked: () => true, downloadSettings: () => settings++,
+      request: async () => ({ state: 'connected', web: true, thread: { id: 'one', entries: [], url: 'https://chatgpt.com/c/x', messages: [
+        { role: 'assistant', text: 'Editar', activity: ok('music_preview_metadata') },
+        { role: 'assistant', text: 'Ahí tienes la tarjeta', activity: ok('music_match_tracks'), card: album }] } }),
+      card: async (d) => {
+        calls.push(d);
+        if (fail) { fail = false; throw TypeError('Load failed'); }
+        if (d.op === 'search') return { entries: [{ id: 'fixture1234', title: '<img src=x> Anyone', channel: 'Irma', duration: 179.6 }] };
+        if (d.op === 'import') status = 'downloading';
+        else if (status === 'downloading') status = 'web';
+        return view();
+      },
+    });
+    document.querySelector('#view').replaceChildren(c.root);
+    window.albumChat = c;
+    c.enter();
+    const $ = (s) => c.root.querySelector(s);
+    const until = async (ready) => { for (let i = 0; !ready(); i++) { if (i > 300) throw Error('Sin respuesta: ' + ready + $('.chat-album')?.textContent); await new Promise((f) => setTimeout(f, 25)); } };
+    const tap = (text) => [...c.root.querySelectorAll('.chat-album button')].find((b) => b.textContent.startsWith(text)).click();
+    await until(() => /Sin conexión/.test($('.chat-album')?.textContent));
+    const offline = $('.chat-album').textContent.includes('Anyone Who Knows');
+    tap('Reintentar');
+    await until(() => $('.chat-album .track > button'));
+    const owned = !!$('.chat-album .song-inline .track-control svg');
+    tap('Descargar');
+    await until(() => $('.versions button'));
+    const safe = !$('.versions img') && $('.versions').textContent.includes('Irma · 3:00');
+    $('.versions button').click();
+    const locked = $('.versions .primary').disabled;
+    $('.versions input').click();
+    window.albumReady = async () => {
+      tap('Descargar');
+      await until(() => /Descargando en tu computadora/.test($('.chat-album').textContent));
+      await until(() => /Lista en tu computadora/.test($('.chat-album').textContent));
+      tap('Abrir ajustes');
+      status = 'saved';
+      songs.push({ id: 'two', ...wanted });
+      c.leave(); c.enter();
+      await until(() => c.root.querySelectorAll('.chat-album .song-inline').length === 2);
+      const polls = calls.length;
+      await new Promise((f) => setTimeout(f, 2800));
+      const quiet = calls.length === polls;
+      c.leave();
+      return { settings, quiet, ops: calls.map((d) => d.op).join(), sent: JSON.stringify(calls.find((d) => d.op === 'import')) };
+    };
+    return { offline, owned, safe, locked, other: $('.card-elsewhere a')?.href, notes: c.root.querySelectorAll('.card-elsewhere').length };
+  });
+  await shot?.(page);
+  const end = await page.evaluate(() => window.albumReady());
+  check('Chat muestra la tarjeta de descarga y conserva la lista sin conexión', r.offline && r.owned && r.safe && r.locked, JSON.stringify(r));
+  check('Chat avisa de una tarjeta que no puede mostrar', r.notes === 1 && r.other === 'https://chatgpt.com/c/x', JSON.stringify(r));
+  check('la tarjeta descarga con permiso, sigue el progreso y termina en la biblioteca', end.settings === 1 && end.quiet &&
+    end.sent === '{"op":"import","index":1,"videoId":"fixture1234","rightsConfirmed":true,"key":"k"}', JSON.stringify(end));
+}

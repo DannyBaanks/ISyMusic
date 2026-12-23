@@ -1,4 +1,5 @@
 import {diagnose} from './chat-fault.js';
+import {albumCard} from './album-card.js';
 import {answer, matchingSong, showAlbum, showCover} from './answers.js';
 
 const icon = paths => '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+paths+'"/></svg>';
@@ -11,7 +12,7 @@ const activityLabels = new Map([
   ['music_attachment','Ficha de canción adjunta'],
   ['library_query','Leer la ficha de la canción'],
   ['music_get_currently_playing','Consultar reproducción'],
-  ['music_match_tracks','Buscar en la biblioteca'],
+  ['music_match_tracks','Preparar álbum'],
   ['music_suggest_cover','Preparar portada'],
   ['music_open_player','Abrir reproductor'],
   ['music_cover_preview','Revisar portada'],
@@ -19,6 +20,7 @@ const activityLabels = new Map([
   ['music_get_devices','Consultar dispositivos'],
   ['music_dj_generate_set','Preparar mezcla'],
 ]);
+const cardTools = new Set(['music_match_tracks','music_suggest_cover','music_open_player','music_preview_metadata']);
 const musicMark = icon('M9 17V5l11-2v12M9 8l11-2M9 17a3.5 2.8 0 1 1-7 0 3.5 2.8 0 1 1 7 0M20 15a3.5 2.8 0 1 1-7 0 3.5 2.8 0 1 1 7 0');
 const mcpMark = icon('M4 12 3 3l6 4h6l6-4-1 9q0 4-8 4t-8-4M8 11h1m6 0h1M12 16v3H7m5 0h5M4 19h1m14 0h1');
 const check = icon('M5 12l4 4L19 6');
@@ -303,10 +305,12 @@ export function createChatPage(player) {
     feedback.setAttribute('role','status');
     if (card.omitted || card.unavailable) {
       feedback.textContent = card.omitted ? 'Vista previa omitida por tamaño.' :
-        'La propuesta ya no está disponible. Pide otra portada para esta canción.';
+        'Esta tarjeta ya no está disponible. Pídela de nuevo.';
       box.append(feedback);
       return box;
     }
+    if (card.kind==='album') return albumCard(card,
+      {...player,hydrate:node=>{player.hydrate(node);paint();}},trackRow,cardLife.signal);
     if (card.uri!=='ui://isymcp/music-player-v3-1.html' || !card.jpeg?.startsWith('/9j/')) return '';
     const art = document.createElement('div');
     showCover(art,card,cardLife.signal);
@@ -337,6 +341,21 @@ export function createChatPage(player) {
     }
     return box;
   }
+  // Say so when Sol opened a card that this page did not receive or cannot show.
+  function elsewhere() {
+    const line = document.createElement('small');
+    line.className = 'card-elsewhere';
+    line.textContent = 'Sol abrió una tarjeta que no se puede mostrar aquí. ';
+    if (/^https:\/\/chatgpt\.com\/c\/[a-zA-Z0-9_-]+$/.test(thread?.url)) {
+      const go = document.createElement('a');
+      go.textContent = 'Verla en ChatGPT';
+      go.href = thread.url;
+      go.target = '_blank';
+      go.rel = 'noopener noreferrer';
+      line.append(go);
+    }
+    return line;
+  }
   function message({role,text,activity,card,retryCover}) {
     if (role === 'user') {
       const bubble = document.createElement('div');
@@ -347,6 +366,7 @@ export function createChatPage(player) {
       const node = answer(text);
       if (activity?.length) node.prepend(activityLog(activity));
       if (card) node.append(coverView(card));
+      else if (!retryCover && activity?.some(t=>t.state==='ok' && cardTools.has(t.tool))) node.append(elsewhere());
       if (retryCover) {
         const candidates = player.list().filter(t=>t.title===retryCover.title && t.artist===retryCover.artist);
         if (candidates.length===1 && !candidates[0].hasCover) {

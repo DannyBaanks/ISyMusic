@@ -136,8 +136,6 @@ test('activity and an exact cover survive restart and thread changes without rep
   assert.deepEqual(restored[1],{role:'user',text:'¿Le ponemos portada?'});
   assert.deepEqual(restored[2].activity.map(t=>t.tool),['library_query','isymcp_ask','music_suggest_cover']);
   assert.deepEqual(restored[2].card,card);
-  assert.equal(open().needsCover('intenta de nuevo'),true);
-  assert.equal(open().needsCover('Recomiéndame un álbum'),false);
   const expired = open().snapshot(()=>undefined).messages.at(-1);
   assert.deepEqual(expired.card,{unavailable:true});
   assert.deepEqual(expired.retryCover,track);
@@ -208,4 +206,41 @@ test('a new chat whose first answer arrives late or fails is recovered without s
     await assert.rejects(send(open(),async()=>{ throw new TypeError('fetch failed'); }));
     assert.deepEqual([open().snapshot().waiting,open().snapshot().entries.length],[false,0]);
   }
+});
+
+import { DatabaseSync } from 'node:sqlite';
+import { cardRequest, readCard } from './cards.mjs';
+test('a download card reaches the phone even when the message never mentions a cover',async t=>{
+  const dir = mkdtempSync(join(tmpdir(),'music-album-'));
+  const db = new DatabaseSync(':memory:');
+  db.exec(`CREATE TABLE music_chat_cards(ref,scope,track,revision,digest,uri,tool,created);
+    CREATE TABLE music_albums(id,scope,data,jpeg,expires);CREATE TABLE music_suggestions(scope,track,revision,jpeg,expires);
+    CREATE TABLE music_tags(id,revision,body);CREATE TABLE tracks(id,title,artist);`);
+  const now = Date.now(), uri = 'ui://isymcp/music-player-v3-1.html';
+  db.prepare('INSERT INTO music_albums VALUES(?,?,?,?,?)').run('album','mine',JSON.stringify({album:'Single',artist:'Irma Thomas',
+    albumProof:'PRIVATE',tracks:[{title:'Anyone Who Knows'}]}),null,now+86400000);
+  const reply = {role:'assistant',text:'Ahí tienes la tarjeta.',ts:'2026-12-22T00:01:00Z'};
+  let key;
+  const send = async (_,opts)=>{
+    const {message} = JSON.parse(opts.body);
+    const [ref] = message.match(/isychat-[0-9a-f]{32}/);
+    key = (await import('node:crypto')).createHash('sha256').update(ref).digest('hex');
+    db.prepare('INSERT INTO music_chat_cards VALUES(?,?,?,?,?,?,?,?)').run(key,'mine','album','','',uri,'music_match_tracks',Date.now());
+    writeFileSync(join(dir,chat.id+'.json'),JSON.stringify({...chat,messages:[{role:'user',text:message},reply]}));
+    return Response.json({...success,reply});
+  };
+  const read = k=>readCard(db,k), store = ()=>threads(dir,'device','account',dir);
+  const {card,activity} = await askWeb('ponmela aqui osea su tarjeta para descargar :p',null,send,async()=>'test',store(),null,undefined,read);
+  assert.deepEqual({...card},{kind:'album',id:key,tool:'music_match_tracks',album:'Single',artist:'Irma Thomas',year:undefined,
+    jpeg:undefined,expires:now+86400000,tracks:[{title:'Anyone Who Knows',artist:'Irma Thomas',duration:undefined}]});
+  assert.deepEqual(activity.map(t=>t.tool),['isymcp_ask','music_match_tracks']);
+  const [question,answer] = store().snapshot(read).messages;
+  assert.equal(question.text,'ponmela aqui osea su tarjeta para descargar :p');
+  assert.deepEqual(answer.card,card);
+  assert(!JSON.stringify([question,answer]).includes('PRIVATE'));
+  const warn = console.warn;
+  console.warn = m=>{ throw Error(m); };
+  t.after(()=>{ console.warn = warn; });
+  assert.equal(readCard(db,key,now+86400001*2),undefined);
+  assert.equal(readCard(db,cardRequest().key),undefined);
 });
