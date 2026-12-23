@@ -873,13 +873,13 @@ body.in-chat:has(#music-chat.typing) #view{bottom:0}
 #music-chat .chat-model{display:flex;align-items:center;gap:4px;min-height:44px;letter-spacing:-.025em}
 .chat-cat{width:40px;height:33px;flex:none;margin-right:2px;background:url(icons/malbolgato.webp) center/contain no-repeat}
 #music-chat .chat-player{display:none;flex:1;min-width:0;align-items:center}
-#music-chat.sounding .chat-top{justify-content:flex-start;max-width:430px;padding-left:6px;border:1px solid var(--line);border-radius:16px;background:var(--bg2)}
-#music-chat.sounding .chat-model{justify-content:center;min-width:44px}
-#music-chat.sounding .chat-model :is(b,svg){display:none}
-#music-chat.sounding .chat-cat{margin:0;background-image:url(icons/malbolgato-dj.webp)}
+#music-chat.sounding .chat-top{justify-content:flex-start;max-width:430px;padding-left:5px;border:1px solid var(--line);border-radius:14px;background:var(--bg2)}
+#music-chat.sounding .chat-model{display:none}
 #music-chat.sounding .chat-player{display:flex}
-.chat-now{flex:1;min-width:0;min-height:44px;padding:0 4px;display:flex;flex-direction:column;justify-content:center;text-align:left;line-height:1.25}
-.chat-now span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.chat-now{flex:1;min-width:0;min-height:44px;display:flex;align-items:center;gap:9px;text-align:left;line-height:1.25}
+.chat-now .cover{width:36px;border-radius:9px;box-shadow:none}
+.chat-now>span{flex:1;min-width:0}
+.chat-now :is(.t,.a){display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .chat-now .t{font-size:14px;font-weight:650}
 .chat-now .a{font-size:12px;color:var(--tx2)}
 #music-chat .chat-player .ic{width:36px;flex:none}

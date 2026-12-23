@@ -114,7 +114,7 @@ export function createChatPage(player) {
       <div class="chat-top">
         <button class="chat-model" aria-label="Opciones de chat"><span class="chat-cat" aria-hidden="true"></span><b>ISyChat</b> ${icon('M6 9l6 6 6-6')}</button>
         <div class="chat-player" role="group" aria-label="Lo que suena">
-          <button class="chat-now"><span class="t"></span><span class="a"></span></button>
+          <button class="chat-now"><i></i><span><b class="t"></b><small class="a"></small></span></button>
           <button class="ic" data-act="prev" aria-label="Anterior">${solid('M6 5v14M19 5 9 12l10 7z')}</button>
           <button class="ic" data-act="toggle"></button>
           <button class="ic" data-act="next" aria-label="Siguiente">${solid('M18 5v14M5 5l10 7-10 7z')}</button>
@@ -472,6 +472,7 @@ export function createChatPage(player) {
       item.setAttribute('aria-current',String(entry.id===thread.id));
       options.append(item);
     }
+    options.append(button('Opciones del chat',()=>modelButton.onclick()));
   };
   modelButton.onclick = ()=>{
     sheet('ISyChat');
@@ -628,7 +629,8 @@ export function createChatPage(player) {
       }
     } finally {busy=false;compose();}
   };
-  // Arriba: mientras suena, un minirreproductor; en silencio, el modelo. El gatito abre las opciones en ambos.
+  // Arriba: mientras suena, un minirreproductor; en silencio, el modelo con el gatito.
+  // Las opciones del chat también están en Conversaciones, para llegar a ellas mientras suena.
   // Al pausar espera un momento, para poder reanudar ahí mismo y no parpadear entre canciones.
   let quiet;
   function sounding(now = false) {
@@ -639,8 +641,14 @@ export function createChatPage(player) {
       root.querySelector('.chat-player :focus-visible') ? sounding() : root.classList.remove('sounding'),5000);
     if (!song) return;
     const label = $('.chat-now');
-    label.children[0].textContent = song.title;
-    label.children[1].textContent = song.artist || 'Artista desconocido';
+    const art = [song.id,song.hasCover,song.coverStamp].join();
+    if (label.dataset.art !== art) {
+      label.dataset.art = art;
+      label.firstElementChild.innerHTML = player.coverHTML(song);
+      player.hydrate(label);
+    }
+    label.querySelector('.t').textContent = song.title;
+    label.querySelector('.a').textContent = song.artist || 'Artista desconocido';
     label.setAttribute('aria-label','Abrir reproductor, '+song.title);
     const toggle = $('.chat-player [data-act=toggle]');
     toggle.innerHTML = solid(on ? 'M8 6h1.2v12H8zM14.8 6H16v12h-1.2z' : 'M7 4l13 8-13 8z');

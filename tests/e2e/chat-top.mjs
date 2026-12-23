@@ -20,10 +20,11 @@ export async function testChatTop(browser, app, dir, check) {
     await page.click('#tabs [data-tab=library]'); await page.click('.row[data-play]:has-text("Primera") .rowhit');
     await page.waitForFunction(() => !document.querySelector('#audio').paused); await page.click('#tabs [data-tab=chat]');
     const fit = await page.evaluate(() => { const r = (s) => document.querySelector('#music-chat ' + s).getBoundingClientRect(), n = r('.chat-player [data-act=next]'), top = r('.chat-top'), out = r('header>.ic:last-child');
-      return { title: document.querySelector('.chat-now .t').textContent, ok: n.right <= top.right && top.right <= out.left && out.right <= innerWidth && document.documentElement.scrollWidth <= innerWidth, now: r('.chat-now').width }; });
-    check('Chat sonando: minirreproductor en vez del modelo, y cabe a 320 px', fit.ok && fit.now >= 80 && /^Primera/.test(fit.title) && await page.isHidden('.chat-model b'), JSON.stringify(fit));
+      return { title: document.querySelector('.chat-now .t').textContent, ok: n.right <= top.right && top.right <= out.left && top.height <= 50 && out.right <= innerWidth && document.documentElement.scrollWidth <= innerWidth, now: r('.chat-now').width }; });
+    check('Chat sonando: minirreproductor con portada en vez del modelo, y cabe a 320 px', fit.ok && fit.now >= 110 && /^Primera/.test(fit.title) && await page.isVisible('.chat-now .cover') && await page.isHidden('.chat-model') && await page.isHidden('.chat-cat'), JSON.stringify(fit));
     await page.click('.chat-player [data-act=next]'); await page.waitForFunction(() => document.querySelector('.chat-now .t').textContent === 'Segunda');
-    await page.click('.chat-model'); check('el gatito abre las opciones del chat mientras suena', await page.isVisible('#music-chat dialog[open]')); await page.click('#music-chat dialog [aria-label=Cerrar]');
+    await page.click('#music-chat [aria-label=Conversaciones]'); await page.click('#music-chat dialog >> text=Opciones del chat');
+    check('las opciones del chat siguen a mano mientras suena', await page.isVisible('#music-chat dialog[open] >> text=Mis dispositivos')); await page.click('#music-chat dialog [aria-label=Cerrar]');
     await page.click('.chat-player [data-act=toggle]'); await page.waitForFunction(() => document.querySelector('#audio').paused); await page.waitForTimeout(600);
     const resume = await page.isVisible('.chat-player [aria-label=Reproducir]');
     await page.waitForSelector('.chat-model b', { state: 'visible', timeout: 8000 });
