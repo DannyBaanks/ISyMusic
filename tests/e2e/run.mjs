@@ -210,10 +210,16 @@ try {
   const swY = await dbg(() => { const r = document.querySelector('.p-meta').getBoundingClientRect(); return r.top + r.height / 2; });
   // El gesto cuenta solo si dura menos de 800 ms (app.js). Con Humo por WebGL de software en CI el
   // navegador va lento y 6 pasos de arrastre podían pasar de ese límite; 2 bastan para medir dx.
-  await page.mouse.move(box.x + box.width * 0.97, swY); await page.mouse.down();
-  await page.mouse.move(box.x + box.width * 0.25, swY, { steps: 2 }); await page.mouse.up(); await settle(400);
+  // Si aun así la página lo midió más largo, no fue el gesto que se prueba: se repite, con tope.
+  await dbg(() => { const p = document.querySelector('#player'); p.addEventListener('pointerdown', () => { window.swDown = performance.now(); }, true); p.addEventListener('pointerup', () => { window.swMs = performance.now() - window.swDown; }, true); });
+  let swMs = [];
+  do {
+    await page.mouse.move(box.x + box.width * 0.97, swY); await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.25, swY, { steps: 2 }); await page.mouse.up(); await settle(400);
+    swMs.push(Math.round(await dbg(() => window.swMs)));
+  } while (swMs.at(-1) >= 800 && swMs.length < 4);
   const SW = await dbg(() => { const v = ISyMusicDebug.visual(); return { env: v.environment, origin: v.origin, cs: v.coverStats }; });
-  check('deslizar el fondo pasa al ambiente siguiente', SW.env === 'deep_space', JSON.stringify(SW.env));
+  check('deslizar el fondo pasa al ambiente siguiente', SW.env === 'deep_space', JSON.stringify({ env: SW.env, ms: swMs }));
   check('el escenario nace de la portada (origen y estadísticas de portada)', SW.origin && SW.origin[1] > 0.15 && SW.origin[1] < 0.6 && SW.cs && typeof SW.cs.lum === 'number', JSON.stringify(SW));
   await page.click('#player .p-mode'); await settle(300);
   await page.click('#player .p-env-dock [data-vis-env=liquid_crystal]'); await settle(200);
