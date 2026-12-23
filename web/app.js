@@ -11,7 +11,7 @@ import { runDiscovery, testConnection, normalizeRelay, validMbid, POLICY } from 
 import { createDspRoute } from './dsp-route.js';
 import { FEATURES } from './features.js';
 import { attachLongPress, describeItem, PRESSABLE } from './longpress.js';
-import { queueInsert, queueShuffleToggle, queueRemoveTrack, restoreQueueState } from './queue-ops.js';
+import { queueInsert, queueMove, queueDrop, queueShuffleToggle, queueRemoveTrack, restoreQueueState } from './queue-ops.js';
 import { pickKeeper, transferRefs } from './dupes.js';
 import { BUILD } from './build-info.js';
 import { createLoader, sniffContainer, classify, explain, buildDiagnostic, formatDiagnostic, pushBounded } from './playback.js';
@@ -363,9 +363,9 @@ function emptyLib() {
       </svg>
     </div>
     <pre class="sr">${EMPTY_ART}</pre>
-    <b>Tu cámara acústica está en silencio</b>
+    <b>Todavía no hay música</b>
     Importa tus canciones desde Archivos (por ejemplo, las que iLoader Music dejó en tu iPhone).<br>Se copian dentro de la app; tus archivos originales no se tocan.
-    <p class="empty-tip">Consejo: pon toda tu música en <b>una sola carpeta</b> y selecciónala completa. ISyMusic extrae la atmósfera cromática de cada portada y la ordena por artista y álbum.</p>
+    <p class="empty-tip">Consejo: pon toda tu música en <b>una sola carpeta</b> y selecciónala completa. ISyMusic la ordena por artista y álbum.</p>
     <button class="btn" data-act="import">${I.importI} Importar música</button></div>`;
 }
 function importBanner() {
@@ -421,7 +421,7 @@ function renderHome() {
 function renderLibrary() {
   if (S.sub) return renderSub();
   const segs = [['songs', 'Canciones'], ['artists', 'Artistas'], ['albums', 'Álbumes'], ['playlists', 'Playlists'], ['folders', 'Carpetas'], ['favs', 'Favoritos']];
-  let h = `<div class="top"><div class="brand">${EQ(false)} Biblioteca</div><button class="ic" data-act="import" aria-label="Importar">${I.plus}</button></div><h1>Archivo sonoro.</h1>${importBanner()}`;
+  let h = `<div class="top"><div class="brand">${EQ(false)} ISyMusic</div><button class="ic" data-act="import" aria-label="Importar">${I.plus}</button></div><h1>Biblioteca</h1>${importBanner()}`;
   h += `<div class="chips">${segs.map(([k, l]) => `<button class="chip ${S.libSeg === k ? 'on' : ''}" aria-pressed="${S.libSeg === k}" data-seg="${k}">${l}</button>`).join('')}</div>`;
   if (!S.tracks.size) return h + emptyLib();
   const seg = S.libSeg;
@@ -566,12 +566,12 @@ async function renderSettings() {
       return page(`
   <div class="group vis-settings">
     <div class="it" style="display:block">
-      <div class="vis-sec-head"><b>Colores de la app</b><span>${esc(VISUAL_DIRECTIONS[S.vis.direction]?.name || 'Atelier Cinético')}</span></div>
+      <div class="vis-sec-head"><b>Colores de la app</b><span>${esc(VISUAL_DIRECTIONS[S.vis.direction]?.name || 'Grafito')}</span></div>
       <div class="vis-dir-grid" role="group" aria-label="Colores de la app">
         ${Object.values(VISUAL_DIRECTIONS).map((d) => `<button type="button" class="vis-dir-card ${S.vis.direction === d.id ? 'on' : ''}" aria-pressed="${S.vis.direction === d.id}" data-vis-dir="${d.id}">
           <span class="vis-swatches"><i style="background:${d.bg}"></i><i style="background:${d.accent}"></i><i style="background:${d.accent2}"></i></span>
           <b>${esc(d.name)}</b>
-          <small>${{kinetica:'Grafito y naranja cálido',editorial:'Tonos tierra y esquinas rectas',cosmos:'Gris frío y bordes redondeados'}[d.id]}</small>
+          <small>${{kinetica:'Con naranja cálido',editorial:'Con esquinas rectas',cosmos:'Con bordes redondeados'}[d.id]}</small>
         </button>`).join('')}
       </div>
     </div>
@@ -884,9 +884,26 @@ const loader = createLoader({
 });
 let ERRLOG = [];
 let playErr = null; // { trackId, gen, code, diag }
-async function loadTrack(t, autoplay = true, at = 0) {
+// Si una canción no se puede leer al avanzar (o se corta a media canción), sigue la próxima. Cuando
+// tú la eliges se queda en ella y explica el fallo. Tras varias seguidas se detiene: ya no es un archivo suelto.
+const SKIP_CODES = new Set(['FILE_MISSING', 'STORAGE_ERROR', 'MEDIA_ERR_NETWORK', 'MEDIA_ERR_DECODE', 'MEDIA_ERR_SRC_NOT_SUPPORTED']);
+const MAX_SKIPS = 5;
+let loadDir = 0, soundedGen = -1, skipRun = 0;
+function skipBroken(t, code) {
+  const dir = loadDir || (soundedGen === loader.gen ? 1 : 0);
+  if (!dir || !SKIP_CODES.has(code) || cur()?.id !== t.id) return;
+  let to = S.qi + dir;
+  if (to >= S.queue.length && S.repeat === 'all') to = 0;
+  if (to < 0 || to >= S.queue.length || to === S.qi) return;
+  if (++skipRun > MAX_SKIPS) { toast('Varias canciones seguidas no se pudieron leer. Me detuve aquí.'); return; }
+  S.qi = to; saveSoon();
+  loadTrack(cur(), true, 0, dir);
+  toast(`No pude leer «${t.title}». Sigue «${cur().title}».`);
+}
+async function loadTrack(t, autoplay = true, at = 0, dir = 0) {
   if (!t) return;
   clearPlayError();
+  loadDir = dir; if (!dir) skipRun = 0;
   const prevURL = loader.state().url;
   const r = await loader.load(t, { autoplay, at });
   if (loader.state().url !== prevURL) gcAudio();
@@ -910,6 +927,7 @@ function reportPlayError(t, { code, error, mediaError }) {
   ERRLOG = dup ? [diag, ...ERRLOG.slice(1)] : pushBounded(ERRLOG, diag, 30); db.put('kv', ERRLOG, 'errlog').catch(() => {});
   console.warn('[ISyMusic] playback', diag);
   paintPlayError();
+  if (!dup) skipBroken(t, code);
 }
 function clearPlayError() { playErr = null; player.classList.remove('has-err'); const el = $('.p-err'); if (el) { el.hidden = true; el.innerHTML = ''; } }
 function paintPlayError() {
@@ -967,11 +985,11 @@ function next(auto) {
   if (S.qi < S.queue.length - 1) S.qi++;
   else if (S.repeat === 'all' || !auto) S.qi = 0;
   else { audio.pause(); audio.currentTime = 0; updateUI(); return; }
-  loadTrack(cur()); saveSoon();
+  skipRun = 0; loadTrack(cur(), true, 0, 1); saveSoon();
 }
 function prev() {
   if (audio.currentTime > 3 || S.qi <= 0) { audio.currentTime = 0; return; }
-  S.qi--; loadTrack(cur()); saveSoon();
+  skipRun = 0; S.qi--; loadTrack(cur(), true, 0, -1); saveSoon();
 }
 function toggle() { if (!cur()) return; if (loader.loadedId !== cur().id || playErr) { if (playErr) loader.invalidate(); return loadTrack(cur()); } audio.paused ? audio.play().catch((e) => { const c = classify({ error: e }); if (c !== 'AUTOPLAY_BLOCKED' && c !== 'SUPERSEDED') reportPlayError(cur(), { code: c, error: e }); }) : audio.pause(); }
 function toggleShuffle() {
@@ -1609,28 +1627,92 @@ function closePlayer() { setImmersive(false); wallFrame.setEditing(false); setPl
 // pausar no rehace la lista ni pierde el lugar por donde ibas.
 const QUEUE_CHUNK = 80;
 let queueShown = QUEUE_CHUNK;
+let queueEditing = false, queueDrag = null;
 function paintIfChanged(el, html) {
   if (el._html === html) return;
   el._html = html; el.innerHTML = html; hydrate(el);
 }
 function showQueue() {
   const sheet = $('.p-sheet');
+  if (queueDrag) { if (queueDrag.same()) return; queueDrag.end(false); }
   if (sheet.hidden || !sheet.querySelector('.q-next')) {
-    queueShown = QUEUE_CHUNK;
+    queueShown = QUEUE_CHUNK; queueEditing = false;
     sheet.innerHTML = `<h4>Cola de reproducción <button class="ic sm" data-act="sheetClose" aria-label="Cerrar"><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button></h4>
   <div class="sub" style="margin-bottom:6px">Sonando</div><div class="q-now"></div><div class="q-next"></div>`;
   }
   sheet.hidden = false; sheet.dataset.kind = 'queue';
   const at = S.qi + 1, ids = S.queue.slice(at);
   paintIfChanged(sheet.querySelector('.q-now'), cur() ? `<div class="rows">${row(cur(), 'queueNow')}</div>` : '');
-  paintIfChanged(sheet.querySelector('.q-next'), `<div class="sub" style="margin:14px 0 6px">${ids.length ? `A continuación · ${ids.length}` : ''}</div>
-  ${ids.length ? `<div class="rows">${ids.slice(0, queueShown).map((id, i) => { const t = S.tracks.get(id); return t ? row(t, 'queueView').replace('data-play=', `data-qi="${at + i}" data-play=`) : ''; }).join('')}</div>` : `<div class="empty" style="padding:20px"><b>No hay nada a continuación</b>Usa «Reproducir a continuación» en el menú ··· de una canción.</div>`}`);
+  if (!ids.length) queueEditing = false;
+  const one = (t, i) => (queueEditing ? queueEditRow(t, i) : row(t, 'queueView').replace('data-play=', `data-qi="${i}" data-play=`));
+  paintIfChanged(sheet.querySelector('.q-next'), `<div class="q-head"><span class="sub">${ids.length ? `A continuación · ${ids.length}` : ''}</span>${ids.length ? `<button type="button" class="q-toggle" data-act="queueEdit" aria-pressed="${queueEditing}">${queueEditing ? 'Listo' : 'Editar'}</button>` : ''}</div>
+  ${ids.length ? `<div class="rows${queueEditing ? ' q-editing' : ''}">${ids.slice(0, queueShown).map((id, i) => { const t = S.tracks.get(id); return t ? one(t, at + i) : ''; }).join('')}</div>` : `<div class="empty" style="padding:20px"><b>No hay nada a continuación</b>Usa «Reproducir a continuación» en el menú ··· de una canción.</div>`}`);
 }
 $('.p-sheet').addEventListener('scroll', (e) => {
   const el = e.currentTarget;
-  if (el.dataset.kind !== 'queue' || S.queue.length - S.qi - 1 <= queueShown || el.scrollHeight - el.scrollTop - el.clientHeight > 900) return;
+  if (queueDrag || el.dataset.kind !== 'queue' || S.queue.length - S.qi - 1 <= queueShown || el.scrollHeight - el.scrollTop - el.clientHeight > 900) return;
   queueShown += QUEUE_CHUNK; showQueue();
 }, { passive: true });
+// Editar la cola: quitar con el botón de la izquierda y ordenar arrastrando el agarre de la derecha.
+// Con teclado, las flechas mueven la canción que tiene el foco.
+function queueEditRow(t, i) {
+  return `<div class="row q-row" data-at="${i}" data-nolp>
+    <button type="button" class="ic q-del" data-act="queueDrop" aria-label="Quitar ${esc(t.title)} de la cola"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12h8"/></svg></button>
+    ${coverHTML(t)}<div class="tx"><b>${esc(t.title)}</b><span>${esc(t.artist || 'Artista desconocido')}</span></div>
+    <button type="button" class="ic q-grip" aria-label="Mover ${esc(t.title)}. Usa las flechas arriba y abajo"><svg viewBox="0 0 24 24"><path d="M5 9h14M5 15h14"/></svg></button>
+  </div>`;
+}
+const queueRowAt = (i) => $(`.q-row[data-at="${i}"]`, $('.p-sheet'));
+function dropFromQueue(at) {
+  const r = queueDrop(S, at); if (r.queue.length === S.queue.length) return;
+  S.queue = r.queue; S.origQueue = r.origQueue; saveSoon();
+  const sheet = $('.p-sheet'); if (!sheet.hidden && sheet.dataset.kind === 'queue') showQueue();
+}
+function moveInQueue(from, to) {
+  S.queue = queueMove(S.queue, S.qi, from, to);
+  if (!S.shuffle) S.origQueue = S.queue.slice();
+  saveSoon(); showQueue();
+}
+$('.p-sheet').addEventListener('keydown', (e) => {
+  const g = e.target.closest('.q-grip'), step = { ArrowUp: -1, ArrowDown: 1 }[e.key]; if (!g || !step) return;
+  e.preventDefault();
+  const from = +g.closest('.q-row').dataset.at, to = from + step;
+  if (to <= S.qi || to >= S.queue.length) return;
+  if (to - S.qi > queueShown) queueShown += QUEUE_CHUNK;
+  moveInQueue(from, to); queueRowAt(to)?.querySelector('.q-grip').focus();
+});
+$('.p-sheet').addEventListener('pointerdown', (e) => {
+  const grip = e.target.closest('.q-grip'); if (!grip || queueDrag || e.button > 0) return;
+  e.preventDefault();
+  const sheet = $('.p-sheet'), el = grip.closest('.q-row'), rows = [...el.parentElement.children];
+  const from = rows.indexOf(el), base = +rows[0].dataset.at, h = rows[1] ? rows[1].offsetTop - rows[0].offsetTop : el.offsetHeight;
+  const y0 = e.clientY + sheet.scrollTop, ids = S.queue.join(), qi = S.qi;
+  let y = e.clientY, to = from, raf = 0;
+  const place = () => {
+    const dy = Math.max(-from * h, Math.min((rows.length - 1 - from) * h, y + sheet.scrollTop - y0));
+    to = from + Math.round(dy / h);
+    el.style.transform = `translateY(${dy}px)`;
+    rows.forEach((r, i) => { if (r !== el) r.style.transform = i > from && i <= to ? `translateY(${-h}px)` : i < from && i >= to ? `translateY(${h}px)` : ''; });
+  };
+  const loop = () => { // cerca del borde la hoja avanza sola
+    const b = sheet.getBoundingClientRect(), up = b.top + 90 - y, down = y - (b.bottom - 90);
+    const v = up > 0 ? -Math.min(14, up / 5) : down > 0 ? Math.min(14, down / 5) : 0;
+    if (v) { sheet.scrollTop += v; place(); }
+    raf = requestAnimationFrame(loop);
+  };
+  const move = (ev) => { if (ev.pointerId !== e.pointerId) return; y = ev.clientY; place(); };
+  const up = (ev) => { if (ev.pointerId === e.pointerId) end(ev.type === 'pointerup'); };
+  function end(commit) {
+    cancelAnimationFrame(raf); queueDrag = null;
+    grip.removeEventListener('pointermove', move); for (const k of ['pointerup', 'pointercancel']) grip.removeEventListener(k, up);
+    el.classList.remove('q-drag'); rows.forEach((r) => { r.style.transform = ''; });
+    if (commit && to !== from) moveInQueue(base + from, base + to);
+  }
+  queueDrag = { end, same: () => S.qi === qi && S.queue.join() === ids };
+  el.classList.add('q-drag'); try { grip.setPointerCapture(e.pointerId); } catch {}
+  grip.addEventListener('pointermove', move); for (const k of ['pointerup', 'pointercancel']) grip.addEventListener(k, up);
+  raf = requestAnimationFrame(loop);
+});
 function showInfo() {
   const t = cur(); if (!t) return;
   const sheet = $('.p-sheet'); sheet.hidden = false; sheet.dataset.kind = 'info';
@@ -1706,6 +1788,7 @@ function menu(t, opts = {}) {
     </div>
     ${t.hasCover ? `<div class="msec"><span>Color del reproductor</span><div class="swatches" data-swatches="${esc(t.id)}"><i class="sw-wait"></i></div></div>` : ''}
     <div class="mgroup">
+      ${opts.at ? `<button class="mi" data-m="unq">${I.list} Quitar de la cola</button>` : ''}
       ${opts.player ? `<button class="mi" data-m="open">${I.up} Abrir reproductor</button><button class="mi" data-m="queue">${I.list} Ver cola de reproducción</button>` : ''}
       ${t.artist ? `<button class="mi" data-m="radio">${I.shuffle} Aleatorio de ${esc(t.artist)}</button>` : ''}
       ${t.artist ? `<button class="mi" data-m="artist">${I.user} Ir al artista</button>` : ''}
@@ -1726,6 +1809,7 @@ function menu(t, opts = {}) {
     const k = b.dataset.m;
     if (k === 'next' || k === 'last') enqueue([t.id], k);
     else if (k === 'now') playFrom(opts.ctx, t.id);
+    else if (k === 'unq') { if (S.queue[+opts.at] === t.id) dropFromQueue(+opts.at); }
     else if (k === 'toggle') toggle();
     else if (k === 'open') openPlayer();
     else if (k === 'queue') { openPlayer(); showQueue(); }
@@ -1884,7 +1968,7 @@ document.addEventListener('click', async (e) => {
     S.tab = tabB.dataset.tab;
     return render();
   }
-  const mb = e.target.closest('[data-menu]'); if (mb) { e.stopPropagation(); return menu(S.tracks.get(mb.dataset.menu), { ctx: mb.closest('[data-ctx]')?.dataset.ctx }); }
+  const mb = e.target.closest('[data-menu]'); if (mb) { e.stopPropagation(); return menu(S.tracks.get(mb.dataset.menu), { ctx: mb.closest('[data-ctx]')?.dataset.ctx, at: mb.closest('[data-qi]')?.dataset.qi }); }
   const qi = e.target.closest('[data-qi]'); if (qi) { S.qi = +qi.dataset.qi; loadTrack(cur()); saveSoon(); return; }
   const wv = e.target.closest('.row.cur .wave');
   if (wv && cur()?.id === wv.dataset.wave) { // tocar la onda: saltar a ese punto
@@ -1988,7 +2072,12 @@ document.addEventListener('click', async (e) => {
     import: () => $('#picker').click(),
     toggle, next: () => next(false), prev, close: closePlayer, fav: () => cur() && toggleFav(cur().id),
     shuffle: toggleShuffle, repeat: cycleRepeat, queue: showQueue, info: showInfo, editCur: () => cur() && editTrack(cur()),
-    sheetClose: () => { $('.p-sheet').hidden = true; },
+    sheetClose: () => { queueDrag?.end(false); $('.p-sheet').hidden = true; },
+    queueEdit: () => { queueEditing = !queueEditing; showQueue(); $('.q-toggle')?.focus({ preventScroll: true }); },
+    queueDrop: () => {
+      const at = +a.closest('.q-row').dataset.at; dropFromQueue(at);
+      (queueRowAt(at) || queueRowAt(at - 1))?.querySelector('.q-del').focus({ preventScroll: true });
+    },
     envDock: () => toggleEnvDock(),
     immersive: () => setImmersive(!player.classList.contains('immersive')),
     frame: () => { setSwatchBar(false); wallFrame.setEditing(!wallFrame.editing); },
@@ -2343,6 +2432,7 @@ audio.addEventListener('timeupdate', () => {
   if (!DS.statsOff && sess.sec >= 30 && !sess.reported) { sess.reported = true; musicSync.played(c); }
 });
 audio.addEventListener('playing', () => {
+  soundedGen = loader.gen; skipRun = 0;
   const t = cur(); if (t && loader.owns(t.id) && S.history[0] !== t.id) { S.history.unshift(t.id); S.history = S.history.slice(0, 200); saveSoon(); }
 });
 audio.addEventListener('error', () => {
@@ -2782,20 +2872,20 @@ function renderConstellationHTML() {
   if (!graph.nodes.length) {
     return `<section class="constellation-card empty-const">
       <div class="const-head">
-        <div><span class="atelier-kicker">CARTOGRAFÍA SONORA · DATOS VERIFICADOS</span><h3>Constelación de afinidad</h3></div>
-        <span class="const-badge">0 nodos activos</span>
+        <div><h3>El mapa de tu música</h3></div>
+        <span class="const-badge">Vacío</span>
       </div>
-      <p class="const-note">El mapa espacial conecta tus artistas, géneros reales de tus archivos y descubrimientos verificados de NVIDIA Discovery. Importa canciones o ejecuta Discovery para poblar la constelación.</p>
+      <p class="const-note">Aquí verás cómo se conectan tus artistas y géneros con lo que encuentre Discovery. Importa canciones para empezar.</p>
     </section>`;
   }
   const core = t ? { label: t.title, sub: [t.artist, t.genre].filter(Boolean).join(' · '), coverUrl: coverURL.get(t.id) || '' } : { label: genreFilter ? 'Selección' : 'Tu biblioteca', sub: songCount(tracks.length) };
   const options = [...groups.values()].sort((a, b) => a.name.localeCompare(b.name, 'es'));
   constScene = { graph, song: cur()?.id, current: t, layout: layoutConstellation3D(graph, { core }) };
-  return `<section class="constellation-card c3d" aria-label="Constelación sonora 3D">
+  return `<section class="constellation-card c3d" aria-label="Mapa 3D de tu música">
     <div class="const-head">
-      <div><span class="atelier-kicker">CONSTELACIÓN SONORA · 3D</span><h3>${t ? 'Tu música, orbitando lo que suena' : 'Tu biblioteca en órbita'}</h3></div>
+      <div><h3>${t ? 'Tu música alrededor de lo que suena' : 'El mapa de tu música'}</h3></div>
       ${all.length ? `<div class="genre-tools">
-        <select data-genre-filter aria-label="Filtrar constelación por género">
+        <select data-genre-filter aria-label="Filtrar el mapa por género">
           <option value="">Todos los géneros (${groups.size})</option>
           ${options.map((g) => `<option value="g:${esc(g.key)}" ${g === group ? 'selected' : ''}>${esc(g.name)} (${g.tracks.length})</option>`).join('')}
           ${missing.length ? `<option value="missing" ${untagged ? 'selected' : ''}>Sin género (${missing.length})</option>` : ''}
@@ -2804,10 +2894,10 @@ function renderConstellationHTML() {
       </div>` : ''}
     </div>
     <div class="const-stage c3d-stage">
-      <canvas class="c3d-canvas" tabindex="0" role="img" aria-label="Constelación 3D: arrastra para orbitar, pellizca para acercar, toca un nodo para ver sus conexiones. Flechas y +/- con teclado."></canvas>
+      <canvas class="c3d-canvas" tabindex="0" role="img" aria-label="Mapa 3D: arrastra para orbitar, pellizca para acercar, toca un nodo para ver sus conexiones. Flechas y +/- con teclado."></canvas>
       <button type="button" class="c3d-btn c3d-full-btn" data-act="c3dFull" aria-label="Pantalla completa"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
       <button type="button" class="c3d-btn c3d-reset-btn" data-act="c3dReset" aria-label="Recentrar la vista"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button>
-      <div class="c3d-hint" aria-hidden="true">Arrastra para orbitar · pellizca · toca un nodo</div>
+      <div class="c3d-hint" aria-hidden="true">Arrastra para girar · pellizca · toca un punto</div>
       <div class="c3d-card" hidden aria-live="polite"></div>
     </div>
     <div class="const-legend">
@@ -2856,7 +2946,7 @@ function mountConstellation() {
 
 function renderDiscovery() {
   let h = `<div class="top"><div class="brand">${EQ(DS.running)} Discovery</div>
-    <button type="button" class="chat-entry" data-act="openChat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 1-8 8H4l1.7-3.3A8 8 0 1 1 20 11Z"/><path d="M8 11h2m1 0h2m1 0h2"/></svg>ISyChat</button></div><h1>Exploración sonora.</h1>`;
+    <button type="button" class="chat-entry" data-act="openChat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 1-8 8H4l1.7-3.3A8 8 0 1 1 20 11Z"/><path d="M8 11h2m1 0h2m1 0h2"/></svg>ISyChat</button></div><h1>Descubrir</h1>`;
   h += renderConstellationHTML();
   if (!DS.key || !DS.relay) {
     return h + `<div class="group"><div class="it" style="display:block;color:var(--tx2);font-size:14px;line-height:1.55">

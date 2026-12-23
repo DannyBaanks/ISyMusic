@@ -65,7 +65,7 @@ export const PLAYER_ENVIRONMENTS = Object.freeze([
   }),
   Object.freeze({
     id: 'procedural_smoke',
-    name: 'Humo procedural',
+    name: 'Humo',
     short: 'Humo',
     family: 'Humo · partículas',
     description: 'Fluido euleriano real teñido con la portada; los toques sueltan tinta y chispas del color que hay bajo tu dedo.',
@@ -101,7 +101,7 @@ export const PLAYER_ENVIRONMENTS = Object.freeze([
   }),
   Object.freeze({
     id: 'sound_spectrum',
-    name: 'Campo espectral',
+    name: 'Trazos',
     short: 'Vector',
     family: 'Espectral · campo vectorial',
     description: 'Miles de trazos siguen un campo vectorial que nace de la portada; un toque es un pulso de campo que lo reorienta.',

@@ -26,7 +26,7 @@ export { PLAYER_ENVIRONMENTS, ENV_BY_ID, cycleEnvironment, envGlyphSVG } from '.
 export const VISUAL_DIRECTIONS = Object.freeze({
   kinetica: Object.freeze({
     id: 'kinetica',
-    name: 'Atelier Cinético',
+    name: 'Grafito',
     tagline: 'Instrumento acústico de titanio cálido, luz incandescente y escultura sonora táctil',
     bg: '#000000',
     bg2: '#141416',
@@ -40,7 +40,7 @@ export const VISUAL_DIRECTIONS = Object.freeze({
   }),
   editorial: Object.freeze({
     id: 'editorial',
-    name: 'Archivo Editorial',
+    name: 'Tierra',
     tagline: 'Catálogo suizo de alta tipografía, litografía de ondas y composición asimétrica de galería',
     bg: '#000000',
     bg2: '#171513',
@@ -54,7 +54,7 @@ export const VISUAL_DIRECTIONS = Object.freeze({
   }),
   cosmos: Object.freeze({
     id: 'cosmos',
-    name: 'Observatorio Lumínico',
+    name: 'Gris frío',
     tagline: 'Cristal dicroico profundo, refracción espectral y cartografía orbital',
     bg: '#000000',
     bg2: '#131416',
@@ -96,9 +96,9 @@ export const QUALITY_TIERS = Object.freeze({
 });
 
 export const LIBRARY_VIEW_MODES = Object.freeze([
-  Object.freeze({ id: 'compact', name: 'Compacto', description: 'Alta densidad con ondas interactivas y carril A–Z para miles de pistas' }),
-  Object.freeze({ id: 'vinyl', name: 'Vinilos', description: 'Fundas físicas asimétricas con disco expuesto y numeración de archivo' }),
-  Object.freeze({ id: 'mosaic', name: 'Mosaico', description: 'Galería cromática donde las portadas y la frecuencia de escucha son protagonistas' }),
+  Object.freeze({ id: 'compact', name: 'Compacto', description: 'Lista compacta' }),
+  Object.freeze({ id: 'vinyl', name: 'Vinilos', description: 'Portadas con el disco asomado' }),
+  Object.freeze({ id: 'mosaic', name: 'Mosaico', description: 'Cuadrícula de portadas' }),
 ]);
 
 const STORAGE_KEYS = Object.freeze({

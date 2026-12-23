@@ -6,6 +6,7 @@ import { testPairCamera } from './pair-qr.mjs';
 import { testAlbums, testDraft } from './albums.mjs';
 import { testParser, testPendingScroll, testChatAlbum, testShufflePlay, testDiscoveryConsent, testFaults, testAlbumCard } from './chat-fixes.mjs';
 import { testRegressions } from './regressions.mjs';
+import { testQueueEdit } from './queue-edit.mjs';
 import { createRequire } from 'node:module';
 import http from 'node:http';
 import { execFileSync } from 'node:child_process';
@@ -107,6 +108,7 @@ try {
   await testShufflePlay(browser, APP, join(tmp, 'shuffle'), check);
   await testDiscoveryConsent(browser, APP, check);
   await testRegressions(browser, APP, join(tmp, 'regresiones'), check);
+  await testQueueEdit(browser, APP, join(tmp, 'cola'), check, OUT);
   const qrPage = await ctx.newPage();
   try {
     await testPairCamera(qrPage, APP);

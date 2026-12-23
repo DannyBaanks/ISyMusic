@@ -344,6 +344,15 @@ details pre{white-space:pre-wrap;font-family:var(--mono)}
 .link svg{width:20px;height:20px}
 .p-sheet{position:absolute;left:0;right:0;bottom:0;z-index:5;max-height:72%;background:var(--bg2);border-top:1px solid var(--line);border-radius:18px 18px 0 0;padding:14px 18px calc(var(--sb) + 14px);overflow-y:auto;box-shadow:0 -10px 40px rgba(0,0,0,.6);animation:up .3s cubic-bezier(.2,.8,.2,1)}
 .p-sheet h4{margin:0 0 10px;display:flex;justify-content:space-between;align-items:center}
+.q-head{display:flex;align-items:center;justify-content:space-between;min-height:44px;margin-top:8px}
+.q-toggle{min-height:44px;padding:0 4px;color:var(--ac);font-size:14px;font-weight:600}
+.q-toggle:focus-visible,.q-row .ic:focus-visible{outline:2px solid var(--ac);outline-offset:-2px;border-radius:10px}
+.q-row{gap:10px;-webkit-user-select:none;user-select:none}
+.q-row .q-del{flex:none;margin-left:-8px;color:var(--tx2)}
+.q-row .q-grip{flex:none;color:var(--tx3);touch-action:none;cursor:grab}
+.q-editing .q-row{transition:transform .16s ease}
+.q-editing .q-row.q-drag{transition:none;position:relative;z-index:2;background:var(--bg3);box-shadow:0 10px 26px rgba(0,0,0,.5)}
+@media(prefers-reduced-motion:reduce){.q-editing .q-row{transition:none}}
 .p-sheet dl{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font-size:13px;margin:0}
 .p-sheet dt{color:var(--tx3)}.p-sheet dd{margin:0;word-break:break-all}
 @keyframes up{from{transform:translateY(100%)}}
@@ -750,7 +759,8 @@ body.c3d-lock #tabs,body.c3d-lock #mini{visibility:hidden}
 .prefs svg{width:21px;height:21px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round}
 .pref-icon{display:grid;place-items:center;width:35px;height:35px;border-radius:10px;flex:none;background:color-mix(in srgb,currentColor 15%,transparent)}
 .pref-icon.orange,.pref-back{color:var(--ac)}
-.pref-icon.green{color:#7fdbac}.pref-icon.blue{color:#78baff}.pref-icon.pink{color:#ec8db7}.pref-icon.purple{color:#bb9bff}.pref-icon.red{color:#ff817b}.pref-icon.mint{color:#60cfcc}.pref-icon.grey{color:#b8b9c1}
+/* Grafito para todo; naranja para lo que suena y verde para una computadora ya vinculada. */
+.pref-icon.grey{color:var(--tx2)}.pref-icon.green{color:var(--ok)}
 .pref-dot{width:8px;height:8px;background:var(--ac);border-radius:50%}
 .pref-link b,.pref-intro b,.prefs .it b{font-size:16px;font-weight:570;letter-spacing:-.2px}
 .pref-link small,.pref-intro small,.pref-switch small{display:block;font-size:13px;line-height:1.36;color:var(--tx2);margin-top:2px}

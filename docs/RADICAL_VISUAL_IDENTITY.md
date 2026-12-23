@@ -16,6 +16,8 @@ Para romper por completo con la estética genérica de Spotify (fondo `#121214`,
 | **2. Archivo Editorial** | `editorial` | Catálogo suizo de galería con titulares serif en cursiva, litografía de ondas de alta precisión y bordes arquitectónicos (`--r: 6px`). | Papel carbón (`#11100e`), tinta cálida (`#1a1815`), bermellón editorial (`#e84a27`) y pergamino (`#d9c398`). | Tipográfico, curatorial y analógico. |
 | **3. Observatorio Lumínico** | `cosmos` | Cristal dicroico profundo, refracción espectral y cartografía estelar para sesiones nocturnas inmersivas. | Vacío abisal (`#05070e`), azul observatorio (`#0c1020`), magma solar (`#ff7a45`) y cian espectral (`#4de1ff`). | Espacial, atmosférico y cristalino. |
 
+En la app estas direcciones aparecen con nombres cortos: **Grafito** (`kinetica`), **Tierra** (`editorial`) y **Gris frío** (`cosmos`). El ambiente `procedural_smoke` se muestra como **Humo** y `sound_spectrum` como **Trazos**.
+
 ### Por qué se eligió *Atelier Cinético* (`kinetica`) como identidad principal
 *Atelier Cinético* ofrece el equilibrio más reconocible entre **instalación artística digital** e **instrumento musical ergonómico en iPhone**:
 1. Elimina el negro neutro y el verde corporativo en favor de una superficie de titanio cálido donde el pigmento real de cada portada (`--vis-c1`, `--vis-c2`, `--vis-c3`, `--vis-accent`) tiñe la iluminación ambiental sin comprometer el contraste tipográfico.

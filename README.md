@@ -184,6 +184,8 @@ Consulta la [guía de sincronización y recuperación](GUIA.md#sincronizar-con-t
 - **Saltar a una letra:** toca o arrastra en la barra A&ndash;Z de la derecha. Si mantienes el dedo, se agranda a toda la altura y muestra la letra en un globo.
 - **Menú de una canción:** mantén pulsada la fila o toca <kbd>&middot;&middot;&middot;</kbd>: reproducir ahora, a continuación o al final de la cola, favorito, añadir a playlist, ir al artista o al álbum, editar información, cambiar portada desde Fotos, buscar metadatos.
 - **Reproductor:** toca el minirreproductor. Artista y álbum son enlaces a sus vistas. En la fila que suena, toca la onda para saltar a ese punto.
+- **Editar la cola:** en *Cola de reproducción*, toca *Editar* para quitar canciones o arrastrarlas a otro lugar. También puedes quitar una desde su menú <kbd>&middot;&middot;&middot;</kbd>.
+- **Canciones que no se pueden leer:** al avanzar, la app las salta y te avisa cuál fue. Si tú eliges una, se queda en ella y explica el fallo.
 - **Sin selección de texto:** los toques largos no seleccionan texto, salvo en los campos donde se escribe y en los bloques técnicos que se pueden copiar.
 
 </details>
