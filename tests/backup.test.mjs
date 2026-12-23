@@ -97,3 +97,13 @@ test('A03: app.js escapa p.id y t.id en todos los atributos data-*', () => {
   assert.equal(isValidBackupId('pl_12345'), true);
   assert.equal(isValidBackupId('"><script>'), false);
 });
+
+test('el color del reproductor elegido a mano viaja en el respaldo; uno roto se ignora sin invalidarlo', () => {
+  const good = { colors: [{ hex: '#C9A227', weight: 0.6 }, { hex: '#2F5D3A', weight: 0.3 }], roles: ['#C9A227', '#2F5D3A', '#101510'], selected: '#2F5D3A', manual: true, artworkHash: 'ab12', version: 1 };
+  const wrap = (palette) => JSON.stringify({ app: 'isymusic', version: 1, tracks: [{ id: 't1', fav: false, plays: 0, palette }] });
+  assert.deepEqual(validateCatalogBackup(wrap(good)).tracks[0].palette, good);
+  for (const bad of [null, 'x', { ...good, manual: false }, { ...good, selected: 'red;}' }, { ...good, roles: ['#000000'] }, { ...good, colors: [{ hex: '"><img>', weight: 1 }] }, { ...good, colors: [{ hex: '#000000', weight: 9 }] }]) {
+    const t = validateCatalogBackup(wrap(bad)).tracks[0];
+    assert.equal(t.id, 't1'); assert.equal('palette' in t, false);
+  }
+});

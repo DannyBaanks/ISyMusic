@@ -5,10 +5,11 @@ import { testSettings } from './settings.mjs';
 import { testPairCamera } from './pair-qr.mjs';
 import { testAlbums, testDraft } from './albums.mjs';
 import { testParser, testPendingScroll, testChatAlbum, testShufflePlay, testDiscoveryConsent, testFaults, testAlbumCard } from './chat-fixes.mjs';
+import { testRegressions } from './regressions.mjs';
 import { createRequire } from 'node:module';
 import http from 'node:http';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, cpSync, readFileSync, writeFileSync, mkdirSync, existsSync, statSync, } from 'node:fs';
+import { mkdtempSync, cpSync, readFileSync, writeFileSync, mkdirSync, existsSync, statSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, extname, resolve } from 'node:path';
 import { randomBytes } from 'node:crypto';
@@ -105,6 +106,7 @@ try {
   await testAlbums(browser, APP, join(tmp, 'albums'), check);
   await testShufflePlay(browser, APP, join(tmp, 'shuffle'), check);
   await testDiscoveryConsent(browser, APP, check);
+  await testRegressions(browser, APP, join(tmp, 'regresiones'), check);
   const qrPage = await ctx.newPage();
   try {
     await testPairCamera(qrPage, APP);
@@ -873,5 +875,6 @@ try {
   // Cierra primero las páginas con audio/SW; después el proceso y sus conexiones HTTP.
   await Promise.all(browser.contexts().map((context) => context.close()));
   await browser.close(); server.closeAllConnections(); await new Promise((resolve) => server.close(resolve));
+  rmSync(tmp, { recursive: true, force: true }); // builds y audio de esta corrida: no se acumulan en /tmp
   process.exitCode = R.passed === R.total ? 0 : 1;
 }

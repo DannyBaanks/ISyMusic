@@ -3,6 +3,13 @@ import MediaPlayer
 import SwiftUI
 import UIKit
 
+/// Reloj de la reproducción, aparte del reproductor: avanza dos veces por segundo y solo repinta la
+/// barra de progreso, no las listas ni los ajustes.
+@MainActor
+final class PlaybackClock: ObservableObject {
+    @Published fileprivate(set) var time: Double = 0
+}
+
 /// Reproductor nativo: audio del sistema (sigue con la pantalla bloqueada), controles del Centro de
 /// control y la pantalla bloqueada, audífonos, AirPlay e interrupciones como llamadas.
 @MainActor
@@ -10,15 +17,21 @@ final class Player: ObservableObject {
     @Published private(set) var queue: [Track] = []
     @Published private(set) var index = 0
     @Published private(set) var isPlaying = false
-    @Published private(set) var currentTime: Double = 0
     @Published private(set) var duration: Double = 0
     @Published private(set) var shuffle = false
     @Published private(set) var repeatMode: RepeatMode = .off
     @Published var errorMessage: String?
 
+    let clock = PlaybackClock()
+    private(set) var currentTime: Double {
+        get { clock.time }
+        set { clock.time = newValue }
+    }
+
     private let player = AVPlayer()
     private weak var library: Library?
     private var originalQueue: [Track] = []
+    private var resumeAfterInterruption = false
     private var timeObserver: Any?
     private var observers: [NSObjectProtocol] = []
 
@@ -72,6 +85,7 @@ final class Player: ObservableObject {
     }
 
     func pause() {
+        resumeAfterInterruption = false
         player.pause()
         isPlaying = false
         updateNowPlaying()
@@ -99,13 +113,15 @@ final class Player: ObservableObject {
         shuffle.toggle()
         guard let now = current else { return }
         if shuffle {
-            var rest = queue.filter { $0.id != now.id }
+            originalQueue = queue // con lo que se quitó o reordenó antes de mezclar
+            var rest = queue
+            rest.remove(at: index)
             rest.shuffle()
             queue = [now] + rest
             index = 0
-        } else if !originalQueue.isEmpty {
+        } else if let i = originalQueue.firstIndex(where: { $0.id == now.id }) {
             queue = originalQueue
-            index = queue.firstIndex { $0.id == now.id } ?? 0
+            index = i
         }
     }
 
@@ -127,6 +143,10 @@ final class Player: ObservableObject {
 
     func removeUpcoming(at offsets: IndexSet) {
         let absolute = IndexSet(offsets.map { $0 + index + 1 })
+        // También sale del orden original: al apagar el aleatorio no debe volver.
+        for i in absolute {
+            if let at = originalQueue.lastIndex(where: { $0.id == queue[i].id }) { originalQueue.remove(at: at) }
+        }
         queue.remove(atOffsets: absolute)
     }
 
@@ -248,12 +268,14 @@ final class Player: ObservableObject {
         guard let typeRaw, let type = AVAudioSession.InterruptionType(rawValue: typeRaw) else { return }
         switch type {
         case .began:
+            resumeAfterInterruption = isPlaying
             isPlaying = false
             updateNowPlaying()
         case .ended:
-            if let optionsRaw, AVAudioSession.InterruptionOptions(rawValue: optionsRaw).contains(.shouldResume) {
-                resume()
-            }
+            // Solo sigue si estaba sonando: una llamada no debe encender música que estaba en pausa.
+            let shouldResume = optionsRaw.map { AVAudioSession.InterruptionOptions(rawValue: $0).contains(.shouldResume) } ?? false
+            if resumeAfterInterruption && shouldResume { resume() }
+            resumeAfterInterruption = false
         @unknown default:
             break
         }

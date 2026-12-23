@@ -316,13 +316,9 @@ struct MiniPlayer: View {
             .padding(.vertical, 6)
             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay(alignment: .bottom) {
-                GeometryReader { geo in
-                    Capsule()
-                        .fill(Theme.accent)
-                        .frame(width: geo.size.width * progress, height: 2)
-                }
-                .frame(height: 2)
-                .padding(.horizontal, 14)
+                MiniProgress(clock: player.clock, duration: player.duration)
+                    .frame(height: 2)
+                    .padding(.horizontal, 14)
             }
             .contentShape(Rectangle())
             .onTapGesture(perform: open)
@@ -332,10 +328,24 @@ struct MiniPlayer: View {
             .accessibilityHint("Abre el reproductor")
         }
     }
+}
+
+/// Línea de avance del mini reproductor: es lo único que cambia con el reloj.
+private struct MiniProgress: View {
+    @ObservedObject var clock: PlaybackClock
+    let duration: Double
+
+    var body: some View {
+        GeometryReader { geo in
+            Capsule()
+                .fill(Theme.accent)
+                .frame(width: geo.size.width * progress, height: 2)
+        }
+    }
 
     private var progress: CGFloat {
-        guard player.duration > 0 else { return 0 }
-        return CGFloat(min(1, max(0, player.currentTime / player.duration)))
+        guard duration > 0 else { return 0 }
+        return CGFloat(min(1, max(0, clock.time / duration)))
     }
 }
 

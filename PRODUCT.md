@@ -28,7 +28,7 @@ Lo que un vecino no puede copiar con honestidad:
 
 - **Identidad por SHA-256 del archivo.** Reimportar no duplica; remix, directo y remaster son pistas distintas por definición.
 - **Honestidad de señal.** Si la onda no está decodificada del archivo real, la interfaz lo dice; nunca se simula una reacción al audio que no existe.
-- **El audio no sale del dispositivo.** Las únicas peticiones son opcionales y del usuario: identificación de metadatos y Discovery con su propia clave.
+- **El audio no sale del dispositivo.** Las únicas peticiones son opcionales y del usuario: identificación de metadatos, Discovery con su propia clave y la computadora vinculada para Chat y sincronización.
 - **Sin servidores imprescindibles para escuchar.** GitHub Pages entrega el shell; la biblioteca vive en el teléfono.
 
 ## Operating Context
@@ -71,7 +71,7 @@ Confirmado en el repositorio:
 - `docs/v2/*.png` + `docs/v2/results.json`: capturas y resultados del E2E en Chromium móvil.
 - `docs/V2-REPORT.md`, `docs/HANDOFF.md`, `docs/DISCOVERY.md`, `docs/ARCHITECTURE-INTEGRATION.md`, `docs/PARITY_ACCEPTANCE.md`: estado por capacidad con etiquetas DEMONSTRATED / INFERRED / NOT_DEMONSTRATED / BLOCKED.
 - README: tabla de estado de verificación (instalación, importación, reproducción offline, barra A–Z y edición en iPhone físico = DEMONSTRATED; WebKit automatizado en CI = NOT_DEMONSTRATED).
-- Suite: 251 pruebas unitarias/de contrato en verde (Windows nativo, `docs/PARITY_ACCEPTANCE.md`) y E2E en Chromium.
+- Suite: pruebas unitarias y de contrato (`npm test`) y E2E en Chromium (`npm run e2e`), ambas en cada PR. La aceptación en Windows está en `docs/PARITY_ACCEPTANCE.md`.
 - App publicada y verificada: `https://dannybaanks.github.io/ISyMusic/` con identidad de build servida en `build.json`.
 - **Ausencias que no se deben fabricar:** no hay usuarios, testimonios, métricas de uso ni datos de retención; no hay medición de batería ni de rendimiento en iPhone físico; WebKit no corre en CI.
 

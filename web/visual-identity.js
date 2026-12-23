@@ -591,11 +591,22 @@ export function createStageVisualizer({
 
   const mode = () => ENV_BY_ID[envId] || PLAYER_ENVIRONMENTS[0];
 
+  // iOS puede quitar el contexto WebGL con la app en segundo plano. Mientras falta pinta el motor 2D;
+  // al volver se crean de nuevo el programa y la textura. Sin esto el fondo quedaba negro hasta reabrir.
+  let contextWatched = false;
+  function watchContext(target) {
+    if (contextWatched || !target.addEventListener) return;
+    contextWatched = true;
+    target.addEventListener('webglcontextlost', (e) => { e.preventDefault(); glState = false; });
+    target.addEventListener('webglcontextrestored', () => { glState = null; if (canRun()) drawFrame(now(), true); else still(); });
+  }
+
   function ensureWebGL(targetCanvas) {
     if (glState !== null || !targetCanvas?.getContext) return glState;
     try {
       const gl = targetCanvas.getContext('webgl', { alpha: false, antialias: false, depth: false, preserveDrawingBuffer: false });
       if (!gl) { glState = false; return false; }
+      watchContext(targetCanvas);
       const prog = initShaderProgram(gl);
       if (!prog) { glState = false; return false; }
       const buf = gl.createBuffer();
