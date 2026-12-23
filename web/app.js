@@ -3019,7 +3019,7 @@ document.addEventListener('click', async (e) => {
 document.addEventListener('input', (e) => { if (e.target.matches('[data-dsexp]')) { DS.explore = e.target.value / 100; e.target.nextElementSibling.textContent = e.target.value + '%'; saveDS(); } });
 function chatPlayer() {
   return {
-    list, cur, audio, coverHTML, hydrate, searchKey, norm,
+    list, cur, audio, coverHTML, hydrate, searchKey, norm, open: openPlayer,
     playing: id => cur()?.id === id && loader.owns(id) && !audio.paused,
     play: playLibraryTrack, linked: musicSync.linked,
     request: musicSync.chat, reach: musicSync.reach,

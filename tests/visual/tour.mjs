@@ -85,7 +85,7 @@ try {
   console.log('tras deslizar:', await page.evaluate(() => ISyMusicDebug.visual().environment));
   await page.click('#player [data-act=close]'); await wait(500);
   await page.click('#tabs [data-tab=chat]');
-  await page.click('.chat-model');
+  await page.click('#music-chat [aria-label=Conversaciones]'); await page.click('#music-chat dialog >> text=Opciones del chat');
   await page.click('#music-chat [data-tab-jump=discovery]'); await wait(1800); await shot('05-discovery');
   const cb = await page.locator('.c3d-canvas').boundingBox();
   if (cb) {

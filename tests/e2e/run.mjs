@@ -8,6 +8,7 @@ import { testParser, testPendingScroll, testChatAlbum, testShufflePlay, testDisc
 import { testRegressions } from './regressions.mjs';
 import { testQueueEdit } from './queue-edit.mjs';
 import { testDelivery } from './delivery.mjs';
+import { testChatTop } from './chat-top.mjs';
 import { createRequire } from 'node:module';
 import http from 'node:http';
 import { execFileSync } from 'node:child_process';
@@ -111,6 +112,7 @@ try {
   await testRegressions(browser, APP, join(tmp, 'regresiones'), check);
   await testQueueEdit(browser, APP, join(tmp, 'cola'), check, OUT);
   await testDelivery(browser, APP, join(tmp, 'entrega'), check);
+  await testChatTop(browser, APP, join(tmp, 'chat'), check);
   const qrPage = await ctx.newPage();
   try {
     await testPairCamera(qrPage, APP);
@@ -461,7 +463,8 @@ try {
   await tab('library');
 
   // ---------- 5b. Constelación sonora 3D (Discovery) ----------
-  await tab('chat'); await page.click('.chat-model'); await page.click('#music-chat [data-tab-jump=discovery]'); await settle(900);
+  // Aquí suena música: arriba está el minirreproductor y las opciones se abren desde Conversaciones.
+  await tab('chat'); await page.click('#music-chat [aria-label=Conversaciones]'); await page.click('#music-chat dialog >> text=Opciones del chat'); await page.click('#music-chat [data-tab-jump=discovery]'); await settle(900);
   await page.locator('.c3d-canvas').scrollIntoViewIfNeeded(); await settle(500);
   const C3 = await dbg(() => ISyMusicDebug.visual().constellation);
   check('Discovery monta la constelación 3D (lienzo vivo, núcleo + capas reales)', C3 && C3.nodes >= 3 && C3.edges >= 2 && C3.frames > 3, JSON.stringify(C3));

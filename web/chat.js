@@ -3,6 +3,7 @@ import {albumCard} from './album-card.js';
 import {answer, matchingSong, showAlbum, showCover} from './answers.js';
 
 const icon = paths => '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+paths+'"/></svg>';
+const solid = paths => icon(paths).replace('<path','<path fill="currentColor"');
 const play = icon('M7 4l13 8-13 8z'), pause = icon('M7 5h3v14H7zM15 5h3v14h-3z');
 const plus = icon('M5 12h14M12 5v14'), close = icon('M6 6l12 12M6 18L18 6');
 
@@ -110,7 +111,15 @@ export function createChatPage(player) {
   root.innerHTML = `
     <header>
       <button class="ic" aria-label="Conversaciones">${icon('M3 6h18M3 12h13M3 18h8')}</button>
-      <button class="chat-model" aria-label="Opciones de chat"><b>ISyChat</b> ${icon('M6 9l6 6 6-6')}</button>
+      <div class="chat-top">
+        <button class="chat-model" aria-label="Opciones de chat"><span class="chat-cat" aria-hidden="true"></span><b>ISyChat</b> ${icon('M6 9l6 6 6-6')}</button>
+        <div class="chat-player" role="group" aria-label="Lo que suena">
+          <button class="chat-now"><i></i><span><b class="t"></b><small class="a"></small></span></button>
+          <button class="ic" data-act="prev" aria-label="Anterior">${solid('M6 5v14M19 5 9 12l10 7z')}</button>
+          <button class="ic" data-act="toggle"></button>
+          <button class="ic" data-act="next" aria-label="Siguiente">${solid('M18 5v14M5 5l10 7-10 7z')}</button>
+        </div>
+      </div>
       <button class="ic" aria-label="Nuevo chat">${icon('M20 13v5a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3h6 M10 11l9-9 3 3-9 9-4 1z')}</button>
     </header>
     <div class="dialogue" role="log" aria-live="polite"></div>
@@ -126,7 +135,7 @@ export function createChatPage(player) {
     <dialog><header><strong></strong><button class="ic" aria-label="Cerrar">${close}</button></header><div class="options"></div></dialog>`;
   const $ = sel => root.querySelector(sel);
   const log = $('.dialogue'), input = $('textarea'), note = $('.chat-note'), form = $('form');
-  const [historyButton, modelButton, newButton] = $('header').querySelectorAll('button');
+  const [historyButton, newButton] = root.querySelectorAll(':scope>header>.ic'), modelButton = $('.chat-model');
   const dialog = $('dialog'), options = $('.options'), link = document.createElement('a');
   link.textContent = 'Abrir en ChatGPT';
   link.target = '_blank';
@@ -463,6 +472,7 @@ export function createChatPage(player) {
       item.setAttribute('aria-current',String(entry.id===thread.id));
       options.append(item);
     }
+    options.append(button('Opciones del chat',()=>modelButton.onclick()));
   };
   modelButton.onclick = ()=>{
     sheet('ISyChat');
@@ -619,7 +629,33 @@ export function createChatPage(player) {
       }
     } finally {busy=false;compose();}
   };
-  for (const event of ['playing','pause','ended','emptied','error']) player.audio.addEventListener(event,paint);
+  // Arriba: mientras suena, un minirreproductor; en silencio, el modelo con el gatito.
+  // Las opciones del chat también están en Conversaciones, para llegar a ellas mientras suena.
+  // Al pausar espera un momento, para poder reanudar ahí mismo y no parpadear entre canciones.
+  let quiet;
+  function sounding(now = false) {
+    const song = player.cur?.(), on = !!song && !player.audio.paused && !player.audio.ended;
+    clearTimeout(quiet);
+    if (on || now) root.classList.toggle('sounding',on);
+    else if (root.classList.contains('sounding')) quiet = setTimeout(()=>
+      root.querySelector('.chat-player :focus-visible') ? sounding() : root.classList.remove('sounding'),5000);
+    if (!song) return;
+    const label = $('.chat-now');
+    const art = [song.id,song.hasCover,song.coverStamp].join();
+    if (label.dataset.art !== art) {
+      label.dataset.art = art;
+      label.firstElementChild.innerHTML = player.coverHTML(song);
+      player.hydrate(label);
+    }
+    label.querySelector('.t').textContent = song.title;
+    label.querySelector('.a').textContent = song.artist || 'Artista desconocido';
+    label.setAttribute('aria-label','Abrir reproductor, '+song.title);
+    const toggle = $('.chat-player [data-act=toggle]');
+    toggle.innerHTML = solid(on ? 'M8 6h1.2v12H8zM14.8 6H16v12h-1.2z' : 'M7 4l13 8-13 8z');
+    toggle.setAttribute('aria-label',on ? 'Pausar' : 'Reproducir');
+  }
+  $('.chat-now').onclick = ()=>player.open();
+  for (const event of ['playing','pause','ended','emptied','error']) player.audio.addEventListener(event,()=>{paint();sounding();});
   function askSong(song, open) {
     const sheet = document.createElement('dialog');
     sheet.className = 'ask-song';
@@ -671,6 +707,7 @@ export function createChatPage(player) {
   return {root,askSong,
     enter() {
       if (!active) {
+        sounding(true);
         active=true;
         window.addEventListener('resize',resize);
         window.addEventListener('online',retry);
