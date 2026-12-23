@@ -21,6 +21,8 @@ final class Library: ObservableObject {
     let musicDirectory: URL
     let artworkDirectory: URL
     private let stateURL: URL
+    private let previousStateURL: URL
+    private var pendingImports: [URL] = []
     private let artworkCache = NSCache<NSString, UIImage>()
 
     init() {
@@ -31,6 +33,7 @@ final class Library: ObservableObject {
         musicDirectory = documents.appendingPathComponent("Música", isDirectory: true)
         artworkDirectory = support.appendingPathComponent("Portadas", isDirectory: true)
         stateURL = support.appendingPathComponent("biblioteca.json")
+        previousStateURL = support.appendingPathComponent("biblioteca-anterior.json")
         for dir in [musicDirectory, artworkDirectory] {
             try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
         }
@@ -118,12 +121,7 @@ final class Library: ObservableObject {
     }
 
     func delete(_ track: Track) {
-        let fm = FileManager.default
-        try? fm.removeItem(at: fileURL(for: track))
-        if let art = track.artworkFileName {
-            try? fm.removeItem(at: artworkDirectory.appendingPathComponent(art))
-            artworkCache.removeObject(forKey: art as NSString)
-        }
+        removeFiles(of: track)
         tracks.removeAll { $0.id == track.id }
         favorites.remove(track.id)
         recent.removeAll { $0 == track.id }
@@ -131,19 +129,37 @@ final class Library: ObservableObject {
     }
 
     func deleteAll() {
-        for track in tracks { delete(track) }
+        for track in tracks { removeFiles(of: track) }
+        tracks = []
+        favorites = []
+        recent = []
+        save()
+        try? FileManager.default.removeItem(at: previousStateURL)
+    }
+
+    private func removeFiles(of track: Track) {
+        let fm = FileManager.default
+        try? fm.removeItem(at: fileURL(for: track))
+        if let art = track.artworkFileName {
+            try? fm.removeItem(at: artworkDirectory.appendingPathComponent(art))
+            artworkCache.removeObject(forKey: art as NSString)
+        }
     }
 
     // MARK: - Importar
 
     /// Importa archivos o carpetas completas (desde el selector de Archivos o "Abrir en").
     func importItems(_ urls: [URL]) {
-        guard !urls.isEmpty, !isImporting else { return }
+        guard !urls.isEmpty else { return }
+        // iOS entrega de uno en uno los archivos de "Abrir en": los que llegan a media importación esperan su turno.
+        pendingImports.append(contentsOf: urls)
+        guard !isImporting else { return }
         isImporting = true
         importProgress = "Preparando…"
         Task {
             var added = 0, duplicates = 0, failed = 0
-            for url in urls {
+            while !pendingImports.isEmpty {
+                let url = pendingImports.removeFirst()
                 let scoped = url.startAccessingSecurityScopedResource()
                 let files = Self.audioFiles(in: url)
                 for (n, file) in files.enumerated() {
@@ -171,20 +187,24 @@ final class Library: ObservableObject {
         guard let hash = await Task.detached(priority: .userInitiated, operation: { try? Self.sha256(of: source) }).value else {
             return .failed
         }
-        if tracks.contains(where: { $0.id == hash }) { return .duplicate }
+        // La canción ya está. Si alguien borró su archivo, se vuelve a copiar en el mismo lugar y conserva sus datos.
+        if let known = tracks.first(where: { $0.id == hash }) {
+            let url = fileURL(for: known)
+            if FileManager.default.fileExists(atPath: url.path) { return .duplicate }
+            return await Self.copy(source, to: url) ? .added : .failed
+        }
 
-        let fileName = "\(hash.prefix(12))-\(Self.safeName(source.lastPathComponent))"
+        // Un archivo que ya vive en la carpeta de la app se da de alta ahí mismo, sin otra copia.
+        let inPlace = source.deletingLastPathComponent().resolvingSymlinksInPath() == musicDirectory.resolvingSymlinksInPath()
+        let fileName = inPlace ? source.lastPathComponent : "\(hash.prefix(12))-\(Self.safeName(source.lastPathComponent))"
         let destination = musicDirectory.appendingPathComponent(fileName)
-        let copied = await Task.detached(priority: .userInitiated) { () -> Bool in
-            let fm = FileManager.default
-            try? fm.removeItem(at: destination)
-            do { try fm.copyItem(at: source, to: destination); return true } catch { return false }
-        }.value
-        guard copied else { return .failed }
+        if !inPlace {
+            guard await Self.copy(source, to: destination) else { return .failed }
+        }
 
         let meta = await Self.readMetadata(destination)
         guard meta.isPlayable else {
-            try? FileManager.default.removeItem(at: destination)
+            if !inPlace { try? FileManager.default.removeItem(at: destination) }
             return .failed
         }
 
@@ -208,6 +228,14 @@ final class Library: ObservableObject {
             addedAt: Date()
         ))
         return .added
+    }
+
+    nonisolated private static func copy(_ source: URL, to destination: URL) async -> Bool {
+        await Task.detached(priority: .userInitiated) { () -> Bool in
+            let fm = FileManager.default
+            try? fm.removeItem(at: destination)
+            do { try fm.copyItem(at: source, to: destination); return true } catch { return false }
+        }.value
     }
 
     nonisolated static func audioFiles(in url: URL) -> [URL] {
@@ -283,16 +311,38 @@ final class Library: ObservableObject {
     // MARK: - Guardar
 
     private func load() {
-        guard let data = try? Data(contentsOf: stateURL) else { return }
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        guard let state = try? decoder.decode(LibraryState.self, from: data) else { return }
-        // Si alguien borró un archivo desde la app Archivos, la canción sale del catálogo.
         let fm = FileManager.default
+        guard fm.fileExists(atPath: stateURL.path) || fm.fileExists(atPath: previousStateURL.path) else { return }
+        let state: LibraryState
+        if let current = Self.readState(stateURL) {
+            state = current
+            // Última copia que se pudo leer: es el respaldo si el catálogo se daña.
+            if let data = try? Data(contentsOf: stateURL) { try? data.write(to: previousStateURL, options: .atomic) }
+        } else {
+            // Un catálogo ilegible nunca se pisa en silencio: se aparta y se usa la copia anterior.
+            let damaged = stateURL.deletingLastPathComponent().appendingPathComponent("biblioteca-dañada.json")
+            try? fm.removeItem(at: damaged)
+            try? fm.moveItem(at: stateURL, to: damaged)
+            guard let previous = Self.readState(previousStateURL) else {
+                // Sin copia que leer, la lista se rehace con la música que sigue guardada en la app.
+                importItems([musicDirectory])
+                return
+            }
+            state = previous
+            importMessage = "El catálogo estaba dañado y recuperé la copia anterior. Si falta algo reciente, impórtalo otra vez."
+        }
+        // Si alguien borró un archivo desde la app Archivos, la canción sale del catálogo.
         tracks = state.tracks.filter { fm.fileExists(atPath: musicDirectory.appendingPathComponent($0.fileName).path) }
         let ids = Set(tracks.map(\.id))
         favorites = state.favorites.intersection(ids)
         recent = state.recent.filter { ids.contains($0) }
+    }
+
+    private static func readState(_ url: URL) -> LibraryState? {
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try? decoder.decode(LibraryState.self, from: data)
     }
 
     private func save() {

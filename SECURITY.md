@@ -1,8 +1,10 @@
 # Seguridad
 
-- La PWA no tiene backend, cuentas ni telemetría. Todo el audio y el catálogo viven en el dispositivo (OPFS / IndexedDB).
+- La PWA no tiene cuentas ni telemetría y se usa sin backend. El audio y el catálogo viven en el dispositivo (OPFS / IndexedDB).
+- **Computadora vinculada (opcional):** al vincular, los títulos, artistas, álbumes, fechas y lo que suena viajan a tu PC por Tailscale,
+  y Chat envía tus mensajes a ChatGPT a través de esa PC. La clave del vínculo se guarda en IndexedDB, en el mismo origen que la biblioteca.
 - **Origen compartido:** GitHub Pages sirve todos los repos de `dannybaanks.github.io` bajo el mismo origen. Otro proyecto
-  publicado ahí podría, en teoría, leer el IndexedDB/OPFS de ISyMusic. Mitigación actual: claves con prefijo `isymusic`
+  publicado ahí podría, en teoría, leer el IndexedDB/OPFS de ISyMusic, incluida la clave del vínculo con tu PC. Mitigación actual: claves con prefijo `isymusic`
   y el SW solo borra cachés `isymusic-shell-*`. Mitigación real: dominio propio dedicado (pendiente).
 - El Engine remoto (no publicado aún) se rige por `docs/ENGINE_CONTRACT.md` §Seguridad. La demo pública está
   **desactivada** hasta superar los gates G5 y tener autorización explícita.

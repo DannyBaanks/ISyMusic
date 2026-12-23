@@ -659,7 +659,11 @@ body.c3d-lock #tabs,body.c3d-lock #mini{visibility:hidden}
 /* La portada conserva su geometría cuadrada anterior al FIX-03. El material se presenta en
    un plano hermano de .p-main: ningún scroll de controles puede recortarlo. */
 .p-art,#player .p-cover{max-width:min(100%,42vh,max(0px,calc(var(--app-h,100vh) - var(--st) - var(--sb) - 430px)))}
-@media(max-height:480px){.p-art{visibility:hidden}}
+@media(max-height:480px){
+  .p-art{visibility:hidden}
+  /* En horizontal los textos quedan sobre la parte clara de la portada: se oscurece desde arriba. */
+  #player[data-env="cover_wall"]:not(.immersive):not(.framing) .p-stage-vignette{background:linear-gradient(180deg,rgba(0,0,0,.46) 0,color-mix(in srgb,var(--bg) 68%,transparent) 42%,var(--bg) 100%)}
+}
 
 /* Menú de canción (···): portada grande, acciones rápidas en mosaico y grupos con aire. */
 .menu>div{padding:10px 12px calc(var(--sb) + 12px);border-radius:24px 24px 0 0;background:color-mix(in srgb,var(--bg2) 92%,var(--vis-c1) 8%)}
@@ -770,6 +774,9 @@ body.c3d-lock #tabs,body.c3d-lock #mini{visibility:hidden}
 .prefs details[open] summary.it::after{content:"−"}
 .pref-detail .it{min-height:52px}
 .pref-detail .it span{min-width:0}
+/* Las palabras se bajan de renglón enteras: «Actualización» se partía en pantallas angostas. */
+.prefs .it>b{overflow-wrap:break-word;flex-shrink:3}
+.prefs .it>span:not(.m,.pill){overflow-wrap:break-word;min-width:auto}
 .prefs p,.prefs .sub{color:var(--tx2);font:14px/1.46 var(--sans);margin:12px 4px 18px}
 .prefs .group p{margin:12px 16px}
 .pref-intro{display:block;padding:18px 16px}

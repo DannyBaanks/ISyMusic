@@ -7,7 +7,6 @@ struct PlayerView: View {
     @EnvironmentObject private var library: Library
     @EnvironmentObject private var player: Player
     @Environment(\.dismiss) private var dismiss
-    @State private var scrub: Double? = nil
     @State private var showQueue = false
 
     var body: some View {
@@ -23,7 +22,7 @@ struct PlayerView: View {
                         .padding(.horizontal, 8)
                     Spacer(minLength: 24)
                     titleRow(track)
-                    seekBar.padding(.top, 20)
+                    SeekBar(player: player, clock: player.clock).padding(.top, 20)
                     controls.padding(.top, 18)
                     VolumeSlider()
                         .frame(height: 34)
@@ -86,31 +85,6 @@ struct PlayerView: View {
                     .background(Color.white.opacity(0.12), in: Circle())
             }
             .accessibilityLabel(favorite ? "Quitar de favoritos" : "Agregar a favoritos")
-        }
-    }
-
-    private var seekBar: some View {
-        VStack(spacing: 4) {
-            Slider(
-                value: Binding(get: { scrub ?? player.currentTime }, set: { scrub = $0 }),
-                in: 0...max(player.duration, 1),
-                onEditingChanged: { editing in
-                    if !editing, let target = scrub {
-                        player.seek(to: target)
-                        scrub = nil
-                    }
-                }
-            )
-            .tint(Theme.accent)
-            .accessibilityLabel("Posición")
-            .accessibilityValue(Text2.time(scrub ?? player.currentTime))
-            HStack {
-                Text(Text2.time(scrub ?? player.currentTime))
-                Spacer()
-                Text("-" + Text2.time(max(0, player.duration - (scrub ?? player.currentTime))))
-            }
-            .font(.caption.monospacedDigit())
-            .foregroundStyle(Theme.text.opacity(0.65))
         }
     }
 
@@ -190,4 +164,37 @@ struct RoutePicker: UIViewRepresentable {
     }
 
     func updateUIView(_ uiView: AVRoutePickerView, context: Context) {}
+}
+
+/// Barra de avance: sigue el reloj sin repintar el resto del reproductor.
+private struct SeekBar: View {
+    @ObservedObject var player: Player
+    @ObservedObject var clock: PlaybackClock
+    @State private var scrub: Double? = nil
+
+    var body: some View {
+        let time = scrub ?? clock.time
+        VStack(spacing: 4) {
+            Slider(
+                value: Binding(get: { min(time, max(player.duration, 1)) }, set: { scrub = $0 }),
+                in: 0...max(player.duration, 1),
+                onEditingChanged: { editing in
+                    if !editing, let target = scrub {
+                        player.seek(to: target)
+                        scrub = nil
+                    }
+                }
+            )
+            .tint(Theme.accent)
+            .accessibilityLabel("Posición")
+            .accessibilityValue(Text2.time(time))
+            HStack {
+                Text(Text2.time(time))
+                Spacer()
+                Text("-" + Text2.time(max(0, player.duration - time)))
+            }
+            .font(.caption.monospacedDigit())
+            .foregroundStyle(Theme.text.opacity(0.65))
+        }
+    }
 }

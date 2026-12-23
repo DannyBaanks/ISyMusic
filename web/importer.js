@@ -50,3 +50,18 @@ export async function commitTrack({ id, file, meta, build, deps }) {
     throw e;
   }
 }
+
+/**
+ * El archivo ya está en el catálogo. Si su audio falta o quedó cortado en el almacenamiento, lo
+ * guarda de nuevo sin tocar favoritos, playlists ni reproducciones. Devuelve el almacenamiento usado,
+ * o null si el audio estaba bien (o la canción se conoce solo por un SHA anterior).
+ */
+export async function repairAudio(track, file, { loadAudio, removeAudio, saveAudio, room = async () => true }) {
+  if (!track) return null;
+  let kept = null;
+  try { kept = await loadAudio(track); } catch (e) { if (e?.name !== 'NotFoundError') throw e; }
+  if (kept && kept.size === file.size) return null;
+  if (!await room()) throw new Error('Almacenamiento insuficiente');
+  for (const st of ['opfs', 'idb']) await removeAudio(track.id, st).catch(() => {});
+  return saveAudio(track.id, file);
+}

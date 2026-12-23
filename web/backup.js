@@ -44,6 +44,20 @@ export function isValidBackupId(id) {
   return typeof id === 'string' && id.length > 0 && id.length <= BACKUP_LIMITS.maxIdLength && SAFE_ID_RE.test(id);
 }
 
+const HEX_RE = /^#[0-9a-f]{6}$/i;
+/** Color del reproductor elegido a mano. Es un adorno: si viene incompleto se ignora, no invalida el respaldo. */
+function cleanManualPalette(p) {
+  if (!p || typeof p !== 'object' || p.manual !== true || !HEX_RE.test(p.selected)) return null;
+  if (!Array.isArray(p.roles) || p.roles.length !== 3 || !p.roles.every((c) => HEX_RE.test(c))) return null;
+  if (!Array.isArray(p.colors) || !p.colors.length || p.colors.length > 12) return null;
+  const colors = p.colors.filter((c) => c && HEX_RE.test(c.hex) && Number.isFinite(c.weight) && c.weight >= 0 && c.weight <= 1).map((c) => ({ hex: c.hex, weight: c.weight }));
+  if (colors.length !== p.colors.length) return null;
+  const out = { colors, roles: p.roles.slice(), selected: p.selected, manual: true };
+  if (typeof p.artworkHash === 'string' && /^[\w:]{1,80}$/.test(p.artworkHash)) out.artworkHash = p.artworkHash;
+  if (Number.isInteger(p.version)) out.version = p.version;
+  return out;
+}
+
 /**
  * Valida y normaliza el JSON de un respaldo de catálogo.
  * Falla cerrado ante cualquier estructura inválida, duplicado o campo peligroso.
@@ -81,7 +95,10 @@ export function validateCatalogBackup(rawText) {
       if (r.plays !== undefined && (!Number.isInteger(r.plays) || r.plays < 0 || r.plays > BACKUP_LIMITS.maxPlays)) {
         throw new Error('Campo plays inválido');
       }
-      tracks.push({ id: r.id, fav: !!r.fav, plays: r.plays || 0 });
+      const t = { id: r.id, fav: !!r.fav, plays: r.plays || 0 };
+      const palette = cleanManualPalette(r.palette);
+      if (palette) t.palette = palette;
+      tracks.push(t);
     }
   }
 

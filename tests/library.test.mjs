@@ -1,7 +1,7 @@
 // Importación consistente, caché de MusicBrainz y preservación de metadatos del usuario.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createExclusive, commitTrack, hasSpace } from '../web/importer.js';
+import { createExclusive, commitTrack, hasSpace, repairAudio } from '../web/importer.js';
 import { createMbCache, cachedIdentify, mbKey, TTL } from '../web/mb-cache.js';
 import { mergeMatch, sleep, mbFetch, identify } from '../web/enrich.js';
 
@@ -34,6 +34,24 @@ test('importación: commit audio -> portada -> catálogo y reversión ante fallo
     await assert.rejects(p, new RegExp(failAt));
     assert.equal(s.audio.size, 0, `${failAt}: sin audio huérfano`); assert.equal(s.covers.size, 0); assert.equal(s.tracks.size, 0);
   }
+});
+
+test('reimportar recupera el audio perdido o cortado y no toca el que está bien', async () => {
+  const file = { size: 10 };
+  const run = async (load, extra = {}) => {
+    const log = [];
+    const st = await repairAudio({ id: 'x', storage: 'opfs' }, file, { loadAudio: load, removeAudio: async (id, s) => { log.push('quita ' + s); }, saveAudio: async (id) => { log.push('guarda ' + id); return 'idb'; }, ...extra });
+    return { st, log };
+  };
+  const missing = async () => { throw Object.assign(new Error(), { name: 'NotFoundError' }); };
+  const fixed = { st: 'idb', log: ['quita opfs', 'quita idb', 'guarda x'] };
+  assert.deepEqual(await run(async () => ({ size: 10 })), { st: null, log: [] });
+  assert.deepEqual(await run(missing), fixed);
+  assert.deepEqual(await run(async () => undefined), fixed);
+  assert.deepEqual(await run(async () => ({ size: 4 })), fixed);
+  assert.equal(await repairAudio(undefined, file, {}), null); // solo se conoce por un SHA anterior
+  await assert.rejects(run(async () => { throw new Error('bloqueado'); }), /bloqueado/); // un fallo pasajero no borra nada
+  await assert.rejects(run(missing, { room: async () => false }), /insuficiente/);
 });
 
 test('caché MB: clave normalizada (acentos, mayúsculas, signos, duración en cubetas)', () => {

@@ -66,7 +66,7 @@ export function explain(code, ctx = {}) {
     MEDIA_ERR_DECODE: ['El audio está dañado o no se puede decodificar', 'El archivo se abrió, pero el decodificador falló a mitad.', ['retry']],
     MEDIA_ERR_SRC_NOT_SUPPORTED: ['Este dispositivo no acepta este archivo', 'El navegador rechazó la fuente. Puede ser el formato, el códec o el tipo declarado.', ['retry']],
     AUTOPLAY_BLOCKED: ['Toca reproducir para empezar', 'El sistema exige un toque antes de sonar.', ['retry']],
-    FILE_MISSING: ['El archivo ya no está en la app', 'El catálogo conserva la canción, pero su audio no aparece en el almacenamiento.', []],
+    FILE_MISSING: ['El archivo ya no está en la app', 'El catálogo conserva la canción, pero su audio no aparece en el almacenamiento. Vuelve a importar ese archivo para recuperarla: conserva favoritos y playlists.', []],
     STORAGE_ERROR: ['No se pudo abrir el almacenamiento', 'Falló la lectura de IndexedDB u OPFS.', ['retry']],
     AUDIO_CONTEXT: ['El modo DSP está detenido', 'El procesador de audio quedó suspendido; el audio puede sonar mudo.', ['retry']],
     SUPERSEDED: ['', '', []],
