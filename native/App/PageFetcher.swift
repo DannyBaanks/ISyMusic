@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import ISyMusicCore
 
@@ -9,6 +10,11 @@ enum PageFetcher {
     static func get(_ text: String) async throws -> [String: Any] {
         guard text.count <= 2000, let url = URL(string: text), FetchGuard.allows(url) else {
             throw BridgeError("Solo se pueden abrir páginas públicas con https", code: "BLOCKED")
+        }
+        // Antes de conectar: un nombre público que resuelve a la red de casa no se abre
+        // (el chequeo de métricas al final queda como segunda red, no como la única).
+        guard await resolvesPublicly(url) else {
+            throw BridgeError("La página llevaba a una dirección privada", code: "BLOCKED")
         }
         let guardian = Guardian()
         let config = URLSessionConfiguration.ephemeral
@@ -46,6 +52,34 @@ enum PageFetcher {
         }
     }
 
+    /// Resuelve el nombre y exige que ninguna dirección sea de la red propia. Sin resolución, no.
+    fileprivate static func resolvesPublicly(_ url: URL) async -> Bool {
+        guard let host = url.host, !host.isEmpty else { return false }
+        if Hosts.isOwnNetwork(host) { return false }
+        // Una IP pública literal ya pasó FetchGuard; no hace falta resolverla.
+        if host.contains(":") || host.allSatisfy({ $0.isNumber || $0 == "." }) { return true }
+        let addresses = await Task.detached(priority: .userInitiated) { () -> [String] in
+            var hints = addrinfo()
+            hints.ai_family = AF_UNSPEC
+            hints.ai_socktype = SOCK_STREAM
+            var result: UnsafeMutablePointer<addrinfo>?
+            guard getaddrinfo(host, "443", &hints, &result) == 0, let first = result else { return [] }
+            defer { freeaddrinfo(first) }
+            var out: [String] = []
+            var current: UnsafeMutablePointer<addrinfo>? = first
+            while let entry = current {
+                var buffer = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+                if getnameinfo(entry.pointee.ai_addr, entry.pointee.ai_addrlen, &buffer, socklen_t(buffer.count),
+                               nil, 0, NI_NUMERICHOST) == 0 {
+                    out.append(String(cString: buffer))
+                }
+                current = entry.pointee.ai_next
+            }
+            return out
+        }.value
+        return FetchGuard.allows(resolvedAddresses: addresses)
+    }
+
     private final class Guardian: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
         private let lock = NSLock()
         private var own = false
@@ -53,7 +87,8 @@ enum PageFetcher {
 
         func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                         newRequest request: URLRequest) async -> URLRequest? {
-            request.url.map(FetchGuard.allows) == true ? request : nil
+            guard let url = request.url, FetchGuard.allows(url), await PageFetcher.resolvesPublicly(url) else { return nil }
+            return request
         }
 
         func urlSession(_ session: URLSession, task: URLSessionTask, didFinishCollecting metrics: URLSessionTaskMetrics) {

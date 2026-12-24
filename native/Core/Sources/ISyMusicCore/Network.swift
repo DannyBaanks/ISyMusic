@@ -67,6 +67,12 @@ public enum FetchGuard {
         return !Hosts.isOwnNetwork(host)
     }
 
+    /// Un nombre público puede apuntar a la red de casa (rebinding de DNS): si alguna dirección
+    /// resuelta es propia, no se abre. Sin direcciones tampoco: cerrado por defecto.
+    public static func allows(resolvedAddresses: [String]) -> Bool {
+        !resolvedAddresses.isEmpty && resolvedAddresses.allSatisfy { !Hosts.isOwnNetwork($0) }
+    }
+
     public static func allows(contentType: String) -> Bool {
         let type = contentType.split(separator: ";").first.map { $0.trimmingCharacters(in: .whitespaces).lowercased() } ?? ""
         return type.hasPrefix("text/") || type.hasSuffix("+json") || type.hasSuffix("+xml") ||

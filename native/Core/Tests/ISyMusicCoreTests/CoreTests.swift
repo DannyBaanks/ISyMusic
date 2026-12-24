@@ -66,6 +66,13 @@ final class CoreTests: XCTestCase {
         }
     }
 
+    func testFetchRefusesNamesThatResolveToTheOwnNetwork() {
+        XCTAssertTrue(FetchGuard.allows(resolvedAddresses: ["93.184.216.34", "2606:4700::1111"]))
+        for bad in [["192.168.1.1"], ["93.184.216.34", "10.0.0.2"], ["::1"], ["fd00::1"], ["169.254.169.254"], []] {
+            XCTAssertFalse(FetchGuard.allows(resolvedAddresses: bad), "\(bad)")
+        }
+    }
+
     func testFetchOnlyReadsText() {
         for type in ["text/html; charset=utf-8", "application/json", "application/ld+json"] { XCTAssertTrue(FetchGuard.allows(contentType: type)) }
         for type in ["image/png", "application/octet-stream", "audio/mpeg", ""] { XCTAssertFalse(FetchGuard.allows(contentType: type)) }
