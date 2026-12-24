@@ -1008,6 +1008,24 @@ body.in-chat:has(#music-chat.typing) #view{bottom:0}
 #music-chat dialog header{padding:2px 9px 4px 19px}
 #music-chat .options{padding:0 19px;overflow:auto;overscroll-behavior:contain}
 #music-chat .options>p{font-size:14px;color:var(--tx2);margin:0 0 12px}
+#music-chat .options h4{margin:16px 0 4px;font-size:13px;font-weight:600;color:var(--tx2)}
+#music-chat .options h4:first-child{margin-top:4px}
+#music-chat .options .model-choice{display:grid;grid-template-columns:minmax(0,1fr) 20px;align-items:center;text-align:left;width:100%;min-height:56px;padding:8px 0}
+#music-chat .model-choice :is(b,small){grid-column:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#music-chat .model-choice b{font-size:16px;font-weight:600}
+#music-chat .model-choice small{font-size:13px;color:var(--tx2)}
+#music-chat .model-choice[aria-pressed=true]::after{content:'✓';grid-area:1/2/3/3;color:var(--ac)}
+#music-chat .options .model-switch{display:flex;align-items:center;justify-content:space-between;gap:14px;width:100%;text-align:left;padding:10px 0}
+#music-chat .model-switch :is(b,small){display:block}
+#music-chat .model-switch b{font-size:16px;font-weight:500}
+#music-chat .model-switch small{font-size:13px;line-height:1.35;color:var(--tx2)}
+#music-chat .model-switch i{flex:none;width:46px;height:28px;border-radius:14px;background:var(--bg3);position:relative;transition:background .2s}
+#music-chat .model-switch i::after{content:'';position:absolute;inset:3px auto 3px 3px;width:22px;border-radius:50%;background:#fff;transition:transform .2s}
+#music-chat .model-switch[aria-checked=true] i{background:var(--ac)}
+#music-chat .model-switch[aria-checked=true] i::after{transform:translateX(18px)}
+#music-chat .options .consent-url{font:13px/1.45 var(--mono);color:var(--tx);overflow-wrap:anywhere;padding:12px 14px;border-radius:12px;background:var(--bg3);max-height:30dvh;overflow:auto;user-select:text;-webkit-user-select:text}
+#music-chat .isymem-note{border-top:1px solid var(--line);padding:8px 0}
+#music-chat .isymem-note p{margin:0;font-size:15px;line-height:1.4}
 #music-chat .options>button,#music-chat .options>a{display:block;text-align:left;width:100%;min-height:48px;padding:13px 0;overflow-wrap:anywhere;border-top:1px solid var(--line)}
 #music-chat .options [aria-current=true]{color:var(--ac)}
 #music-chat .options input{display:block;border-radius:14px;background:var(--bg3);width:100%;padding-inline:14px;margin:0 0 12px}

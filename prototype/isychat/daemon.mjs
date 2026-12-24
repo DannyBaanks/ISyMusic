@@ -10,6 +10,7 @@ import { threads } from './threads.mjs';
 import { askWeb, route } from './ask-web.mjs';
 import { account } from './account.mjs';
 import { answer, failureStatus } from './session.mjs';
+import { recall } from './isymem.mjs';
 import { discoveryReader } from '../../web/discovery.js';
 
 const origin = 'https://dannybaanks.github.io';
@@ -60,6 +61,16 @@ async function reply({prompt, song, history, threadId}, emit) {
   return {text:result.text, model:model.display_name || model.slug};
 }
 
+async function body(req, limit) {
+  let size = 0;
+  const chunks = [];
+  for await (const chunk of req) {
+    if ((size += chunk.length) > limit) throw Error('SIZE');
+    chunks.push(chunk);
+  }
+  return JSON.parse(Buffer.concat(chunks).toString());
+}
+
 createServer(async (req,res) => {
   let streaming = false;
   let previewAt = 0;
@@ -81,7 +92,7 @@ createServer(async (req,res) => {
   };
   res.setHeader('Cache-Control','no-store');
   res.setHeader('Content-Type','application/json');
-  if (req.headers.origin !== origin || !['/status','/login','/logout','/ask','/thread'].includes(req.url)) return send(403);
+  if (req.headers.origin !== origin || !['/status','/login','/logout','/ask','/thread','/isymem'].includes(req.url)) return send(403);
   res.setHeader('Access-Control-Allow-Origin', origin);
   res.setHeader('Access-Control-Allow-Headers','Authorization, Content-Type');
   res.setHeader('Access-Control-Allow-Methods','POST, OPTIONS');
@@ -92,6 +103,11 @@ createServer(async (req,res) => {
   const actual = Buffer.from(req.headers.authorization || '');
   const expected = Buffer.from('Bearer ' + key);
   if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) return send(401);
+  // ISyMem, solo lectura: no toca la cuenta de ChatGPT ni espera a que Sol termine.
+  if (req.url === '/isymem') {
+    try { return send(200, {text:await recall((await body(req,4096)).query)}); }
+    catch (e) { return send(e.message === 'SIZE' ? 413 : e.message === 'INVALID' || e instanceof SyntaxError ? 400 : 502); }
+  }
   if (busy && (req.url !== '/status' || key !== active)) return send(409);
   if (key !== active) {
     try {
@@ -112,25 +128,20 @@ createServer(async (req,res) => {
   try {
     if (req.url === '/login') { model = null; return send(200,await auth.login()); }
     if (req.url === '/logout') { model = null; return send(200,await auth.logout()); }
-    let size = 0;
-    const chunks = [];
-    for await (const chunk of req) {
-      if ((size += chunk.length) > 65536) return send(413);
-      chunks.push(chunk);
-    }
-    const body = JSON.parse(Buffer.concat(chunks).toString());
+    const data = await body(req,65536);
     if (req.url === '/thread') {
       if (!web || auth.status().state !== 'connected') return send(403);
-      return send(200, {thread:conversations().select(body.id,cardFor)});
+      return send(200, {thread:conversations().select(data.id,cardFor)});
     }
     if (req.headers.accept === 'application/x-ndjson') {
       streaming = true;
       res.writeHead(200, {'Content-Type':'application/x-ndjson', 'X-Accel-Buffering':'no'});
       event({type:'start'});
     }
-    return send(200,await reply(body, streaming ? event : undefined));
+    return send(200,await reply(data, streaming ? event : undefined));
   } catch (e) {
     if (e.status === 401 || e.message === 'LOGIN') { auth.expired(); return send(200,{state:'expired'}); }
+    if (e.message === 'SIZE') return send(413);
     if (['STALE','THREAD'].includes(e.message)) return send(409);
     const status = failureStatus(e);
     if (status) return send(status);

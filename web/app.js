@@ -1,5 +1,6 @@
 import { createChatPage } from './chat.js';
 import { openChat } from './isychat.js';
+import { createModelChat, createPhoneMemory } from './model-chat.js';
 import { prefHeader, prefIndex, filterPrefs } from './settings.js';
 import { thumbnail } from './catalog-sync.js';
 import { createMusicSync, metadata as syncMetadata } from './private-sync.js';
@@ -11,7 +12,7 @@ import { runDiscovery, testConnection, normalizeRelay, validMbid, POLICY } from 
 import { createDspRoute } from './dsp-route.js';
 import { FEATURES } from './features.js';
 import { attachLongPress, describeItem, PRESSABLE } from './longpress.js';
-import { queueInsert, queueMove, queueDrop, queueShuffleToggle, queueRemoveTrack, restoreQueueState } from './queue-ops.js';
+import { fisherYates, queueInsert, queueMove, queueDrop, queueShuffleToggle, queueRemoveTrack, restoreQueueState } from './queue-ops.js';
 import { pickKeeper, transferRefs } from './dupes.js';
 import { BUILD } from './build-info.js';
 import { createNative } from './native.js';
@@ -3168,8 +3169,62 @@ document.addEventListener('click', async (e) => {
   saveDS(); render(true);
 });
 document.addEventListener('input', (e) => { if (e.target.matches('[data-dsexp]')) { DS.explore = e.target.value / 100; e.target.nextElementSibling.textContent = e.target.value + '%'; saveDS(); } });
+// Lo que un modelo puede hacer con tu música: buscar, ver qué suena y controlar la reproducción. Nada de editar ni borrar.
+const songBrief = (t) => ({ id: t.id.slice(0, 16), title: t.title, artist: t.artist || '', album: t.album || '', ...(t.genre && { genre: t.genre }), ...(t.year && { year: t.year }), ...(t.fav && { favorite: true }), ...(t.plays && { plays: t.plays }) });
+const songById = (id) => (id.length >= 8 ? S.tracks.get(id) || list().find((t) => t.id.startsWith(id)) : null);
+const chatMusic = {
+  search({ query = '', order = 'relevance', only_favorites = false, limit = 12 } = {}) {
+    const words = norm(String(query)).split(' ').filter(Boolean);
+    let found = list().filter((t) => (!only_favorites || t.fav) && words.every((w) => (t._n || searchKey(t)).includes(w)));
+    if (!found.length && words.length > 1) found = list().filter((t) => words.some((w) => w.length > 3 && (t._n || searchKey(t)).includes(w)));
+    const by = { most_played: (a, b) => (b.plays || 0) - (a.plays || 0), recently_added: (a, b) => b.addedAt - a.addedAt, recently_played: (a, b) => (b.lastPlayed || 0) - (a.lastPlayed || 0) }[order];
+    if (by) found.sort(by); else if (!words.length) found = fisherYates(found);
+    return { library_total: S.tracks.size, matches: found.length, songs: found.slice(0, Math.min(25, Math.max(1, +limit || 12))).map(songBrief) };
+  },
+  now() {
+    const t = cur(); if (!t) return { playing: false };
+    return { playing: !audio.paused, song: songBrief(t), second: Math.round(audio.currentTime || 0), duration: Math.round(audio.duration || t.duration || 0), next: S.queue.slice(S.qi + 1, S.qi + 6).map((id) => S.tracks.get(id)).filter(Boolean).map(songBrief) };
+  },
+  async play(id) {
+    const t = songById(id); if (!t) return { error: 'Esa canción no está en la biblioteca' };
+    return await playLibraryTrack(t.id) ? { playing: true, song: songBrief(t) } : { error: 'No se pudo reproducir' };
+  },
+  async control(action, id) {
+    if (action === 'play_next' || action === 'add_to_queue') {
+      const t = songById(id); if (!t) return { error: 'Esa canción no está en la biblioteca' };
+      const r = queueInsert(S.queue, S.qi, [t.id], action === 'play_next' ? 'next' : 'last');
+      S.queue = r.queue; S.qi = r.qi; if (!S.shuffle) S.origQueue = S.queue.slice();
+      saveSoon(); updateUI(); return { queued: songBrief(t) };
+    }
+    if (!cur()) return { error: 'No hay ninguna canción elegida' };
+    if (action === 'pause') audio.pause(); else if (action === 'resume') { if (audio.paused) toggle(); }
+    else if (action === 'next') next(false); else if (action === 'previous') prev(); else return { error: 'Acción desconocida' };
+    await new Promise((r) => setTimeout(r, 400));
+    return chatMusic.now();
+  },
+};
+const phoneMemory = native && createPhoneMemory(db);
+const MODEL = { list: [], id: null };
+try { MODEL.id = native ? localStorage.getItem('isy.chat.model') : null; } catch {}
+const refreshModels = async () => { MODEL.list = await native.call('models.profiles').catch(() => MODEL.list); };
+const chatModels = native && {
+  onConsent: async () => false,
+  memory: phoneMemory,
+  profiles: () => MODEL.list,
+  active: () => MODEL.list.find((p) => p.id === MODEL.id && p.model) || null,
+  choose(id) { MODEL.id = id; try { id ? localStorage.setItem('isy.chat.model', id) : localStorage.removeItem('isy.chat.model'); } catch {} },
+  async edit(id) { const saved = await native.call('models.edit', id ? { id } : {}); await refreshModels(); return saved; },
+  async remove(id) { await native.call('models.remove', { id }); await refreshModels(); },
+  list: (id) => native.call('models.list', { id }),
+  async pick(id, model) { await native.call('models.pick', { id, model }); await refreshModels(); },
+};
+if (native) {
+  chatModels.chat = createModelChat({ native, db, music: chatMusic, memory: phoneMemory, consent: (what) => chatModels.onConsent(what),
+    pcMemory: async (query) => (await musicSync.chat('isymem', { query })).text || '' });
+}
 function chatPlayer() {
   return {
+    models: chatModels,
     list, cur, audio, coverHTML, hydrate, searchKey, norm, open: openPlayer,
     playing: id => cur()?.id === id && loader.owns(id) && !audio.paused,
     play: playLibraryTrack, linked: musicSync.linked,
@@ -3187,7 +3242,7 @@ Object.assign(ACTIONS_EXTRA, {
     chatPage ??= createChatPage(chatPlayer());
     chatPage.askSong(cur(), () => go('chat'));
   },
-  openChat: () => list().length || musicSync.linked() ? go('chat') : openChat(chatPlayer()),
+  openChat: () => native || list().length || musicSync.linked() ? go('chat') : openChat(chatPlayer()),
   dsConnect: async () => {
     DS.key = $('#dsKey').value.trim(); DS.remember = $('#dsRemember').checked;
     const rel = normalizeRelay($('#dsRelay').value); DS.relay = rel.url || $('#dsRelay').value.trim();
@@ -3244,7 +3299,7 @@ Object.assign(ACTIONS_EXTRA, {
   let live = false;
   if (native && libraryReady) {
     // La app pudo seguir tocando mientras la página se recargaba: se retoma sin cortar el sonido.
-    try { const hello = await native.call('hello'); HAPTICS.supported = !!hello.haptics; if (HAPTICS.on) setHaptics(true); await applyNativeLog(hello.state.log); live = followNative(hello.state.state, true); } catch (e) { console.warn('[ISyMusic] app', e); }
+    try { const hello = await native.call('hello'); await refreshModels(); HAPTICS.supported = !!hello.haptics; if (HAPTICS.on) setHaptics(true); await applyNativeLog(hello.state.log); live = followNative(hello.state.state, true); } catch (e) { console.warn('[ISyMusic] app', e); }
     if (live && st?.resume && audio.paused) audio.play().catch(() => {});
   }
   const updated = () => { if (st?.updatedFrom && st.updatedFrom !== BUILD.sha) toast(`Actualizado a ${shortOf(BUILD)} · ${songCount(S.tracks.size)} ${S.tracks.size === 1 ? 'intacta' : 'intactas'}`); };
