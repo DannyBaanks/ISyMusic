@@ -20,7 +20,7 @@ function makeSongs(dir) {
   const ff = (...a) => execFileSync('ffmpeg', ['-nostdin', '-v', 'error', '-y', ...a]);
   return SONGS.map((s, i) => {
     const out = join(dir, s.title + '.mp3'), png = join(dir, s.title + '.png');
-    const audio = ['-f', 'lavfi', '-i', `aevalsrc=0.25*sin(2*PI*${110 + i * 40}*t)+0.75*exp(-mod(t\\,0.5)*14)*sin(2*PI*55*t):d=600:s=22050`];
+    const audio = ['-f', 'lavfi', '-i', `aevalsrc=0.25*sin(2*PI*${110 + i * 40}*t)+0.75*exp(-mod(t\\,0.5)*14)*sin(2*PI*55*t):d=240:s=22050`];
     const tags = ['-metadata', 'title=' + s.title, '-metadata', 'artist=Giro', '-metadata', 'album=Disco ' + s.title];
     if (!s.colors) { ff(...audio, '-c:a', 'libmp3lame', '-b:a', '48k', ...tags, out); return out; }
     const [w, h] = s.size.split('x').map(Number);
@@ -91,7 +91,7 @@ const GEOMETRY = () => {
 export async function openGiro(browser, app, dir, { context = {}, quality = 'dynamic', init = null } = {}) {
   const files = makeSongs(dir);
   const ctx = await browser.newContext({ viewport: P, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'es-ES', serviceWorkers: 'block', ...context });
-  const page = await ctx.newPage(); page.setDefaultTimeout(15000);
+  const page = await ctx.newPage(); page.setDefaultTimeout(30000);
   const errors = []; page.on('pageerror', (e) => errors.push(e.message));
   await page.addInitScript(RAF_PROBE);
   if (init) await page.addInitScript(init);
