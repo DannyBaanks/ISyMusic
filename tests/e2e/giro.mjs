@@ -95,7 +95,7 @@ export async function openGiro(browser, app, dir, { context = {}, quality = 'dyn
   const errors = []; page.on('pageerror', (e) => errors.push(e.message));
   await page.addInitScript(RAF_PROBE);
   if (init) await page.addInitScript(init);
-  await page.addInitScript((q) => { localStorage.setItem('isy.vis.quality.v1', q); }, quality);
+  await page.addInitScript((q) => { try { localStorage.setItem('isy.vis.quality.v1', q); } catch {} }, quality);
   const ready = () => page.waitForFunction(() => window.ISyMusicDebug && document.querySelector('#splash.out'));
   await page.goto(app); await ready();
   await page.setInputFiles('#picker', files);
