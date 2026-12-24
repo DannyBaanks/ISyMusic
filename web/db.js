@@ -207,6 +207,7 @@ export async function wipeLibraryData() {
   // Restos que nombran canciones de la biblioteca borrada: progreso de enriquecimiento,
   // historial de errores (títulos, archivos) y caché de MusicBrainz (claves mb1|título|artista).
   kv.delete('enrich');
+  kv.delete('youtubeLibrary.v1'); // referencias de YouTube guardadas (solo en línea)
   kv.delete('errlog');
   kv.delete('mbcache-index');
   kv.delete(IDBKeyRange.bound('mb1|', 'mb1|\uffff'));

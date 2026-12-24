@@ -31,6 +31,7 @@ import { CHOREO_KEY, analyzeChoreo, decodeForChoreo, isChoreo, createChoreoReade
 import { writeTags, applyLibraryEdit, remapIds, rehashTrack, resumeRehash } from './tag-write.js';
 import { validateCatalogBackup } from './backup.js';
 import { createYoutubeUI } from './youtube-ui.js';
+import { createYoutubeLibrary } from './youtube-library.js';
 import { createCompanionM0b, COMPANION_SCHEME_HELLO } from './companion-m0b.js';
 import { createLifecycleDiag } from './lifecycle-diag.js';
 import { paletteFromImage, paletteForSelection, carryManualChoice, pixelsFromBlob, analyzeCoverPixels, artworkHash, PALETTE_VERSION } from './cover-palette.js';
@@ -2411,6 +2412,7 @@ const YT = createYoutubeUI({
   onRender: () => { if (S.tab === 'search') renderResults(); else if (S.tab === 'settings') render(true); },
   onToast: toast,
   diag: LIFE,
+  library: createYoutubeLibrary(db),
 });
 YT.attachLifecycle();
 audio.addEventListener('play', () => { YT.pause(); updateUI(); navigator.mediaSession && (navigator.mediaSession.playbackState = 'playing'); LIFE.record('local_audio', { event: 'play', source: 'local', playerState: 'playing', positionSec: audio.currentTime || 0 }); });

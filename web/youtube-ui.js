@@ -6,6 +6,10 @@
 import {
   IFRAME_API_SRC, parseVideoId, toTrack, createDataApi, createPlayer, officialUrl, isChannelId,
 } from './youtube-official.js';
+import { youtubePlaybackState } from './youtube-library.js';
+
+/** Loguito de YouTube para marcar en la biblioteca lo que solo suena en línea. */
+export const YT_LOGO = '<svg class="yt-logo" viewBox="0 0 28 20" aria-hidden="true"><rect width="28" height="20" rx="5" fill="#f03"/><path d="M11 5.5v9l8-4.5z" fill="#fff"/></svg>';
 
 const KEY_STORAGE = 'isy.yt.key';
 const OAUTH_CLIENT_STORAGE = 'isy.yt.oauthClientId';
@@ -77,7 +81,7 @@ export function setYtKey(k) {
   try { v ? localStorage.setItem(KEY_STORAGE, v) : localStorage.removeItem(KEY_STORAGE); } catch {}
 }
 
-export function createYoutubeUI({ onBeforePlay = () => {}, onRender = () => {}, onToast = () => {}, fetchFn, defaultKey, diag = null, loadApiFn = loadIframeApi } = {}) {
+export function createYoutubeUI({ onBeforePlay = () => {}, onRender = () => {}, onToast = () => {}, fetchFn, defaultKey, diag = null, loadApiFn = loadIframeApi, library = null } = {}) {
   const effectiveDefaultKey = defaultKey !== undefined
     ? String(defaultKey || '').trim()
     : (isDefaultKeyOrigin() ? DEFAULT_YT_PUBLIC_KEY : '');
@@ -132,7 +136,11 @@ export function createYoutubeUI({ onBeforePlay = () => {}, onRender = () => {}, 
     lastPositionSec: 0,
     reconcileReason: null,
     channel: null,          // { id, title, description, thumbnail, officialUrl, loading, error, items }
+    saved: [],              // referencias guardadas en la biblioteca (solo en línea)
   };
+  const isSaved = (videoId) => state.saved.some((t) => t.videoId === videoId);
+  async function refreshSaved() { if (library) state.saved = await library.list().catch(() => state.saved); }
+  refreshSaved().then(() => onRender());
   let player = null;
   let searchCtrl = null;
   let channelCtrl = null;
@@ -240,6 +248,7 @@ export function createYoutubeUI({ onBeforePlay = () => {}, onRender = () => {}, 
 
   function selectTrack(videoId) {
     const found = state.items.find((t) => t.videoId === videoId)
+      || state.saved.find((t) => t.videoId === videoId)
       || state.channel?.items?.find((t) => t.videoId === videoId)
       || (state.selected?.videoId === videoId ? state.selected : null);
     if (!found) return;
@@ -251,8 +260,9 @@ export function createYoutubeUI({ onBeforePlay = () => {}, onRender = () => {}, 
 
   async function startPlayback(mountEl, { resumeAt = 0 } = {}) {
     if (!state.selected) return;
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-      state.playerError = { code: 'OFFLINE', message: 'Sin conexión para reproducir YouTube.' };
+    const gate = youtubePlaybackState(typeof navigator === 'undefined' ? true : navigator.onLine);
+    if (!gate.ok) {
+      state.playerError = { code: gate.code, message: gate.message };
       diag?.record('yt_cmd', { command: 'play', source: 'youtube_official', errorCode: 'OFFLINE', fallbackReason: 'offline' });
       onRender(); return;
     }
@@ -542,7 +552,7 @@ export function createYoutubeUI({ onBeforePlay = () => {}, onRender = () => {}, 
         : `<span class="sub">YouTube</span>`;
       h += `<section class="yt-card" aria-label="Ficha de video de YouTube">
         <div class="yt-head">
-          <span class="yt-badge">YouTube (oficial)</span>
+          <span class="yt-badge">${YT_LOGO} YouTube (oficial) · solo con conexión</span>
           <span class="sub" data-yt-status>${state.playing ? 'Reproductor oficial activo' : 'Ficha previa'}</span>
         </div>
         ${state.playing
@@ -558,12 +568,18 @@ export function createYoutubeUI({ onBeforePlay = () => {}, onRender = () => {}, 
             ? `<button type="button" class="btn" data-yt="resume"${['paused', 'cued', 'ended', 'suspended', 'needs_reload'].includes(state.playerState) ? '' : ' hidden'}>${state.playerState === 'needs_reload' ? 'Recargar reproductor' : 'Reanudar'}</button><button type="button" class="btn ghost" data-yt="closePlayer">Cerrar reproductor</button>`
             : `<button type="button" class="btn" data-yt="play">Reproducir video</button>`}
           ${url ? `<a class="btn ghost" href="${esc(url)}" target="_blank" rel="noopener">Abrir en YouTube</a>` : ''}
+          ${library ? (isSaved(t.videoId)
+            ? `<button type="button" class="btn ghost" data-yt="unsave">Quitar de la biblioteca</button>`
+            : `<button type="button" class="btn ghost" data-yt="save">Guardar en la biblioteca</button>`) : ''}
         </div>
+        <p class="sub">Guardada solo como referencia: suena con el reproductor de YouTube y con internet, sin descargarse. El ecualizador de ISyMusic no le hace efecto; solo a tu música guardada.</p>
       </section>`;
     }
 
+    const savedHtml = state.saved.length
+      ? `<h3>Guardadas de YouTube · solo con conexión</h3><div class="rows">${state.saved.map(renderRow).join('')}</div>` : '';
     if (offline) {
-      return h + `<div class="empty"><b>Sin conexión</b>YouTube necesita internet. Cambia a «Local» para escuchar tu biblioteca sin conexión.</div>`;
+      return h + savedHtml + `<div class="empty"><b>Sin conexión</b>Las canciones de YouTube necesitan internet: no están descargadas. Cambia a «Local» para escuchar tu biblioteca sin conexión.</div>`;
     }
     if (state.loading) {
       return h + `<div class="empty"><b>Buscando en YouTube…</b>Consultando la API oficial.</div>`;
@@ -572,8 +588,9 @@ export function createYoutubeUI({ onBeforePlay = () => {}, onRender = () => {}, 
       return h + `<div class="empty" role="alert"><b>No se pudo completar</b>${esc(state.error.message)}<div class="yt-actions" style="justify-content:center">${state.error.code === 'NO_KEY' ? `<button type="button" class="btn" data-yt="goSettings">Configurar clave en Ajustes</button>` : `<button type="button" class="btn" data-yt="retry">Reintentar</button>`}</div></div>`;
     }
     if (state.items.length) {
-      return h + `<h3>Resultados en YouTube</h3><div class="rows">${state.items.map(renderRow).join('')}</div>`;
+      return h + savedHtml + `<h3>Resultados en YouTube</h3><div class="rows">${state.items.map(renderRow).join('')}</div>`;
     }
+    if (savedHtml) return h + savedHtml;
     return h + `<div class="empty"><b>YouTube oficial</b>${api.available
       ? 'Escribe para buscar canciones o pega un enlace de YouTube.'
       : 'Pega un enlace o ID de YouTube para reproducirlo aquí, o añade tu clave de YouTube Data API en Ajustes para buscar por texto.'}</div>`;
@@ -583,7 +600,7 @@ export function createYoutubeUI({ onBeforePlay = () => {}, onRender = () => {}, 
     const active = state.selected?.videoId === t.videoId;
     return `<button type="button" class="row${active ? ' cur' : ''}" data-yt="select" data-vid="${esc(t.videoId)}">
       <div class="cover">${t.artworkUrl ? `<img src="${esc(t.artworkUrl)}" alt="" loading="lazy">` : ''}</div>
-      <div class="tx"><b>${esc(t.title)}</b><span>${esc(t.channel?.title || 'YouTube')}</span></div>
+      <div class="tx"><b>${esc(t.title)}</b><span>${YT_LOGO} ${esc(t.channel?.title || 'YouTube')}${isSaved(t.videoId) ? ' · guardada, solo en línea' : ''}</span></div>
       ${t.duration ? `<span class="dur">${fmtDur(t.duration)}</span>` : ''}
     </button>`;
   }
@@ -624,6 +641,14 @@ export function createYoutubeUI({ onBeforePlay = () => {}, onRender = () => {}, 
     if (!el) return false;
     const act = el.dataset.yt;
     if (act === 'select') { selectTrack(el.dataset.vid); return true; }
+    if (act === 'save' && library && state.selected) {
+      library.save(state.selected).then(async (ref) => { await refreshSaved(); onToast(ref ? 'Guardada en tu biblioteca · solo con conexión' : 'No se pudo guardar'); onRender(); });
+      return true;
+    }
+    if (act === 'unsave' && library && state.selected) {
+      library.remove(state.selected.videoId).then(async () => { await refreshSaved(); onToast('Quitada de la biblioteca'); onRender(); });
+      return true;
+    }
     if (act === 'play') { startPlayback(); return true; }
     if (act === 'resume') { resumePlayback(); return true; }
     if (act === 'closePlayer') { destroyPlayer(); onRender(); return true; }
@@ -672,5 +697,7 @@ export function createYoutubeUI({ onBeforePlay = () => {}, onRender = () => {}, 
     renderPanel,
     renderSettingsGroup,
     handleClick,
+    refreshSaved,
+    isSaved,
   };
 }
