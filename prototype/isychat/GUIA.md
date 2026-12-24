@@ -109,7 +109,9 @@ ChatKit thread created and reloaded from memory with album card and action
 
 ## Preguntar a Sol en ChatGPT.com
 
-En una PC personal con ISyMCP iniciado en el puerto local 8791 y la sesión web abierta, arranca el servicio con `ISYCHAT_ASK=1 node daemon.mjs`. Esta opción está desactivada por defecto. Habilítala solo si quieres que el teléfono vinculado pueda enviar consultas a la cuenta abierta en el navegador de la PC, que puede ser distinta de la cuenta de OAuth. Para desactivarla inicia de nuevo el servicio sin esa variable.
+En una PC personal con una versión compatible de ISyMCP iniciada en el socket Unix `~/.codex-web-http/isymcp.sock` y la sesión web abierta, arranca el servicio con `ISYCHAT_ASK=1 node daemon.mjs`. El directorio `.codex-web-http` debe pertenecer al usuario y tener modo `0700`; ISyChat rechaza enlaces simbólicos, directorios accesibles por otros usuarios y archivos que no sean sockets del propietario. Esta opción está desactivada por defecto. Habilítala solo si quieres que el teléfono vinculado pueda enviar consultas a la cuenta abierta en el navegador de la PC, que puede ser distinta de la cuenta de OAuth. Para desactivarla inicia de nuevo el servicio sin esa variable.
+
+Al migrar desde la conexión por el puerto 8791, reinicia ISyMCP para crear el socket y rotar el token existente antes de volver a habilitar Ask. ISyChat conserva las rutas HTTP internas del puente, pero no envía credenciales ni mensajes mediante TCP local.
 
 Con el puente habilitado, Sol 6.2 Instantánea es la opción predeterminada. Escribe tu pregunta sin prefijo. La sesión de OAuth sigue siendo necesaria para acceder al servicio. El mensaje se dirige a la cuenta web de la PC y se aplican sus límites. Las herramientas locales de Ask permanecen desactivadas.
 

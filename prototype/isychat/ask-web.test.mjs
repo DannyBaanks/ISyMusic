@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { askWeb, route } from './ask-web.mjs';
+import { EventEmitter } from 'node:events';
+import { createServer as createUnixServer } from 'node:net';
+import { askWeb, bridgeEndpoint, bridgeRequest, route } from './ask-web.mjs';
 
 test('only an explicit command selects web and its transcript stays out of OAuth', () => {
   assert.deepEqual(route(' /sol Pregunta', []), {message:'Pregunta'});
@@ -14,10 +16,10 @@ test('only an explicit command selects web and its transcript stays out of OAuth
 const chat = {id:'c_0000000000000001',conversation_url:'https://chatgpt.com/c/test-1',tools_enabled:false};
 const success = {ok:true, chat, selection:{model:'GPT-6.2 Sol',effortPosition:1,effort:'6.2 Sol Instantánea'},
   reply:{role:'assistant',text:' respuesta ',meta:{url:'private'}}};
-test('sends just one new turn on loopback and returns only text and model', async () => {
+test('sends just one new turn through the bridge route and returns only text and model', async () => {
   for (const track of [undefined,{title:'Canción',artist:'A',album:'B'}]) {
-    const result = await askWeb('hola',track,async (url, options) => {
-      assert.equal(url,'http://127.0.0.1:8791/isymcp/chat/turn');
+    const result = await askWeb('hola',track,async (path, options) => {
+      assert.equal(path,'/isymcp/chat/turn');
       assert.equal(options.redirect,'error');
       assert.equal(options.headers['x-isymcp-token'],'test');
       const body = JSON.parse(options.body);
@@ -40,9 +42,54 @@ test('bridge failures do not masquerade as answers or expire OAuth', async () =>
 });
 
 import {threads} from './threads.mjs';
-import {mkdtempSync,writeFileSync} from 'node:fs';
+import {chmodSync,mkdtempSync,symlinkSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
+test('accepts only an owner-private directory containing an owner socket',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'music-bridge-'));
+  const socketPath=join(dir,'isymcp.sock');
+  const server=createUnixServer();
+  await new Promise((resolve,reject)=>server.listen(socketPath,resolve).once('error',reject));
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  assert.equal(await bridgeEndpoint(dir),socketPath);
+  chmodSync(dir,0o755);
+  await assert.rejects(bridgeEndpoint(dir),/BRIDGE/);
+  chmodSync(dir,0o700);
+  const link=dir+'-link';
+  symlinkSync(dir,link);
+  await assert.rejects(bridgeEndpoint(link),/BRIDGE/);
+  const regular=mkdtempSync(join(tmpdir(),'music-bridge-file-'));
+  writeFileSync(join(regular,'isymcp.sock'),'not a socket');
+  await assert.rejects(bridgeEndpoint(regular),/BRIDGE/);
+});
+test('bridge requests cannot fall back to loopback TCP',async()=>{
+  let sent;
+  const connect=(options,receive)=>{
+    const req=new EventEmitter();
+    req.destroy=error=>req.emit('error',error);
+    req.end=body=>{
+      sent={options,body};
+      const res=new EventEmitter();
+      res.statusCode=200;
+      res.headers={'content-type':'application/json'};
+      receive(res);
+      res.emit('data',Buffer.from('{"ok":true}'));
+      res.emit('end');
+    };
+    return req;
+  };
+  const response=await bridgeRequest('/isymcp/chat/turn',{
+    method:'POST',redirect:'error',headers:{'content-type':'application/json'},body:'{"message":"hola"}'
+  },async()=>'/private/isymcp.sock',connect);
+  assert.equal(sent.options.socketPath,'/private/isymcp.sock');
+  assert.equal(sent.options.path,'/isymcp/chat/turn');
+  assert.equal('hostname' in sent.options,false);
+  assert.equal(sent.body,'{"message":"hola"}');
+  assert.deepEqual(await response.json(),{ok:true});
+  await assert.rejects(bridgeRequest('http://127.0.0.1:8791/isymcp/chat/turn',{
+    method:'POST',redirect:'error',body:'{}'
+  },async()=>'/private/isymcp.sock',connect),/BRIDGE/);
+});
 test('Sol by default, resume verified URL after restart, separate new chat and reject foreign destinations',async()=>{
   const dir = mkdtempSync(join(tmpdir(),'music-thread-'));
   const store = (key='pair',sub='me')=>threads(dir,key,sub,dir);
