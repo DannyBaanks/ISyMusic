@@ -2,7 +2,8 @@
 // Genera las imágenes del README en docs/assets/ (todas @2x):
 //   capturas reales de la app (Chromium, viewport de iPhone) con una biblioteca de demostración ficticia,
 //   enmarcadas en un teléfono; hero.png y architecture.png desde HTML/CSS.
-// Uso: node scripts/readme-assets.mjs   (requiere ffmpeg y `npx playwright install chromium`)
+// Uso: node scripts/readme-assets.mjs   (requiere ffmpeg y `npx playwright install chromium`;
+//   con E2E_CHANNEL=chrome usa el Chrome instalado)
 // Sin red externa: todas las peticiones que no son al servidor local se bloquean, así ninguna API
 // de metadatos cambia las portadas ni los nombres de la demo.
 import { chromium } from 'playwright';
@@ -32,7 +33,7 @@ const SONGS = [
   ['Nadie Duerme', 'Neón Tibio'], ['Órbita', 'Órbita Lenta'], ['Paralelo', 'Faros'], ['Rojo Persiana', 'Sala de Espera'],
   ['Sábado Eterno', 'Sala de Espera'], ['Túnel de Sal', 'Faros'], ['Volver a Casa', 'Neón Tibio'], ['Zafiro', 'Órbita Lenta'],
 ];
-const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
+const browser = await chromium.launch({ channel: process.env.E2E_CHANNEL, args: ['--mute-audio', '--autoplay-policy=no-user-gesture-required', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 // Portadas abstractas (CSS en Chromium): degradado + halo + grano suave, una por álbum.
 const covers = {};
 for (const [i, [al, { c }]] of Object.entries(ALBUMS).entries()) {
@@ -101,7 +102,7 @@ try {
 
   await page.click('#tabs [data-tab=home]'); await settle(500); await snap('home');
   await page.click('#mini'); await settle(900); await snap('player');
-  await page.click('#player [data-act=close]'); await settle(500);
+  await page.click('#player [data-act=pMenu]'); await page.click('#player [data-act=close]'); await settle(500);
 
   await page.click('#tabs [data-tab=library]'); await settle(400);
   await page.click('.row[data-play]:has-text("Cartas al Norte") .more'); await settle(350);
@@ -120,8 +121,7 @@ try {
     .phone .island{position:absolute;top:23px;left:50%;width:122px;height:36px;margin-left:-61px;border-radius:20px;background:#000}
     .sb{position:absolute;top:12px;left:12px;right:12px;height:54px;display:flex;align-items:center;justify-content:space-between;padding:0 30px 0 50px;font-size:16px}
     .sb span{display:flex;gap:6px;align-items:center}.sb svg{height:12px;width:auto;fill:#fff}
-    .eq{display:inline-flex;gap:5px;align-items:flex-end;height:46px}.eq i{width:9px;border-radius:2px}
-    .eq i:nth-child(1){height:45%;background:#ff4f6d}.eq i:nth-child(2){height:80%;background:#ff8a2a}.eq i:nth-child(3){height:60%;background:#ffd23f}.eq i:nth-child(4){height:100%;background:#2fd36b}.eq i:nth-child(5){height:35%;background:#38b6ff}`;
+`;
   const render = async (html, w, h, name) => {
     const p = await browser.newPage({ viewport: { width: w, height: h }, deviceScaleFactor: 2 });
     await p.setContent(`<!doctype html><html><head><meta charset="utf-8"><style>${base}</style></head><body>${html}</body></html>`);
@@ -131,19 +131,19 @@ try {
   };
 
   for (const k of ['library', 'home', 'player', 'edit']) {
-    await render(`<div style="width:480px;height:940px;display:grid;place-items:center;background:radial-gradient(120% 70% at 50% 0%,#1b2a20 0%,#0c0c10 55%,#09090e 100%)">${phone(shots[k])}</div>`, 480, 940, 'screen-' + k);
+    await render(`<div style="width:480px;height:940px;display:grid;place-items:center;background:radial-gradient(120% 70% at 50% 0%,#2a1f1a 0%,#0c0c10 55%,#09090e 100%)">${phone(shots[k])}</div>`, 480, 940, 'screen-' + k);
   }
 
   await render(`<div style="position:relative;width:1400px;height:640px;overflow:hidden;background:#09090e">
-    <div style="position:absolute;inset:0;background:radial-gradient(60% 80% at 78% 40%,rgba(47,211,107,.16),transparent 70%),radial-gradient(40% 60% at 10% 100%,rgba(255,138,42,.10),transparent 70%)"></div>
+    <div style="position:absolute;inset:0;background:radial-gradient(60% 80% at 78% 40%,rgba(224,122,79,.14),transparent 70%),radial-gradient(40% 60% at 10% 100%,rgba(127,184,148,.08),transparent 70%)"></div>
     <div style="position:absolute;left:84px;top:86px;width:560px">
-      <div style="display:flex;align-items:center;gap:20px"><span class="eq"><i></i><i></i><i></i><i></i><i></i></span><span style="font-size:68px;font-weight:700;letter-spacing:-.02em">ISyMusic</span></div>
+      <div style="display:flex;align-items:center;gap:20px"><img src="${b64(readFileSync(join(WEB, 'icons/icon-512.png')))}" style="width:84px;height:84px;border-radius:20px"><span style="font-size:68px;font-weight:700;letter-spacing:-.02em">ISyMusic</span></div>
       <p style="margin-top:22px;font-size:27px;line-height:1.3;color:#d9d9de;font-weight:500">Tu música en el iPhone, sin cuentas, sin anuncios y sin nube.</p>
       <div style="margin-top:44px;display:grid;gap:22px">
         ${[['01', 'Local de verdad', 'La biblioteca vive en el dispositivo: IndexedDB + OPFS, deduplicada por SHA-256.'],
            ['02', 'Instalable como app', 'PWA para Safari: pantalla completa, Media Session y actualizaciones por build.'],
            ['03', 'Cero dependencias', 'HTML, CSS y JavaScript sin frameworks. Metadatos en línea opcionales.']].map(([n, t, d]) =>
-          `<div style="display:flex;gap:18px"><b style="font:600 15px 'Noto Sans Mono',monospace;color:#2fd36b;padding-top:4px">${n}</b><div><b style="font-size:19px">${t}</b><div style="margin-top:3px;font-size:15.5px;color:#a3a3ad;line-height:1.4">${d}</div></div></div>`).join('')}
+          `<div style="display:flex;gap:18px"><b style="font:600 15px 'Noto Sans Mono',monospace;color:#e07a4f;padding-top:4px">${n}</b><div><b style="font-size:19px">${t}</b><div style="margin-top:3px;font-size:15.5px;color:#a3a3ad;line-height:1.4">${d}</div></div></div>`).join('')}
       </div>
     </div>
     <div style="position:absolute;left:770px;top:70px;transform:scale(.6);transform-origin:0 0">${phone(shots.home)}</div>
@@ -156,16 +156,18 @@ try {
   await render(`<div style="width:1400px;height:660px;background:#09090e;padding:44px 56px;display:grid;grid-template-columns:1fr 340px;gap:40px">
     <div style="position:relative;border:2px dashed #2fd36b88;border-radius:24px;padding:46px 26px 26px;display:grid;gap:14px;align-content:start">
       <span style="position:absolute;top:-14px;left:24px;background:#09090e;padding:0 10px;font:600 14px 'Noto Sans Mono',monospace;color:#2fd36b">DISPOSITIVO · Safari / PWA · biblioteca y reproducción sin servidor</span>
-      ${box('Interfaz', ['index.html', 'app.css', 'app.js', 'Inicio', 'Biblioteca A–Z', 'Buscar', 'Discovery', 'Ajustes', 'Reproductor', 'longpress.js'], '#38b6ff')}
-      ${box('Reproducción', ['playback.js · generaciones', 'errores tipados', 'queue-ops.js', 'Media Session', 'wave.js · onda'], '#ffd23f')}
+      ${box('Interfaz', ['index.html', 'app.css', 'app.js', 'Inicio', 'Biblioteca A–Z', 'Buscar', 'Chat', 'Ajustes', 'Reproductor', 'longpress.js'], '#38b6ff')}
+      ${box('Reproducción', ['playback.js · generaciones', 'errores tipados', 'queue-ops.js', 'Media Session', 'wave.js · onda', 'cover-*.js · portada', 'stage-*.js · ambientes'], '#ffd23f')}
       ${box('Datos locales', ['db.js · IndexedDB', 'OPFS · audio', 'importer.js · SHA-256', 'meta.js · ID3/MP4', 'tag-write.js', 'backup.js'], '#2fd36b')}
       ${box('Shell', ['sw.js · caché por build + SHA-256', 'update.js · actualización segura', 'build.json'], '#ff8a2a')}
     </div>
     <div style="display:grid;gap:14px;align-content:start;padding-top:8px">
       <b style="font:600 14px 'Noto Sans Mono',monospace;color:#a3a3ad">RED · opcional</b>
-      ${ext('GitHub Pages', 'Sirve el shell estático. El audio nunca sale del dispositivo.')}
+      ${ext('GitHub Pages', 'Sirve la app. No recibe tu música.')}
       ${ext('MusicBrainz + Cover Art Archive', 'Metadatos y portadas. Se envían título, artista y duración.')}
       ${ext('iTunes Search API', 'Alternativa si no hay coincidencia clara. Desactivable en Ajustes.')}
+      ${ext('ISyMCP y Chat', 'Tu PC por Tailscale: sincronización, permisos y preguntas sobre tu música.')}
+      ${ext('YouTube', 'Búsqueda y reproductor oficial de YouTube.')}
       ${ext('Discovery', 'Recomendaciones con tu clave NVIDIA a través de un relay HTTPS propio. Solo si lo configuras.')}
     </div>
   </div>`, 1400, 660, 'architecture');

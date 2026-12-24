@@ -141,10 +141,25 @@ function dropCover(id) {
 const io = new IntersectionObserver((ents) => {
   for (const e of ents) if (e.isIntersecting) {
     io.unobserve(e.target);
-    const img = e.target.querySelector('img');
-    getCoverURL(e.target.dataset.cover).then((u) => { if (u) img.src = u; else e.target.classList.add('gen'); });
+    fillCover(e.target);
   }
 }, { rootMargin: '300px' });
+// Leer una portada puede fallar un momento (el sistema cortó la base de datos en segundo plano, la
+// dirección de la imagen caducó…). Se reintenta con estas pausas en vez de dejar el hueco.
+const COVER_RETRY = [250, 1000, 3000];
+function forgetCover(id, u) { if (coverURL.get(id) === u) dropCover(id); }
+function fillCover(el, attempt = 0) {
+  const id = el.dataset.cover, img = el.querySelector('img');
+  const again = () => {
+    if (attempt >= COVER_RETRY.length) return el.classList.add('gen');
+    setTimeout(() => { if (el.isConnected) fillCover(el, attempt + 1); }, COVER_RETRY[attempt]);
+  };
+  getCoverURL(id).then((u) => {
+    if (!u) return el.classList.add('gen');
+    img.onerror = () => { img.onerror = null; img.removeAttribute('src'); forgetCover(id, u); again(); };
+    img.src = u;
+  }, again);
+}
 function hydrate(root = document) {
   root.querySelectorAll('[data-cover]').forEach((el) => { if (!el.querySelector('img').src) io.observe(el); });
   root.querySelectorAll('[data-more]').forEach((el) => moreIO.observe(el));
@@ -1390,18 +1405,20 @@ async function choosePaletteColor(t, hex) {
     transitionAtmosphere(atm);
   }
 }
+let atmosphereJob = 0;
 async function applyTrackAtmosphere(t, coverUrl = '', { paletteFromCover = true } = {}) {
+  const job = ++atmosphereJob, stale = () => job !== atmosphereJob || (t && cur()?.id !== t.id);
   let rawPal = null;
   if (coverUrl && paletteFromCover) {
     rawPal = paletteForSelection(await trackPalette(t).catch(() => null));
     if (!rawPal) { try { rawPal = await paletteFromImage(coverUrl); } catch {} }
   }
-  if (t && cur()?.id !== t.id) return;
+  if (stale()) return;
   const atm = extractTrackAtmosphere(t, rawPal);
   transitionAtmosphere(atm);
   // La portada es la materia del entorno: textura, rejilla y composición.
   const field = await analyzeCover(coverUrl, atm.palette);
-  if (t && cur()?.id !== t.id) return;
+  if (stale()) return;
   stageVis.setCoverField(field);
   coverFx.setField(field);
   if (field?.stats) {
@@ -1477,20 +1494,44 @@ function getPlayerLogoURL() {
     .catch(() => { playerLogoPromise = null; return ''; });
   return playerLogoPromise;
 }
-const coverPaintEpoch = new WeakMap();
-async function paintCover(el, t) {
-  const epoch = (coverPaintEpoch.get(el) || 0) + 1;
-  coverPaintEpoch.set(el, epoch);
-  el.className = el.className.replace(/\bgen\b/g, '').trim();
-  let u = t.hasCover ? await getCoverURL(t.id) : '';
-  if (!u && el.classList.contains('p-cover')) u = await getPlayerLogoURL();
-  if (coverPaintEpoch.get(el) !== epoch || cur()?.id !== t.id) return null;
-  if (u) {
-    el.innerHTML = `<img alt="" src="${u}">`; el.style.removeProperty('--h');
-    return u;
+function paintCover(el, t, u) {
+  el.classList.toggle('gen', !u);
+  if (u) { el.innerHTML = `<img alt="" src="${u}">`; el.style.removeProperty('--h'); }
+  else { el.style.setProperty('--h', hue(t.album || t.artist || t.title)); el.innerHTML = `<span>${esc(initials(t))}</span>`; }
+}
+/** Dirección de la portada, comprobando que la imagen abre. '' si la canción no tiene; lanza si falló. */
+async function readCover(t) {
+  if (!t.hasCover) return '';
+  const u = await getCoverURL(t.id);
+  if (!u) throw new Error('La portada no está guardada');
+  const opens = await new Promise((done) => { const i = new Image(); i.onload = () => done(true); i.onerror = () => done(false); i.src = u; });
+  if (!opens) { forgetCover(t.id, u); throw new Error('La imagen de la portada no abre'); }
+  return u;
+}
+// Portada de la canción que suena: minirreproductor, reproductor, fondo y colores, todo a la vez.
+// mini.dataset.id dice qué canción está puesta. Si la portada no llegó a pintarse hay que soltarlo:
+// con el id puesto, updateUI la da por hecha y se queda la anterior hasta cambiar de canción.
+let coverJob = 0;
+async function paintTrackCover(t, attempt = 0) {
+  const job = ++coverJob;
+  let u = '', failed = false;
+  try { u = await readCover(t); } catch (e) { failed = true; console.warn('portada', e); }
+  // Sin portada propia el reproductor muestra el logo; sus colores (negro y morado) no son los de la
+  // canción, así que la paleta sale de la firma de la canción y no del logo.
+  const big = u || await getPlayerLogoURL();
+  if (job !== coverJob) return; // hay una petición más nueva
+  if (cur()?.id !== t.id) { mini.dataset.id = ''; return; } // si se vuelve a esta canción, se pinta
+  if (!failed || !attempt) {
+    paintCover($('.mini-cover', mini), t, u);
+    paintCover($('.p-cover', player), t, big);
+    wallFrame.setCover(big);
+    $('.p-bg', player).style.backgroundImage = big ? `url("${big}")` : `linear-gradient(hsl(${hue(t.album || t.artist || t.title)} 40% 30%),transparent)`;
+    applyTrackAtmosphere(t, big, { paletteFromCover: !!u });
+    if (S.tab === 'discovery' && constScene?.song !== t.id && !view.querySelector('input:focus')) render(true);
   }
-  el.classList.add('gen'); el.style.setProperty('--h', hue(t.album || t.artist || t.title)); el.innerHTML = `<span>${esc(initials(t))}</span>`;
-  return '';
+  if (!failed) { if (attempt) setMediaSession(t); return; } // la pantalla bloqueada también la recupera
+  if (attempt < COVER_RETRY.length) setTimeout(() => { if (job === coverJob) paintTrackCover(t, attempt + 1); }, COVER_RETRY[attempt]);
+  else mini.dataset.id = ''; // el próximo cambio de estado (pausa, reproducir…) lo intenta otra vez
 }
 // Artista y álbum en el reproductor: enlaces a su vista en la biblioteca (solo si existen).
 function paintPlayerMeta(t) {
@@ -1499,7 +1540,7 @@ function paintPlayerMeta(t) {
   if (t.artist) p.append(link(t.artist, 'goArtist', `Ir al artista ${t.artist}`)); else p.append('Artista desconocido');
   if (t.album) { const sep = document.createElement('span'); sep.className = 'sep'; sep.setAttribute('aria-hidden', 'true'); sep.textContent = '·'; p.append(sep, link(t.album, 'goAlbum', `Ir al álbum ${t.album}`)); }
 }
-async function updateUI() {
+function updateUI() {
   const t = cur();
   document.body.classList.toggle('has-mini', !!t);
   mini.hidden = !t;
@@ -1525,15 +1566,7 @@ async function updateUI() {
     if (!swatchBar.hidden) setSwatchBar(true);
     ensureWave(t);
     pulseReader.set(PULSES.get(t.id)); // pulso ya conocido de esta canción (o ninguno hasta analizarla)
-    paintCover($('.mini-cover', mini), t);
-    const u = await paintCover($('.p-cover', player), t);
-    if (u === null || cur()?.id !== t.id) return;
-    wallFrame.setCover(u);
-    $('.p-bg', player).style.backgroundImage = u ? `url("${u}")` : `linear-gradient(hsl(${hue(t.album || t.artist || t.title)} 40% 30%),transparent)`;
-    // Sin portada propia el reproductor muestra el logo; sus colores (negro y morado) no son los de la
-    // canción, así que la paleta sale de la firma de la canción y no del logo.
-    applyTrackAtmosphere(t, u, { paletteFromCover: !!(t.hasCover && u && u === coverURL.get(t.id)) });
-    if (S.tab === 'discovery' && constScene?.song !== t.id && !view.querySelector('input:focus')) render(true);
+    paintTrackCover(t);
   }
   tick();
   const sheet = $('.p-sheet'); if (!sheet.hidden && sheet.dataset.kind === 'queue') showQueue();
