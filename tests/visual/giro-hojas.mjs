@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import http from 'node:http';
 import { readFileSync, existsSync, statSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, extname, resolve } from 'node:path';
-import { ENVS, openGiro } from '../e2e/giro.mjs';
+import { ENVS, openGiro, testGiro } from '../e2e/giro.mjs';
 const { chromium } = createRequire(import.meta.url)('playwright');
 const WEB = resolve(process.env.WEB || 'web'), OUT = resolve(process.env.OUT || 'tests/e2e/out/giro'); mkdirSync(OUT, { recursive: true });
 const T = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json', '.wasm': 'application/wasm' };
@@ -18,6 +18,12 @@ const server = http.createServer((q, r) => {
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const browser = await chromium.launch({ channel: process.env.E2E_CHANNEL, args: ['--mute-audio', '--autoplay-policy=no-user-gesture-required', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 const rows = [];
+if (process.env.CHECKS) { // la batería de CI, sola: CHECKS=1 node tests/visual/giro-hojas.mjs [ambiente...]
+  let failed = 0;
+  try { await testGiro(browser, `http://127.0.0.1:${server.address().port}/ISyMusic/`, join(OUT, 'canciones'), (n, ok, d = '') => { if (!ok) failed++; console.log(`${ok ? 'PASS' : 'FAIL'} ${n}${d && !ok ? ' — ' + d : ''}`); }, { envs: process.argv.slice(2).length ? process.argv.slice(2) : ENVS, out: OUT }); }
+  finally { await browser.close(); server.closeAllConnections(); server.close(); }
+  process.exit(failed ? 1 : 0);
+}
 try {
   const G = await openGiro(browser, `http://127.0.0.1:${server.address().port}/ISyMusic/`, join(OUT, 'canciones'));
   const envs = process.argv.slice(2).length ? process.argv.slice(2) : ENVS;

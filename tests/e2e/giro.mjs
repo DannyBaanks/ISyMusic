@@ -153,3 +153,148 @@ export async function openGiro(browser, app, dir, { context = {}, quality = 'dyn
   };
   return api;
 }
+
+/** Batería para CI: la matriz completa y los casos feos. Un `check` por ambiente y otro por caso. */
+export async function testGiro(browser, app, dir, check, { envs = ENVS, out = null } = {}) {
+  const shotAt = (id) => (out ? join(out, id + '.png') : null);
+  if (out) mkdirSync(out, { recursive: true });
+  const show = (list) => list.slice(0, 4).join(' · ') + (list.length > 4 ? ` (+${list.length - 4})` : '');
+  const G = await openGiro(browser, app, join(dir, 'a'));
+  const { page } = G;
+  try {
+    await G.press('toggle'); await page.waitForFunction(() => !document.querySelector('#audio').paused);
+    // Vigila lo que se pinta en cada cambio de tamaño: corre después de los observadores de la app, en el mismo cuadro.
+    await page.evaluate(() => {
+      window.__stretched = [];
+      new ResizeObserver(() => requestAnimationFrame(() => {
+        const c = document.querySelector('#player .p-cover-fx'), v = ISyMusicDebug.visual().coverFx; if (!v.mode) return;
+        const r = c.getBoundingClientRect(), kx = c.width / r.width, ky = c.height / r.height;
+        if (Math.abs(kx - ky) > 0.02) window.__stretched.push(`${c.width}×${c.height} en ${r.width}×${r.height}`);
+      })).observe(document.querySelector('#player .p-stage'));
+    });
+
+    // ---- 1. matriz: ambiente × vista × orientación × cambio de canción
+    for (const env of envs) {
+      const bad = [];
+      for (const full of [false, true]) {
+        await G.turn(false); await G.full(full); await G.env(env); await G.wait(500);
+        let step = 0;
+        const look = async (what) => {
+          const id = `${env}-${full ? 'completa' : 'normal'}-${++step}-${what}`, title = await G.title();
+          const wrong = await G.geometry(), g = await G.ghost(await G.shot(shotAt(id)), title);
+          if (g && g.ghost > 0.3) wrong.push(`${g.ghost}% del color de otra canción`);
+          if (g && g.own < 15) wrong.push(`solo ${g.own}% con la portada de ${title}`);
+          wrong.push(...(await G.dupLoops()).map((n) => `dos bucles ${n}`));
+          bad.push(...wrong.map((w) => `${full ? 'completa' : 'normal'}/${what}: ${w}`));
+        };
+        await look('vertical');
+        await G.turn(true); await G.wait(500); await look('girada');
+        await G.next(); await G.wait(1400); await look('girada y otra canción');
+        await G.turn(false); await G.wait(500); await look('de vuelta');
+        await G.next(); await G.wait(1400); await look('de vuelta y otra canción');
+      }
+      check(`giro ${env}: normal y pantalla completa, voltear y cambiar de canción`, !bad.length, show(bad));
+    }
+
+    // ---- 2. ningún cuadro estirado mientras se voltea
+    await page.evaluate(() => { window.__stretched = []; });
+    for (const env of ['obsidian', 'procedural_smoke']) { await G.env(env); await G.wait(300); for (let i = 0; i < 6; i++) { await G.turn(i % 2 === 0); await G.wait(180); } }
+    const stretched = await page.evaluate(() => window.__stretched);
+    check('giro: ningún cuadro con la portada estirada al voltear', !stretched.length, `${stretched.length} de 12 · ${show(stretched)}`);
+
+    // ---- 3. casos feos
+    const settled = async (name, ms = 1500) => {
+      await G.wait(ms); const title = await G.title(), wrong = await G.geometry(), g = await G.ghost(await G.shot(shotAt('caso-' + name)), title);
+      if (g && g.ghost > 0.3) wrong.push(`${g.ghost}% del color de otra canción`);
+      if (g && g.own < 15) wrong.push(`solo ${g.own}% con la portada de ${title}`);
+      return wrong;
+    };
+    const cases = { 'dos giros seguidos': [], 'girar a medio cambio de canción': [], 'salir, girar y volver': [], 'girar en pausa': [], 'pantalla completa sin girar': [] };
+    for (const env of ['cover_wall', 'liquid_crystal', 'plasma', 'deep_space', 'sound_spectrum']) {
+      const add = (k, w) => cases[k].push(...w.map((x) => `${env}: ${x}`));
+      await G.full(false); await G.turn(false); await G.env(env); await G.wait(400);
+      await page.setViewportSize(L); await page.setViewportSize(P); await page.setViewportSize(L); add('dos giros seguidos', await settled('doble-' + env));
+      await G.press('next'); await G.turn(false); add('girar a medio cambio de canción', await settled('medio-' + env));
+      await page.evaluate(() => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); document.dispatchEvent(new Event('visibilitychange')); });
+      await G.press('next'); await G.turn(true); await G.wait(300);
+      await page.evaluate(() => { delete document.hidden; document.dispatchEvent(new Event('visibilitychange')); });
+      add('salir, girar y volver', await settled('volver-' + env));
+      await G.press('toggle'); await G.turn(false); add('girar en pausa', await settled('pausa-' + env, 800)); await G.press('toggle');
+      await G.full(true); add('pantalla completa sin girar', await settled('completa-' + env, 600));
+    }
+    for (const [name, bad] of Object.entries(cases)) check(`giro: ${name}`, !bad.length, show(bad));
+
+    // iOS 26 corrige el alto de la app un momento después de girar, sin avisar con 'resize'.
+    const late = [];
+    for (const env of ['cover_wall', 'deep_space']) {
+      await G.full(true); await G.turn(false); await G.env(env); await G.wait(500);
+      for (const h of [797, 844]) { await page.evaluate((v) => document.documentElement.style.setProperty('--app-h', v + 'px'), h); await G.wait(400); late.push(...(await G.geometry()).map((w) => `${env} a ${h}: ${w}`)); }
+    }
+    check('giro: el alto que iOS corrige tarde también acomoda el dibujo', !late.length, show(late));
+
+    // Portada no cuadrada: ningún cuadro con la imagen nueva y la proporción de la anterior.
+    await G.env('cover_wall'); await G.song('Verde'); await G.wait(1200);
+    await page.evaluate(() => {
+      const bg = document.querySelector('#player .p-bg'), first = bg.style.backgroundImage; window.__warped = [];
+      const tick = () => {
+        const cs = getComputedStyle(bg), url = bg.style.backgroundImage, [w, h] = cs.backgroundSize.split(' ').map(parseFloat);
+        if (url !== first && Math.abs(w / h - 960 / 540) > 0.02) window.__warped.push(`${w}×${h}`);
+        if (window.__warped) window.__t = requestAnimationFrame(tick);
+      }; tick();
+    });
+    await G.next(); await G.wait(1200);
+    const warped = await page.evaluate(() => { const w = window.__warped; window.__warped = null; return w; });
+    check('giro: una portada 16:9 no aparece deformada al entrar', !warped.length, `${warped.length} cuadros · ${show(warped)}`);
+
+    // La portada de la canción anterior llega tarde, cuando ya suena otra.
+    await G.env('obsidian'); await G.song('Roja'); await G.wait(1200);
+    await page.evaluate(`(async()=>{const {db}=await import('./db.js');const get=db.get;let n=0;db.get=async(s,k)=>{if(s==='covers'&&n++<1)await new Promise((f)=>setTimeout(f,900));return get(s,k)}})()`);
+    await G.press('next'); await G.wait(60); await G.press('next');
+    await page.waitForFunction(() => ISyMusicDebug.loaded().title === 'Azul');
+    const lateCover = await settled('tarde', 2600);
+    check('giro: una portada que llega tarde no cae sobre la canción nueva', !lateCover.length, show(lateCover));
+
+    // Cerrar, cambiar de canción, girar y volver a abrir: el primer cuadro ya es de la nueva.
+    const reopen = [];
+    for (const env of ['liquid_crystal', 'sound_spectrum']) {
+      await G.full(false); await G.turn(false); await G.env(env); await G.song('Roja'); await G.wait(1300);
+      await page.evaluate(() => document.querySelector('#player [data-act=close]').click()); await G.wait(500);
+      await page.evaluate(() => document.querySelector('#mini [data-act=next]').click());
+      await page.waitForFunction(() => ISyMusicDebug.loaded().title === 'Verde'); await G.turn(true); await G.wait(1500);
+      const old = await page.evaluate(() => {
+        document.querySelector('#mini .mini-open').click();
+        const out = [];
+        for (const s of ['.p-cover-fx', '.p-cover-relief', '.p-stage-2d']) {
+          const el = document.querySelector('#player ' + s); if (!el || el.hidden || +getComputedStyle(el).opacity === 0) continue;
+          const c = Object.assign(document.createElement('canvas'), { width: 24, height: 24 }), x = c.getContext('2d'); x.drawImage(el, 0, 0, 24, 24);
+          const d = x.getImageData(0, 0, 24, 24).data; let red = 0; for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 40 && d[i] > d[i + 1] + 12) red++;
+          if (red > 6) out.push(`${s} con ${red} celdas de la anterior`);
+        }
+        return out;
+      });
+      reopen.push(...old.map((w) => `${env}: ${w}`)); await G.wait(500);
+    }
+    check('giro: al reabrir no asoma la canción anterior', !reopen.length, show(reopen));
+
+    // Pantalla grande (iPad, PC): el lienzo tiene menos píxeles que CSS y antes quedaba una franja sin borrar.
+    await page.setViewportSize({ width: 1280, height: 900 }); await G.env('obsidian'); await G.wait(700); await G.env('cover_wall'); await G.wait(200);
+    const left = await page.evaluate(() => { const c = document.querySelector('#player .p-cover-fx'), t = Object.assign(document.createElement('canvas'), { width: 40, height: 40 }), x = t.getContext('2d'); x.drawImage(c, 0, 0, 40, 40); let n = 0; const d = x.getImageData(0, 0, 40, 40).data; for (let i = 3; i < d.length; i += 4) if (d[i]) n++; return +(n / 16).toFixed(1); });
+    check('giro: al pasar a Portada en pantalla grande no queda nada del efecto', left === 0, `${left}% del lienzo sin borrar`);
+    check('giro: sin errores de JavaScript', !G.errors.length, show(G.errors));
+  } finally { await G.close(); }
+
+  // ---- 4. movimiento reducido y calidad mínima: un solo cuadro fijo, que también tiene que seguir el giro
+  for (const [name, opts] of [['movimiento reducido', { context: { reducedMotion: 'reduce' } }], ['calidad Minimalista', { quality: 'minimal' }]]) {
+    const S = await openGiro(browser, app, join(dir, 'b'), opts), bad = [];
+    try {
+      for (const env of ['liquid_crystal', 'plasma', 'editorial_minimal', 'cover_wall']) {
+        await S.turn(false); await S.env(env); await S.wait(500);
+        await S.turn(true); await S.wait(500); bad.push(...(await S.geometry()).map((w) => `${env}: ${w}`));
+        await S.next(); await S.wait(900); const title = await S.title(), g = await S.ghost(await S.shot(shotAt(`fijo-${name.split(' ')[0]}-${env}`)), title);
+        if (g && g.ghost > 0.3) bad.push(`${env}: ${g.ghost}% del color de otra canción`);
+        await S.turn(false); await S.full(true); await S.wait(500); bad.push(...(await S.geometry()).map((w) => `${env} completa: ${w}`)); await S.full(false);
+      }
+    } finally { await S.close(); }
+    check(`giro con ${name}: el cuadro fijo también se acomoda`, !bad.length, show(bad));
+  }
+}
