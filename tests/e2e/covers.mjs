@@ -18,6 +18,9 @@ export async function testCovers(browser, app, dir, check) {
   });
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
   const page = await ctx.newPage(); page.setDefaultTimeout(10000);
+  // Las miniaturas de Inicio dejarían las portadas ya leídas en memoria y taparían los fallos: se
+  // apagan hasta que una prueba las pida con `thumbs()`.
+  await page.addInitScript(() => { const on = IntersectionObserver.prototype.observe; let off = true; IntersectionObserver.prototype.observe = function (el) { if (!off) on.call(this, el); }; window.thumbs = () => { off = false; }; });
   const ready = () => page.waitForFunction(() => window.ISyMusicDebug && document.querySelector('#splash.out'));
   const idb = (fn, arg) => page.evaluate(`(async()=>{const m=await import('./db.js');return (${fn})(m,${JSON.stringify(arg ?? null)})})()`);
   const press = (act) => page.evaluate((a) => document.querySelector(`#player .controls [data-act=${a}]`).click(), act);
@@ -86,7 +89,7 @@ export async function testCovers(browser, app, dir, check) {
     // Miniaturas de la biblioteca: el mismo corte no deja el hueco.
     await page.goto('about:blank'); await page.goto(app); await ready();
     await idb(({ db }) => { const get = db.get; const cut = new Set(); db.get = (s, k) => { if (s === 'covers' && !cut.has(k)) { cut.add(k); return Promise.reject(new DOMException('Connection to Indexed Database server lost', 'UnknownError')); } return get(s, k); }; });
-    await page.click('#tabs [data-tab=library]');
+    await page.evaluate(() => thumbs()); await page.click('#tabs [data-tab=library]');
     const rows = await page.waitForFunction((n) => { const i = [...document.querySelectorAll('.row[data-play] [data-cover] img')]; return i.length === n && i.every((x) => x.complete && x.naturalWidth); }, names.length, { timeout: 5000 }).then(() => true, () => false);
     check('portada: las miniaturas de la biblioteca se recuperan solas', rows);
   } finally { await ctx.close(); }
