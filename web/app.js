@@ -26,6 +26,7 @@ import { createSeekRibbon, clockWatchStep, createDisplayClock } from './seek-rib
 import { playerFps } from './player-fps.js';
 import { createCoverFx } from './cover-fx.js';
 import { pulseFromChannels, createPulseReader, isPulse, PULSE_KEY } from './pulse.js';
+import { CHOREO_KEY, analyzeChoreo, decodeForChoreo, isChoreo, createChoreoReader, kickList } from './choreo.js';
 import { writeTags, applyLibraryEdit, remapIds, rehashTrack, resumeRehash } from './tag-write.js';
 import { validateCatalogBackup } from './backup.js';
 import { createYoutubeUI } from './youtube-ui.js';
@@ -242,7 +243,8 @@ function row(t, ctx) {
 // La fila que suena: portada, la onda de la canción (se llena al avanzar; tocarla salta ahí) y el tiempo.
 const WAVES = new Map(); // id -> picos reales | 'none'
 const PULSES = new Map(); // id -> pulso (pulse.js) | 'none'
-const pulseReader = createPulseReader();
+const pulseReader = createPulseReader(), choreoReader = createChoreoReader();
+const CHOREOS = new Map(); // id -> qué suena y cuándo (choreo.js) | 'none'
 function progressNow() { const d = audio.duration || cur()?.duration || 0; return d ? Math.min(100, (displayClock.read() / d) * 100) : 0; }
 function nowRow(t, ctx) {
   const w = WAVES.get(t.id), real = Array.isArray(w);
@@ -283,6 +285,39 @@ async function ensureWave(t) {
       tick();
     }
   } finally { if (waveJob === t.id) waveJob = null; }
+}
+// Bombo, caja, platillos, voz y bajo: se analiza una vez, cuando hace falta (reproductor abierto o
+// vibración activada) y con la pantalla encendida. Después, la que sigue, para que empiece ya separada.
+let choreoJob = null;
+const wantsChoreo = (id) => S.tracks.has(id) && !document.hidden && (id === cur()?.id || id === S.queue[S.qi + 1]) && (HAPTICS.on || (player.classList.contains('open') && S.vis.quality !== 'minimal'));
+async function ensureChoreo(t = cur()) {
+  if (!t || choreoJob || !wantsChoreo(t.id)) return;
+  if (!CHOREOS.has(t.id)) {
+    choreoJob = t.id;
+    try {
+      let c = await db.get('kv', CHOREO_KEY(t.id)).catch(() => null);
+      if (!isChoreo(c)) {
+        await ensureWave(t); // primero lo ligero: la onda y el pulso de siempre
+        while (waveJob === t.id) await new Promise((r) => setTimeout(r, 300)); // una decodificación a la vez
+        const stop = () => !wantsChoreo(t.id), dec = stop() ? null : await decodeForChoreo(await loadAudio(t), t.duration).catch(() => null);
+        c = dec && await analyzeChoreo(dec.channels, dec.sampleRate, { stop });
+        if (!c && stop()) return; // se cambió de canción a medias: se hará cuando vuelva
+        if (c) db.put('kv', c, CHOREO_KEY(t.id)).catch(() => {});
+      }
+      if (CHOREOS.size > 12) CHOREOS.delete(CHOREOS.keys().next().value);
+      CHOREOS.set(t.id, c || 'none');
+    } catch (e) { console.warn('[ISyMusic] coreografía', e); CHOREOS.set(t.id, 'none'); }
+    finally { choreoJob = null; if (cur() && cur().id !== t.id) setTimeout(() => ensureChoreo(), 50); }
+  }
+  if (cur()?.id !== t.id) return;
+  useChoreo(t);
+  const after = S.tracks.get(S.queue[S.qi + 1]); if (after && !CHOREOS.has(after.id)) setTimeout(() => ensureChoreo(after), 3000);
+}
+let kicksFor = null;
+function useChoreo(t) {
+  const c = CHOREOS.get(t.id);
+  if (choreoReader.choreo !== c) choreoReader.set(c);
+  if (native && HAPTICS.on && c && kicksFor !== t.id) { kicksFor = t.id; native.call('haptics.kicks', { id: t.id, kicks: kickList(c) }).catch(() => {}); }
 }
 let ctxLists = {};
 // Renderizado incremental: listas largas pintan por bloques al acercarse al final (sin dependencias).
@@ -582,7 +617,7 @@ async function renderSettings() {
       <button class="it pref-switch" role="switch" aria-checked="${S.shuffle}" data-order><div><b>Orden aleatorio</b><small>Mezcla el orden de la cola actual.</small></div><i></i></button></div>
       <div class="gtitle">Repetir</div><div class="group">
       ${Object.entries({off:'No repetir',all:'Toda la cola',one:'La canción actual'}).map(([id,text]) => `<button class="it" data-repeat="${id}" aria-pressed="${S.repeat===id}">${text}<span>${S.repeat===id?'✓':''}</span></button>`).join('')}
-      </div><p>Usa los botones de volumen de tu dispositivo para ajustar el sonido.</p>${HAS_EQ ? eqHTML() : ''}`);
+      </div><p>Usa los botones de volumen de tu dispositivo para ajustar el sonido.</p>${HAS_EQ ? eqHTML() : ''}${hapticsHTML()}`);
     case 'youtube': return page(YT.renderSettingsGroup());
     case 'look': {
       const curEnv = PLAYER_ENVIRONMENTS.find(x => x.id === S.vis.environment) || PLAYER_ENVIRONMENTS[0];
@@ -1222,7 +1257,7 @@ function livePulse() {
   if (audio.paused || audio.ended || !pulseReader.pulse) return null;
   // Lo que se oye va un poco atrás del reloj (con Bluetooth, hasta tres décimas).
   const t = Math.max(0, displayClock.read() - (audio.latency || 0));
-  if (t !== pulseSampleAt) { pulseReader.sample(t, pulseSample); pulseSampleAt = t; }
+  if (t !== pulseSampleAt) { pulseReader.sample(t, pulseSample); choreoReader.apply(t, pulseSample); pulseSampleAt = t; }
   return pulseSample.active ? pulseSample : null;
 }
 // Las variables CSS (portada, halo, botón) siguen al fondo, como mucho a 30 Hz y solo si cambian.
@@ -1576,6 +1611,8 @@ function updateUI() {
     wallFrame.setTrack(t);
     if (!swatchBar.hidden) setSwatchBar(true);
     ensureWave(t);
+    if (!CHOREOS.has(t.id)) choreoReader.set(null);
+    kicksFor = null; useChoreo(t); ensureChoreo(t);
     pulseReader.set(PULSES.get(t.id)); // pulso ya conocido de esta canción (o ninguno hasta analizarla)
     paintTrackCover(t);
   }
@@ -1661,6 +1698,7 @@ setInterval(() => {
 
 function openPlayer() {
   if (!cur()) return; player.scrollTop = 0; $('.p-main', player).scrollTop = 0; player.inert = false; player.classList.add('open'); player.setAttribute('aria-hidden', 'false'); tick(); stageVis.setOpen(true); ribbon.setOpen(true); coverFx.setOpen(true); fps.sync();
+  ensureChoreo();
   requestAnimationFrame(syncStageOrigin); setTimeout(syncStageOrigin, 480); // tras la transición de entrada
   player.classList.toggle('stage-live', stageVis.running);
 
@@ -2180,6 +2218,7 @@ document.addEventListener('click', async (e) => {
   })[act]?.() ?? ACTIONS_EXTRA[act]?.();
 });
 const ACTIONS_EXTRA = {
+  hapticsToggle: () => { setHaptics(!HAPTICS.on); render(true); },
   equalizer: () => { closePlayer(); openPref('playback'); },
   updCheck: async () => { await updater.check(); const d = describeUpdate(updater.st, BUILD); toast(d.status === 'current' ? `Al día · build ${shortOf(BUILD)}` : d.text); },
   updApply: () => applyUpdate(),
@@ -2549,7 +2588,7 @@ document.addEventListener('visibilitychange', () => {
   stageVis.setVisible(!document.hidden);
   fps.sync();
   if (document.hidden) persistState();
-  else { if (native) catchUpWithApp(); reconcileLocalMediaSession('visibilitychange'); tick(); }
+  else { if (native) catchUpWithApp(); ensureChoreo(); reconcileLocalMediaSession('visibilitychange'); tick(); }
 });
 window.addEventListener('pageshow', () => { reconcileLocalMediaSession('pageshow'); tick(); });
 
@@ -2587,6 +2626,19 @@ function applyEQ() {
   filters.forEach((b, i) => { b.gain.value = EQS.gains[i]; });
 }
 const saveEQ = () => db.put('kv', { on: EQS.on, gains: EQS.gains, preamp: EQS.preamp, preset: EQS.preset }, 'eq');
+// Vibración con el bombo: apagada de fábrica. Mientras no se active, el iPhone ni siquiera prepara el motor háptico.
+const HAPTICS = { on: false, supported: false };
+try { HAPTICS.on = !!native && localStorage.getItem('isy.haptics') === '1'; } catch {}
+function setHaptics(on) {
+  HAPTICS.on = on; kicksFor = null;
+  try { on ? localStorage.setItem('isy.haptics', '1') : localStorage.removeItem('isy.haptics'); } catch {}
+  native.call('haptics.set', { on }).catch((e) => toast(e.message));
+  if (on) ensureChoreo();
+}
+function hapticsHTML() {
+  return !HAPTICS.supported ? '' : `<div class="gtitle">Vibración</div><div class="group">
+    <button class="it pref-switch" role="switch" aria-checked="${HAPTICS.on}" data-act="hapticsToggle"><div><b>Vibrar con el bombo</b><small>Con la app abierta, un toque en cada golpe. Gasta algo más de batería.</small></div><i></i></button></div>`;
+}
 function eqHTML() {
   const lab = (f) => f >= 1000 ? f / 1000 + 'k' : f;
   return `<div class="gtitle">Ecualizador</div><div class="group">
@@ -3192,7 +3244,7 @@ Object.assign(ACTIONS_EXTRA, {
   let live = false;
   if (native && libraryReady) {
     // La app pudo seguir tocando mientras la página se recargaba: se retoma sin cortar el sonido.
-    try { const hello = await native.call('hello'); await applyNativeLog(hello.state.log); live = followNative(hello.state.state, true); } catch (e) { console.warn('[ISyMusic] app', e); }
+    try { const hello = await native.call('hello'); HAPTICS.supported = !!hello.haptics; if (HAPTICS.on) setHaptics(true); await applyNativeLog(hello.state.log); live = followNative(hello.state.state, true); } catch (e) { console.warn('[ISyMusic] app', e); }
     if (live && st?.resume && audio.paused) audio.play().catch(() => {});
   }
   const updated = () => { if (st?.updatedFrom && st.updatedFrom !== BUILD.sha) toast(`Actualizado a ${shortOf(BUILD)} · ${songCount(S.tracks.size)} ${S.tracks.size === 1 ? 'intacta' : 'intactas'}`); };
@@ -3215,5 +3267,5 @@ Object.defineProperty(window, 'ISyMusicDebug', { value: Object.freeze({
   loaded: () => ({ id: loader.loadedId, gen: loader.gen, cur: cur()?.id || null, title: cur()?.title || null }),
   update: () => ({ ...updater.st }), errors: () => ERRLOG.slice(), tracks: () => S.tracks.size, engine: () => engineText(), dspRoute: () => dsp.state(), features: () => ({ ...FEATURES }), eqSaved: () => ({ ...EQS }), queue: () => ({ ids: S.queue.slice(), qi: S.qi, shuffle: S.shuffle }), ytState: () => ({ mode: YT.state.mode, playing: YT.state.playing, playerState: YT.state.playerState, selected: YT.state.selected?.videoId || null, channel: YT.state.channel?.id || null }), lifecycleDiag: () => LIFE.exportSanitized(),
   c3dPick: (kind = 'library_artist') => const3d?.frontmost(kind) || null,
-  visual: () => ({ ...S.vis, ribbon: ribbon.stats(), coverFx: coverFx.stats(), fps: fps.read(), stageRunning: stageVis.running, origin: stageVis.origin, coverStats: stageVis.coverStats, dockOpen: !envDock.hidden, constellation: const3d ? { ...const3d.stats(), selected: const3d.selected } : null, atmosphere: stageVis.atmosphere, signal: currentSignal, stage: stageVis.stats(), pulse: pulseReader.pulse ? { bpm: pulseReader.pulse.bpm, frames: pulseReader.pulse.n, onsets: pulseReader.pulse.onsetT.length } : null }),
+  visual: () => ({ ...S.vis, ribbon: ribbon.stats(), coverFx: coverFx.stats(), fps: fps.read(), stageRunning: stageVis.running, origin: stageVis.origin, coverStats: stageVis.coverStats, dockOpen: !envDock.hidden, constellation: const3d ? { ...const3d.stats(), selected: const3d.selected } : null, atmosphere: stageVis.atmosphere, signal: currentSignal, stage: stageVis.stats(), choreo: choreoReader.choreo ? Object.fromEntries(['kick', 'snare', 'hat', 'voice'].map((k) => [k, choreoReader.choreo[k].t.length])) : null, pulse: pulseReader.pulse ? { bpm: pulseReader.pulse.bpm, frames: pulseReader.pulse.n, onsets: pulseReader.pulse.onsetT.length } : null }),
 }) });

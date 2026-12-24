@@ -16,6 +16,7 @@
 import { DEFAULT_PALETTE } from './cover-palette.js';
 import { genreKey, genreNames } from './meta.js';
 import { createBeatFollower } from './pulse.js';
+import { createHitFollower } from './choreo.js';
 import { PLAYER_ENVIRONMENTS, ENV_BY_ID, DEFAULT_ENVIRONMENT } from './stage-modes.js';
 import { VERTEX_SHADER_SRC, FRAGMENT_SHADER_SRC } from './stage-shader.js';
 import { createStage2D } from './stage-2d.js';
@@ -574,7 +575,8 @@ export function createStageVisualizer({
   let lastFrameMs = -1e9;
   let phase = 0;
   let sBass = 0, sMid = 0, sHigh = 0, sTrans = 0;
-  const followBeat = createBeatFollower();
+  const followBeat = createBeatFollower(), followHits = createHitFollower();
+  let tapSide = 1;
   const taps = [];      // toques del usuario
   const beatTaps = [];  // toques virtuales que lanza el bombo desde la portada
   let tapEnergy = 0;
@@ -672,7 +674,9 @@ export function createStageVisualizer({
     // Suavizado independiente de los FPS (calibrado a 30 fps).
     const k = (a) => 1 - Math.pow(1 - a, dt * 30);
     const ease = (cur, next, up, down) => cur + (next - cur) * k(next > cur ? up : down);
-    sBass = ease(sBass, sig.bass || 0, 0.5, 0.1);
+    // Con cada sonido por separado los golpes bajan más rápido: entre uno y otro se ve el aire.
+    const fall = sig.hits ? 0.24 : 0.1;
+    sBass = ease(sBass, sig.bass || 0, sig.hits ? 0.8 : 0.5, fall);
     sMid = ease(sMid, sig.mid || 0, 0.4, 0.1);
     sHigh = ease(sHigh, sig.high || 0, 0.6, 0.15);
     const beat = followBeat(sig);
@@ -683,6 +687,12 @@ export function createStageVisualizer({
         beatTaps.push({ x: origin[0], y: origin[1], age: 0, s: bt * Math.min(1, 0.5 + beat) });
         if (beatTaps.length > 3) beatTaps.shift();
       }
+    }
+    const { snare } = followHits(sig);
+    if (snare > 0.2 && mode().beatTap) {
+      tapSide = -tapSide;
+      beatTaps.push({ x: Math.min(0.95, Math.max(0.05, origin[0] + tapSide * 0.24)), y: origin[1], age: 0, s: mode().beatTap * 0.4 * snare });
+      if (beatTaps.length > 3) beatTaps.shift();
     }
     pendingBeat = beat;
     tapEnergy *= Math.exp(-dt / 0.45);
