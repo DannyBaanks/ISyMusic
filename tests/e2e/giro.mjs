@@ -159,6 +159,17 @@ export async function testGiro(browser, app, dir, check, { envs = ENVS, out = nu
   const shotAt = (id) => (out ? join(out, id + '.png') : null);
   if (out) mkdirSync(out, { recursive: true });
   const show = (list) => list.slice(0, 4).join(' · ') + (list.length > 4 ? ` (+${list.length - 4})` : '');
+  // El fondo cruza en .35s y el reproductor entra animado: medir a media transición acusa «dos fondos»
+  // o el escenario corrido sin que haya fantasma (con la PC cargada pasa seguido). Se espera a que
+  // asiente, con tope: si nunca asienta, la medición de verdad lo reporta igual.
+  const asentado = async (api) => {
+    const t0 = Date.now();
+    for (;;) {
+      const wrong = await api.geometry();
+      if (!wrong.some((w) => w.startsWith('dos fondos') || w.startsWith('escenario mide')) || Date.now() - t0 > 4000) return;
+      await api.wait(120);
+    }
+  };
   const G = await openGiro(browser, app, join(dir, 'a'));
   const { page } = G;
   try {
@@ -181,6 +192,7 @@ export async function testGiro(browser, app, dir, check, { envs = ENVS, out = nu
         let step = 0;
         const look = async (what) => {
           const id = `${env}-${full ? 'completa' : 'normal'}-${++step}-${what}`, title = await G.title();
+          await asentado(G);
           const wrong = await G.geometry(), g = await G.ghost(await G.shot(shotAt(id)), title);
           if (g && g.ghost > 0.3) wrong.push(`${g.ghost}% del color de otra canción`);
           if (g && g.own < 15) wrong.push(`solo ${g.own}% con la portada de ${title}`);
@@ -204,7 +216,7 @@ export async function testGiro(browser, app, dir, check, { envs = ENVS, out = nu
 
     // ---- 3. casos feos
     const settled = async (name, ms = 1500) => {
-      await G.wait(ms); const title = await G.title(), wrong = await G.geometry(), g = await G.ghost(await G.shot(shotAt('caso-' + name)), title);
+      await G.wait(ms); await asentado(G); const title = await G.title(), wrong = await G.geometry(), g = await G.ghost(await G.shot(shotAt('caso-' + name)), title);
       if (g && g.ghost > 0.3) wrong.push(`${g.ghost}% del color de otra canción`);
       if (g && g.own < 15) wrong.push(`solo ${g.own}% con la portada de ${title}`);
       return wrong;
@@ -228,7 +240,7 @@ export async function testGiro(browser, app, dir, check, { envs = ENVS, out = nu
     const late = [];
     for (const env of ['cover_wall', 'deep_space']) {
       await G.full(true); await G.turn(false); await G.env(env); await G.wait(500);
-      for (const h of [797, 844]) { await page.evaluate((v) => document.documentElement.style.setProperty('--app-h', v + 'px'), h); await G.wait(400); late.push(...(await G.geometry()).map((w) => `${env} a ${h}: ${w}`)); }
+      for (const h of [797, 844]) { await page.evaluate((v) => document.documentElement.style.setProperty('--app-h', v + 'px'), h); await G.wait(400); await asentado(G); late.push(...(await G.geometry()).map((w) => `${env} a ${h}: ${w}`)); }
     }
     check('giro: el alto que iOS corrige tarde también acomoda el dibujo', !late.length, show(late));
 
@@ -289,10 +301,10 @@ export async function testGiro(browser, app, dir, check, { envs = ENVS, out = nu
     try {
       for (const env of ['liquid_crystal', 'plasma', 'editorial_minimal', 'cover_wall']) {
         await S.turn(false); await S.env(env); await S.wait(500);
-        await S.turn(true); await S.wait(500); bad.push(...(await S.geometry()).map((w) => `${env}: ${w}`));
+        await S.turn(true); await S.wait(500); await asentado(S); bad.push(...(await S.geometry()).map((w) => `${env}: ${w}`));
         await S.next(); await S.wait(900); const title = await S.title(), g = await S.ghost(await S.shot(shotAt(`fijo-${name.split(' ')[0]}-${env}`)), title);
         if (g && g.ghost > 0.3) bad.push(`${env}: ${g.ghost}% del color de otra canción`);
-        await S.turn(false); await S.full(true); await S.wait(500); bad.push(...(await S.geometry()).map((w) => `${env} completa: ${w}`)); await S.full(false);
+        await S.turn(false); await S.full(true); await S.wait(500); await asentado(S); bad.push(...(await S.geometry()).map((w) => `${env} completa: ${w}`)); await S.full(false);
       }
     } finally { await S.close(); }
     check(`giro con ${name}: el cuadro fijo también se acomoda`, !bad.length, show(bad));
