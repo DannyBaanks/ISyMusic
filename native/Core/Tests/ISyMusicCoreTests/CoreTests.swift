@@ -32,7 +32,13 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(w.previous(foreground: false) { _ in true }, .play(0))
         XCTAssertEqual(w.previous(foreground: true) { _ in true }, .page)
         XCTAssertEqual(window([("a", false)]).previous(foreground: true) { _ in true }, .again)
-        XCTAssertEqual(w.ready { $0 != "e" }, 1)
+        XCTAssertTrue(w.needsPage { $0 != "e" })
+        XCTAssertFalse(w.needsPage { _ in true })
+        var last = w
+        last.index = w.items.count - 1
+        XCTAssertFalse(last.needsPage { _ in true })
+        last.more = true
+        XCTAssertTrue(last.needsPage { _ in true })
     }
 
     func testWindowDecodesWhatThePageSends() throws {

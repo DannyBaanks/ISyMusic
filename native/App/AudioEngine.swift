@@ -9,7 +9,8 @@ import UIKit
 @MainActor
 final class AudioEngine {
     private struct Segment {
-        let token: Int, item: QueueItem, windowIndex: Int, file: AVAudioFile
+        let token: Int, file: AVAudioFile
+        var item: QueueItem, windowIndex: Int
         let startFrame: AVAudioFramePosition, frames: AVAudioFramePosition
         /// Cuándo empieza, en segundos del reloj del nodo.
         let nodeStart: Double
@@ -82,7 +83,13 @@ final class AudioEngine {
     func setWindow(_ next: PlayWindow) {
         window = next
         store.trim(keeping: next.items.map(\.id))
-        if segments.count > 1, plannedNext() != segments[1].windowIndex || window.items[segments[1].windowIndex].id != segments[1].item.id { restart() }
+        // La que suena conserva su sonido; solo cambia su lugar en la cola.
+        if let current = window.current, current.id == item?.id { item = current }
+        guard segments.count > 1 else { return }
+        if let i = plannedNext(), window.items[i].id == segments[1].item.id {
+            segments[1].item = window.items[i]
+            segments[1].windowIndex = i
+        } else { restart() }
     }
 
     func load(_ next: QueueItem, at seconds: Double) throws -> Double {
@@ -200,7 +207,7 @@ final class AudioEngine {
         token += 1
         let mine = token
         let frames = file.length - startFrame
-        segments.append(Segment(token: mine, item: item, windowIndex: index, file: file, startFrame: startFrame, frames: frames, nodeStart: nodeStart))
+        segments.append(Segment(token: mine, file: file, item: item, windowIndex: index, startFrame: startFrame, frames: frames, nodeStart: nodeStart))
         node.scheduleSegment(file, startingFrame: startFrame, frameCount: AVAudioFrameCount(frames), at: nil,
                              completionCallbackType: .dataPlayedBack) { [weak self] _ in
             Task { @MainActor in self?.segmentEnded(mine) }
@@ -303,7 +310,7 @@ final class AudioEngine {
 
     func snapshot() -> [String: Any] {
         var out: [String: Any] = ["playing": wantsPlay, "position": position, "latency": latency, "listened": listened,
-                                  "at": Date().timeIntervalSince1970 * 1000, "rev": window.rev, "ready": window.ready(has: store.has)]
+                                  "at": Date().timeIntervalSince1970 * 1000, "rev": window.rev]
         if let item, let file {
             out["id"] = item.id
             out["qi"] = item.qi
@@ -337,7 +344,7 @@ final class AudioEngine {
         if ticks % 20 == 0 {
             report()
             // Con la pantalla bloqueada: despierta a la página un momento para que pase más canciones.
-            if window.ready(has: store.has) < 4 { send(["type": "need"]) }
+            if window.needsPage(has: store.has) { send(["type": "need"]) }
         }
     }
 

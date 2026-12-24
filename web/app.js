@@ -14,6 +14,8 @@ import { attachLongPress, describeItem, PRESSABLE } from './longpress.js';
 import { queueInsert, queueMove, queueDrop, queueShuffleToggle, queueRemoveTrack, restoreQueueState } from './queue-ops.js';
 import { pickKeeper, transferRefs } from './dupes.js';
 import { BUILD } from './build-info.js';
+import { createNative } from './native.js';
+import { NativeAudio } from './native-audio.js';
 import { createLoader, sniffContainer, classify, explain, buildDiagnostic, formatDiagnostic, pushBounded } from './playback.js';
 import { createUpdater, describeUpdate, busyReason, BUSY_TEXT } from './update.js';
 import { createMbCache, cachedIdentify } from './mb-cache.js';
@@ -80,7 +82,9 @@ const S = {
   importing: null, sub: null,
   vis: loadVisualPrefs(),
 };
-const audio = $('#audio');
+// En la app instalada el sonido sale del iPhone, no de la página (native-audio.js); en Safari y la PWA, del <audio>.
+const native = createNative();
+const audio = native ? new NativeAudio({ native, web: $('#audio'), read: loadAudio, cover: (t) => (t.hasCover ? db.get('covers', t.id) : null) }) : $('#audio');
 const displayClock = createDisplayClock(audio);
 const coverURL = new Map();
 
@@ -89,9 +93,14 @@ async function persistState(extra = {}) {
   const c = cur(), owned = c && loader.loadedId === c.id;
   const prev = owned ? null : await db.get('kv', 'state').catch(() => null);
   const pos = owned ? audio.currentTime || 0 : (prev && prev.queue?.[prev.qi] === c?.id ? prev.pos || 0 : 0);
+  syncWindow();
   await db.put('kv', { queue: S.queue, qi: S.qi, origQueue: S.shuffle ? S.origQueue || [] : [], shuffle: S.shuffle, repeat: S.repeat, pos, trackId: c?.id || null, history: S.history.slice(0, 200), ...extra }, 'state');
 }
-let saveT; const saveSoon = () => { clearTimeout(saveT); saveT = setTimeout(persistState, 600); };
+let saveT; const saveSoon = () => { clearTimeout(saveT); saveT = setTimeout(persistState, 600); syncWindow(); };
+// La app recibe el tramo de la cola que viene: con la pantalla bloqueada iOS congela esta página y ella sigue sola.
+let windowT = 0;
+const sendWindow = () => audio.setWindow({ queue: S.queue, qi: S.qi, repeat: S.repeat, track: (id) => S.tracks.get(id) });
+function syncWindow() { if (native && !windowT) windowT = setTimeout(() => { windowT = 0; if (cur()) sendWindow(); }, 60); }
 
 // ---------------- portadas ----------------
 function hue(s) { let h = 0; for (const c of String(s)) h = (h * 31 + c.codePointAt(0)) >>> 0; return h % 360; }
@@ -573,7 +582,7 @@ async function renderSettings() {
       <button class="it pref-switch" role="switch" aria-checked="${S.shuffle}" data-order><div><b>Orden aleatorio</b><small>Mezcla el orden de la cola actual.</small></div><i></i></button></div>
       <div class="gtitle">Repetir</div><div class="group">
       ${Object.entries({off:'No repetir',all:'Toda la cola',one:'La canción actual'}).map(([id,text]) => `<button class="it" data-repeat="${id}" aria-pressed="${S.repeat===id}">${text}<span>${S.repeat===id?'✓':''}</span></button>`).join('')}
-      </div><p>Usa los botones de volumen de tu dispositivo para ajustar el sonido.</p>${FEATURES.dsp ? eqHTML() : ''}`);
+      </div><p>Usa los botones de volumen de tu dispositivo para ajustar el sonido.</p>${HAS_EQ ? eqHTML() : ''}`);
     case 'youtube': return page(YT.renderSettingsGroup());
     case 'look': {
       const curEnv = PLAYER_ENVIRONMENTS.find(x => x.id === S.vis.environment) || PLAYER_ENVIRONMENTS[0];
@@ -894,7 +903,7 @@ function findDupes() {
 // app.js es el único propietario del <audio>. `loader` aplica "la última intención válida gana".
 const loader = createLoader({
   media: audio, readFile: loadAudio,
-  createURL: (b) => URL.createObjectURL(b), revokeURL: (u) => URL.revokeObjectURL(u),
+  createURL: (b, t) => (native ? audio.createURL(b, t) : URL.createObjectURL(b)), revokeURL: (u) => (native ? audio.revokeURL(u) : URL.revokeObjectURL(u)),
   sniff: async (f) => sniffContainer(new Uint8Array(await f.slice(0, 16).arrayBuffer())),
 });
 let ERRLOG = [];
@@ -926,7 +935,7 @@ async function loadTrack(t, autoplay = true, at = 0, dir = 0) {
   if (r.status === 'error') reportPlayError(t, { code: r.code, error: r.error });
   updateUI(); setMediaSession(t);
 }
-function engineText() { return dsp.enabled ? `Web Audio DSP (${dsp.context.state}) · ruta ${dsp.route === 'dsp' ? 'ecualizada' : 'directa'}` : 'HTMLAudioElement directo'; }
+function engineText() { if (native) return audio.engine === 'native' ? `App de iPhone${EQS.on ? ' · ecualizador' : ''}` : 'HTMLAudioElement en la app (formato sin ecualizador)'; return dsp.enabled ? `Web Audio DSP (${dsp.context.state}) · ruta ${dsp.route === 'dsp' ? 'ecualizada' : 'directa'}` : 'HTMLAudioElement directo'; }
 function shortOf(b) { return !b ? '' : b.sha === 'dev' ? 'dev (sin estampar)' : (b.short || String(b.sha).slice(0, 7)); }
 function reportPlayError(t, { code, error, mediaError }) {
   if (code === 'SUPERSEDED' || code === 'AUTOPLAY_BLOCKED') return;
@@ -1173,6 +1182,7 @@ function setImmersive(on) {
 }
 // La V de la esquina abre las opciones del reproductor (para cerrarlo basta deslizar hacia abajo).
 const pMenu = $('.p-menu', player), swatchBar = $('.p-swatches', player);
+$('[data-p-eq]', pMenu).hidden = !native;
 function setPlayerMenu(openIt) {
   const btn = $('.p-menu-btn', player), hadFocus = pMenu.contains(document.activeElement);
   if (openIt) {
@@ -1210,7 +1220,8 @@ const pulseSample = { source: 'real-pulse' };
 let pulseSampleAt = -1;
 function livePulse() {
   if (audio.paused || audio.ended || !pulseReader.pulse) return null;
-  const t = displayClock.read();
+  // Lo que se oye va un poco atrás del reloj (con Bluetooth, hasta tres décimas).
+  const t = Math.max(0, displayClock.read() - (audio.latency || 0));
   if (t !== pulseSampleAt) { pulseReader.sample(t, pulseSample); pulseSampleAt = t; }
   return pulseSample.active ? pulseSample : null;
 }
@@ -1866,7 +1877,7 @@ function menu(t, opts = {}) {
         await db.put('kv', gc, 'audioGC').catch(() => {});
       }
       S.tracks.delete(t.id); musicSync.dirty();
-      dropCover(t.id);
+      dropCover(t.id); if (native) audio.forget(t.id);
       const r = queueRemoveTrack({ queue: S.queue, qi: S.qi, origQueue: S.origQueue, history: S.history, playlists: S.playlists, enrich: E }, t.id);
       S.queue = r.queue; S.qi = r.qi; S.origQueue = r.origQueue; S.history = r.history; S.playlists = r.playlists;
       E.queue = r.enrich.queue; E.review = r.enrich.review;
@@ -2149,7 +2160,7 @@ document.addEventListener('click', async (e) => {
     goAlbum: () => { const t = cur(); if (t) openAlbum(t); },
     eqToggle: async () => {
       EQS.on = !EQS.on; await saveEQ();
-      if (EQS.on) enableDSP(); else disableDSP();
+      if (native) applyEQ(); else if (EQS.on) enableDSP(); else disableDSP();
       render(true);
     },
     wipe: async () => {
@@ -2157,7 +2168,7 @@ document.addEventListener('click', async (e) => {
       if (!confirm('¿Borrar TODA la biblioteca de esta app? Tus archivos originales no se tocan.')) return;
       E.queue = []; E.review = []; E.ctrl?.abort();
       Object.assign(E, { total: 0, ok: 0, none: 0, paused: false, error: '' }); E.force.clear();
-      loader.reset();
+      loader.reset(); if (native) audio.clear();
       for (const id of [...coverURL.keys()]) dropCover(id);
       await mbCache.clear().catch(() => {}); // índice en memoria; wipeLibraryData borra también las entradas
       await wipeLibraryData();
@@ -2169,6 +2180,7 @@ document.addEventListener('click', async (e) => {
   })[act]?.() ?? ACTIONS_EXTRA[act]?.();
 });
 const ACTIONS_EXTRA = {
+  equalizer: () => { closePlayer(); openPref('playback'); },
   updCheck: async () => { await updater.check(); const d = describeUpdate(updater.st, BUILD); toast(d.status === 'current' ? `Al día · build ${shortOf(BUILD)}` : d.text); },
   updApply: () => applyUpdate(),
   updDismiss: () => { updDismissed = updater.st.waitingBuild?.sha || 'any'; paintUpdateBanner(); },
@@ -2346,7 +2358,7 @@ async function removeDuplicate(t, keep) {
     gc.push({ id: t.id, storage: t.storage });
     await db.put('kv', gc, 'audioGC').catch(() => {});
   }
-  S.tracks.delete(t.id); musicSync.dirty(); dropCover(t.id);
+  S.tracks.delete(t.id); musicSync.dirty(); dropCover(t.id); if (native) audio.forget(t.id);
   await persistState(); toast('Copia quitada'); render(true); updateUI();
 }
 
@@ -2355,7 +2367,7 @@ const LIFE = createLifecycleDiag({ buildSha: BUILD.sha });
 LIFE.attach();
 const M0B = createCompanionM0b();
 const YT = createYoutubeUI({
-  onBeforePlay: () => { if (!audio.paused) audio.pause(); },
+  onBeforePlay: () => { if (!audio.paused) audio.pause(); native?.call('audio.release').catch(() => {}); },
   onRender: () => { if (S.tab === 'search') renderResults(); else if (S.tab === 'settings') render(true); },
   onToast: toast,
   diag: LIFE,
@@ -2444,12 +2456,12 @@ const musicSync = createMusicSync({
 });
 for (const event of ['playing', 'pause', 'seeked', 'loadedmetadata']) audio.addEventListener(event, musicSync.wake);
 let sess = null, lastT = 0;
-function closeSession(ended) {
+function closeSession(ended, at = Date.now()) {
   if (!sess || DS.statsOff) { sess = null; return; }
-  const t = S.tracks.get(sess.id); const d = audio.duration || t?.duration || 0;
+  const t = S.tracks.get(sess.id); const d = (loader.loadedId === sess.id && audio.duration) || t?.duration || 0;
   if (t) {
     t.listenSec = Math.round((t.listenSec || 0) + sess.sec);
-    if (sess.sec >= 30 || ended) { t.plays = (t.plays || 0) + 1; t.lastPlayed = Date.now(); if (!sess.reported) musicSync.played(t); }
+    if (sess.sec >= 30 || ended) { t.plays = (t.plays || 0) + 1; t.lastPlayed = at; if (!sess.reported) musicSync.played(t); }
     if (ended || (d && sess.sec >= d * 0.8)) t.completes = (t.completes || 0) + 1;
     else if (sess.sec < 30 && sess.sec > 0.5) t.skips = (t.skips || 0) + 1;
     db.replaceTrack(strip(t));
@@ -2474,6 +2486,54 @@ audio.addEventListener('error', () => {
   const t = cur(); if (!t || !audio.error || !loader.owns(t.id)) return;
   reportPlayError(t, { code: classify({ mediaError: audio.error }), mediaError: audio.error });
 });
+// ---------------- ponerse al día con la app ----------------
+// Mientras la página estuvo congelada la app pudo pasar varias canciones: las cuenta, en orden, y se toma la actual.
+let nativeSeen = 0;
+async function applyNativeLog(log = []) {
+  const fresh = log.filter((x) => x.n > nativeSeen);
+  if (!fresh.length) return;
+  for (const x of fresh) {
+    nativeSeen = x.n;
+    const id = audio.idOf(x.id);
+    if (!S.tracks.has(id)) continue;
+    if (sess?.id !== id) { closeSession(false); sess = { id, sec: 0 }; }
+    sess.sec = Math.max(sess.sec, x.listened || 0);
+    if (S.history[0] !== id) S.history = [id, ...S.history].slice(0, 200);
+    closeSession(!!x.completed, x.at);
+  }
+  await persistState().catch(() => {});
+  native.call('audio.ack', { n: nativeSeen }).catch(() => {});
+}
+function followNative(state, starting = false) {
+  const id = state?.id && audio.idOf(state.id), t = S.tracks.get(id);
+  if (!t) return false;
+  // Si acabas de elegir otra canción y se está cargando, manda la tuya.
+  if (!starting && (loader.loadedId !== cur()?.id || !audio.readyState)) return false;
+  const at = S.queue[state.qi] === id ? state.qi : S.queue.indexOf(id, S.qi + 1) >= 0 ? S.queue.indexOf(id, S.qi + 1) : S.queue.indexOf(id);
+  if (at >= 0) S.qi = at;
+  else { const r = queueInsert(S.queue, S.qi, [id], 'next'); S.queue = r.queue; S.qi = r.qi + 1; if (!S.shuffle) S.origQueue = S.queue.slice(); }
+  if (loader.loadedId === id && audio.trackId === id) audio.refresh(state);
+  else {
+    clearPlayError(); loadDir = 1; lastT = state.position || 0;
+    const next = audio.adopt(t, state);
+    loader.adopt(t, next.url);
+    next.start();
+    gcAudio();
+  }
+  updateUI(); tick(); saveSoon();
+  return true;
+}
+async function catchUpWithApp() {
+  try { const { state, log } = await native.call('audio.state'); applyNativeLog(log); followNative(state); } catch (e) { console.warn('[ISyMusic] app', e); }
+}
+if (native) {
+  audio.itemOf = (t) => ({ id: t.id, qi: Math.max(0, S.queue[S.qi] === t.id ? S.qi : S.queue.indexOf(t.id)), title: t.title || '', artist: t.artist || '', album: t.album || '' });
+  audio.onWindow = syncWindow;
+  native.on('advance', (e) => { applyNativeLog(e.log); followNative(e.state); });
+  native.on('ended', (e) => { applyNativeLog(e.log); audio.finish(e.state); });
+  native.on('command', (e) => { if (e.name === 'next') next(false); else prev(); });
+  native.on('need', () => sendWindow());
+}
 window.addEventListener('online', resumeEnrichOnline); window.addEventListener('offline', () => toast('Sin conexión: tu música sigue disponible'));
 function reconcileLocalMediaSession(trigger) {
   if (YT.state.playing || !cur()) return;
@@ -2489,7 +2549,7 @@ document.addEventListener('visibilitychange', () => {
   stageVis.setVisible(!document.hidden);
   fps.sync();
   if (document.hidden) persistState();
-  else { reconcileLocalMediaSession('visibilitychange'); tick(); }
+  else { if (native) catchUpWithApp(); reconcileLocalMediaSession('visibilitychange'); tick(); }
 });
 window.addEventListener('pageshow', () => { reconcileLocalMediaSession('pageshow'); tick(); });
 
@@ -2516,7 +2576,12 @@ const dsp = createDspRoute({
 });
 function enableDSP() { if (!FEATURES.dsp) return; dsp.enable(); applyEQ(); }
 function disableDSP() { dsp.disable(); filters = pre = null; }
+// El de la app vive en el audio del iPhone: sigue puesto con la pantalla bloqueada. En la PWA no hay ecualizador.
+const HAS_EQ = !!native || FEATURES.dsp;
+let eqT = 0;
+function sendEQ() { eqT = 0; native.call('audio.eq', { eq: { on: EQS.on, gains: EQS.gains, preamp: EQS.preamp } }).catch((e) => toast(e.message)); }
 function applyEQ() {
+  if (native) { eqT ||= setTimeout(sendEQ, 40); return; }
   if (!pre || !filters) return;
   pre.gain.value = Math.pow(10, EQS.preamp / 20);
   filters.forEach((b, i) => { b.gain.value = EQS.gains[i]; });
@@ -2525,14 +2590,14 @@ const saveEQ = () => db.put('kv', { on: EQS.on, gains: EQS.gains, preamp: EQS.pr
 function eqHTML() {
   const lab = (f) => f >= 1000 ? f / 1000 + 'k' : f;
   return `<div class="gtitle">Ecualizador</div><div class="group">
-    <button class="it" data-act="eqToggle"><b>Modo DSP (experimental)</b><span>${EQS.on ? 'Activado' : 'Desactivado'}</span></button>
+    <button class="it pref-switch" role="switch" aria-checked="${EQS.on}" data-act="eqToggle"><div><b>Usar ecualizador</b><small>Sigue puesto en segundo plano y con la pantalla bloqueada.</small></div><i></i></button>
     ${EQS.on ? `<div class="it" style="display:block">
       <div class="chips" style="margin:0 0 14px">${Object.keys(PRESETS).map((k) => `<button class="chip ${EQS.preset === k ? 'on' : ''}" data-eqp="${k}">${k}</button>`).join('')}</div>
       <div class="eqgrid">${BANDS.map((f, i) => `<label><span class="db">${EQS.gains[i] > 0 ? '+' : ''}${EQS.gains[i]}</span><input type="range" min="-12" max="12" step="1" value="${EQS.gains[i]}" data-eqb="${i}" orient="vertical"><span>${lab(f)}</span></label>`).join('')}</div>
       <div style="display:flex;align-items:center;gap:10px;margin-top:12px;font-size:13px;color:var(--tx2)">Preamp <input type="range" min="-12" max="6" step="1" value="${EQS.preamp}" data-eqpre style="flex:1"><span class="db">${EQS.preamp} dB</span></div>
     </div>` : ''}
-    <div class="it" style="display:block;color:var(--tx2);font-size:13px">Solo afecta a ISyMusic, sin internet. En segundo plano o con la pantalla bloqueada la música sigue sin ecualizar; el ecualizador vuelve al regresar a la app.</div>
-  </div>`;
+    ${EQS.on && native && audio.engine === 'web' && cur() ? `<div class="it" style="display:block;color:var(--tx2);font-size:13px">El formato de «${esc(cur().title)}» suena sin ecualizador. Las demás sí lo usan.</div>` : ''}
+  </div><p>Solo cambia la música guardada en ISyMusic. El sonido de YouTube no pasa por aquí.</p>`;
 }
 document.addEventListener('input', (e) => {
   const b = e.target.dataset.eqb, p = e.target.hasAttribute?.('data-eqpre');
@@ -2679,6 +2744,7 @@ function rehashDeps() {
       if (playErr?.trackId === oldId) playErr.trackId = newId;
       // El <audio> puede seguir sonando desde el archivo viejo: mismo Object URL, id nuevo.
       if (loader.rename(oldId, newId)) liveOld = oldId;
+      if (native) audio.rename(oldId, newId);
       if (coverURL.has(oldId)) { coverURL.set(newId, coverURL.get(oldId)); coverURL.delete(oldId); }
       if (mini.dataset.id === oldId) mini.dataset.id = '';
       await persistState(); await saveEnrich();
@@ -3113,7 +3179,7 @@ Object.assign(ACTIONS_EXTRA, {
   try { const pend = await db.get('kv', 'rehash'); if (pend) console.info('rehash pendiente:', await resumeRehash(pend, rehashDeps())); } catch (e) { console.warn('rehash', e); }
   gcAudio();
   try { Object.assign(DS, (await db.get('kv', 'discovery')) || {}); } catch {}
-  try { Object.assign(EQS, (await db.get('kv', 'eq')) || {}); if (EQS.on && FEATURES.dsp) enableDSP(); } catch {}
+  try { Object.assign(EQS, (await db.get('kv', 'eq')) || {}); if (native) applyEQ(); else if (EQS.on && FEATURES.dsp) enableDSP(); } catch {}
   if (libraryReady) { try { await musicSync.start(); } catch {} }
   setupMediaSession();
   readSettingLink();
@@ -3123,10 +3189,18 @@ Object.assign(ACTIONS_EXTRA, {
   setTimeout(() => scanPalettes(), 4000);
   setTimeout(readTrackNumbers, 6000);
   // Restaurar cola, pista y posición. La posición solo se aplica si pertenece a esa misma pista.
-  if (st && cur()) {
+  let live = false;
+  if (native && libraryReady) {
+    // La app pudo seguir tocando mientras la página se recargaba: se retoma sin cortar el sonido.
+    try { const hello = await native.call('hello'); await applyNativeLog(hello.state.log); live = followNative(hello.state.state, true); } catch (e) { console.warn('[ISyMusic] app', e); }
+    if (live && st?.resume && audio.paused) audio.play().catch(() => {});
+  }
+  const updated = () => { if (st?.updatedFrom && st.updatedFrom !== BUILD.sha) toast(`Actualizado a ${shortOf(BUILD)} · ${songCount(S.tracks.size)} ${S.tracks.size === 1 ? 'intacta' : 'intactas'}`); };
+  if (live) { updated(); if (st?.resume || st?.updatedFrom) { st.resume = false; delete st.updatedFrom; db.put('kv', st, 'state').catch(() => {}); } }
+  else if (st && cur()) {
     const samePos = !st.trackId || st.trackId === cur().id;
     loadTrack(cur(), !!st.resume, samePos ? st.pos || 0 : 0);
-    if (st.updatedFrom && st.updatedFrom !== BUILD.sha) toast(`Actualizado a ${shortOf(BUILD)} · ${songCount(S.tracks.size)} ${S.tracks.size === 1 ? 'intacta' : 'intactas'}`);
+    updated();
     if (st.resume || st.updatedFrom) { st.resume = false; delete st.updatedFrom; db.put('kv', st, 'state').catch(() => {}); }
   }
   await updater.register('sw.js');

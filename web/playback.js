@@ -125,7 +125,7 @@ export function createLoader({ media, readFile, createURL, revokeURL, sniff = as
         if (stale()) return { status: 'stale', gen: my };
         const m = effectiveMime({ declared: f.type || track.mime, container: c, ext: track.format });
         const blob = f.type === m ? f : new Blob([f], { type: m });
-        const next = createURL(blob), prev = url;
+        const next = createURL(blob, track), prev = url;
         media.src = next; url = next; loadedId = track.id; mime = m; container = c;
         if (prev) revokeURL(prev);
         if (at) media.addEventListener('loadedmetadata', () => { if (!stale() && loadedId === track.id) media.currentTime = at; }, { once: true });
@@ -150,9 +150,16 @@ export function createLoader({ media, readFile, createURL, revokeURL, sniff = as
     if (url) revokeURL(url);
     url = null; loadedId = null;
   }
+  /** La app nativa ya está tocando otra canción: se toma tal cual, sin recargarla. */
+  function adopt(track, next) {
+    gen++;
+    const prev = url;
+    url = next; loadedId = track.id; mime = ''; container = 'unknown';
+    if (prev) revokeURL(prev);
+  }
   /** Fuerza recargar la misma pista (reintento). */
   function invalidate() { loadedId = null; }
   /** La pista cargada cambió de id (SHA recalculado tras editar etiquetas): misma fuente, id nuevo. */
   function rename(oldId, newId) { if (loadedId === oldId) { loadedId = newId; return true; } return false; }
-  return { load, owns, reset, invalidate, rename, state, get gen() { return gen; }, get loadedId() { return loadedId; } };
+  return { load, owns, reset, adopt, invalidate, rename, state, get gen() { return gen; }, get loadedId() { return loadedId; } };
 }

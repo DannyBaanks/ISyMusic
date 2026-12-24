@@ -34,11 +34,22 @@ public struct PlayWindow: Codable, Equatable, Sendable {
     public var items: [QueueItem]
     public var index: Int
     public var repeatMode: RepeatMode
+    /// La cola sigue más allá de este tramo.
+    public var more: Bool
 
-    enum CodingKeys: String, CodingKey { case rev, items, index, repeatMode = "repeat" }
+    enum CodingKeys: String, CodingKey { case rev, items, index, more, repeatMode = "repeat" }
 
-    public init(rev: Int = 0, items: [QueueItem] = [], index: Int = 0, repeatMode: RepeatMode = .off) {
-        self.rev = rev; self.items = items; self.index = index; self.repeatMode = repeatMode
+    public init(rev: Int = 0, items: [QueueItem] = [], index: Int = 0, repeatMode: RepeatMode = .off, more: Bool = false) {
+        self.rev = rev; self.items = items; self.index = index; self.repeatMode = repeatMode; self.more = more
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        rev = try c.decode(Int.self, forKey: .rev)
+        items = try c.decode([QueueItem].self, forKey: .items)
+        index = try c.decode(Int.self, forKey: .index)
+        repeatMode = try c.decodeIfPresent(RepeatMode.self, forKey: .repeatMode) ?? .off
+        more = try c.decodeIfPresent(Bool.self, forKey: .more) ?? false
     }
 
     public var current: QueueItem? { items.indices.contains(index) ? items[index] : nil }
@@ -79,14 +90,10 @@ public struct PlayWindow: Codable, Equatable, Sendable {
         return .again
     }
 
-    /// Cuántas de las que siguen ya tienen su archivo listo, contando seguidas desde la próxima.
-    public func ready(has: (String) -> Bool) -> Int {
-        var n = 0
-        for item in items.dropFirst(index + 1) {
-            if item.external { continue }
-            guard has(item.id) else { break }
-            n += 1
-        }
-        return n
+    /// ¿Hace falta despertar a la página? Sí, si a alguna de las próximas le falta su archivo o si el
+    /// tramo se está acabando y la cola sigue.
+    public func needsPage(has: (String) -> Bool) -> Bool {
+        let following = items.dropFirst(index + 1).filter { !$0.external }
+        return following.prefix(4).contains { !has($0.id) } || (more && following.count < 4)
     }
 }
