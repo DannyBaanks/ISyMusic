@@ -110,7 +110,7 @@ export function coverSurface(width, height, centerY = height / 2) {
     bufferHeight: Math.max(1, Math.round(height * pixelRatio)) };
 }
 
-export function createCoverFx({ art, cover, surface, getSignal = () => null, getQuality = () => 'dynamic', getMaxFps = () => 30 }) {
+export function createCoverFx({ art, cover, surface, getSignal = () => null, getQuality = () => 'dynamic', getMaxFps = () => 30, onLayout = () => {} }) {
   const canvas = document.createElement('canvas');
   canvas.className = 'p-cover-fx';
   canvas.setAttribute('aria-hidden', 'true');
@@ -742,6 +742,7 @@ export function createCoverFx({ art, cover, surface, getSignal = () => null, get
   }
 
   // ---------------- bucle ----------------
+  let placed = null; // última caja avisada con onLayout
   function measure() {
     const r = canvas.getBoundingClientRect(), c = cover.getBoundingClientRect();
     const layout = coverSurface(r.width, r.height, c.top + c.height / 2 - r.top);
@@ -753,18 +754,31 @@ export function createCoverFx({ art, cover, surface, getSignal = () => null, get
     radius = parseFloat(getComputedStyle(cover).borderTopLeftRadius) || 18;
     W = r.width; H = r.height;
     box = { x: layout.x, y: layout.y, s: layout.side };
+    if (!placed || placed.W !== W || placed.H !== H || Math.abs(placed.y - box.y) + Math.abs(placed.s - box.s) > 0.5) {
+      placed = { W, H, y: box.y, s: box.s };
+      // Los rayos guardan píxeles de la posición anterior: al girar o pasar a pantalla completa sobran.
+      arcs.length = 0; onLayout();
+    }
     return true;
   }
+  const running = () => mode && prog && open && visible;
+  const isStill = () => reducedQ.matches || getMaxFps() <= 0;
   function frame(now) {
     raf = 0;
-    if (!mode || !prog || !open || !visible) return;
+    if (!running()) return;
     const maxFps = getMaxFps();
     if (last && now - last < 1000 / Math.max(1, maxFps) - 2) { raf = requestAnimationFrame(frame); return; }
     const dt = last ? Math.min(0.05, (now - last) / 1000) : 1 / 60; last = now;
     if (!measure()) { raf = requestAnimationFrame(frame); return; }
-    const still = reducedQ.matches || maxFps <= 0;
+    const still = isStill();
     const sig = getSignal();
-    const beat = still ? 0 : follow(sig);
+    paint(dt, sig, still ? 0 : follow(sig), still);
+    if (!still) raf = requestAnimationFrame(frame); else last = 0;
+  }
+  /** Mismo instante, otra caja: repinta sin avanzar la física. Sin esto, al voltear el teléfono se
+      ve uno o dos cuadros del lienzo anterior estirado (y con movimiento reducido se queda así). */
+  function repaint() { if (running() && measure()) paint(0, getSignal(), 0, isStill()); }
+  function paint(dt, sig, beat, still) {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, W, H);
     if (mode === 'orbit') { if (!still) stepOrbit(dt, sig, beat); drawOrbit(sig); }
@@ -776,12 +790,15 @@ export function createCoverFx({ art, cover, surface, getSignal = () => null, get
     else if (mode === 'smoke') frameSmoke(dt, sig, beat, still);
     else if (mode === 'spectrum') frameSpectrum(dt, sig, beat, still);
     stats.frames++;
-    if (!still) raf = requestAnimationFrame(frame); else last = 0;
   }
+  // Avisa después del layout y antes de pintar: el cuadro del giro ya sale con el tamaño nuevo.
+  if (typeof ResizeObserver === 'function') new ResizeObserver(() => { if (Math.abs(canvas.clientWidth - W) >= 1 || Math.abs(canvas.clientHeight - H) >= 1) repaint(); }).observe(canvas);
+  // En píxeles del lienzo: con la escala puesta (pantallas de más de 960 px) quedaba una franja sin borrar.
+  function wipe() { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, canvas.width, canvas.height); }
   function sync() {
     const next = prog && field?.image ? fxModeFor(env, getQuality()) : null;
     if (next !== mode) {
-      mode = next; stats.mode = mode;
+      mode = next; stats.mode = mode; placed = null;
       stats.relief = null;
       if (relief) relief.canvas.hidden = true;
       if (awake) { awake.fill(0); ox.fill(0); oy.fill(0); vx.fill(0); vy.fill(0); free.fill(0); }
@@ -792,11 +809,11 @@ export function createCoverFx({ art, cover, surface, getSignal = () => null, get
     }
     art.classList.toggle('fx-on', !!mode);
     art.dataset.fx = mode || '';
-    if (!mode) { ctx.clearRect(0, 0, canvas.width, canvas.height); return; }
+    if (!mode) { wipe(); return; }
     last = 0;
     if (!raf && open && visible) raf = requestAnimationFrame(frame);
   }
-  document.addEventListener('visibilitychange', () => { visible = !document.hidden; sync(); });
+  document.addEventListener('visibilitychange', () => { visible = !document.hidden; sync(); if (visible) repaint(); });
   reducedQ.addEventListener?.('change', sync);
 
   return {
@@ -810,7 +827,12 @@ export function createCoverFx({ art, cover, surface, getSignal = () => null, get
       }
       sync();
     },
-    setOpen(o) { open = !!o; sync(); },
+    // Al abrir se pinta ya: el lienzo conserva el último cuadro, quizá de otra canción o de otra orientación.
+    setOpen(o) { open = !!o; sync(); if (open) repaint(); },
+    /** Repinta si la caja cambió de sitio sin cambiar de tamaño (pantalla completa). */
+    relayout: repaint,
+    /** Centro de la portada dibujada, en px del escenario; null si este motor no la está dibujando. */
+    center() { return mode && prog && placed ? [box.x + box.s / 2, box.y + box.s / 2] : null; },
     /** Toque en pantalla (px de cliente). Devuelve true si cayó sobre la materia de la portada. */
     impulse(clientX, clientY, s = 1) {
       if (!mode || !prog || !measure()) return false;

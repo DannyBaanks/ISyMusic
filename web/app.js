@@ -1065,7 +1065,7 @@ const wallFrame = (() => {
   const KEY = 'isy.vis.wallFrames', MAX = 400;
   let frames = {};
   try { frames = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; localStorage.removeItem('isy.vis.wallZoom'); } catch { frames = {}; }
-  let key = '', frame = { ...WALL_FRAME_DEFAULT }, aspect = 1, coverSrc = '';
+  let key = '', frame = { ...WALL_FRAME_DEFAULT }, aspect = 1;
   let editing = false, pinch = null, drag = null, tap = null, lastTap = null, lastEnd = 0;
   const bg = () => $('.p-bg', player);
   // Tamaño y posición en píxeles de la portada completa: con zoom 1 llena la pantalla (como antes),
@@ -1145,16 +1145,16 @@ const wallFrame = (() => {
   player.addEventListener('touchcancel', () => { if (editing) { pinch = drag = tap = null; save(); } }, { passive: true });
   // Safari: que el pellizco no agrande toda la página.
   player.addEventListener('gesturestart', (e) => { if (on()) e.preventDefault(); });
-  addEventListener('resize', () => requestAnimationFrame(apply));
   return {
-    setTrack(t) { const k = wallFrameKey(t); if (k === key) return; if (editing) save(); key = k; frame = clampWallFrame(frames[k] || WALL_FRAME_DEFAULT); apply(); },
-    // Proporción real de la imagen (las de YouTube no son cuadradas).
-    setCover(url) {
-      coverSrc = url || '';
-      if (!url) { aspect = 1; apply(); return; }
-      const img = new Image();
-      img.onload = () => { if (coverSrc === url && img.naturalWidth && img.naturalHeight) { aspect = img.naturalWidth / img.naturalHeight; apply(); } };
-      img.src = url;
+    // Canción, imagen y proporción real (las de YouTube no son cuadradas) entran juntas: antes el encuadre
+    // cambiaba con la portada anterior puesta y la proporción llegaba después, con la nueva ya deformada.
+    show(t, url, ratio, fallback) {
+      const el = bg(), size = player.style.getPropertyValue('--wall-size'), pos = player.style.getPropertyValue('--wall-pos'), k = wallFrameKey(t);
+      if (k !== key) { if (editing) save(); key = k; frame = clampWallFrame(frames[k] || WALL_FRAME_DEFAULT); }
+      aspect = ratio > 0 ? ratio : 1; apply();
+      const same = size === player.style.getPropertyValue('--wall-size') && pos === player.style.getPropertyValue('--wall-pos');
+      el.classList.toggle('cut', !same);
+      el.style.backgroundImage = url ? `url("${url}")` : fallback;
     },
     setEditing, reset, apply,
     get editing() { return editing; },
@@ -1170,6 +1170,7 @@ function setImmersive(on) {
   player.querySelectorAll('header [data-act=immersive]').forEach((b) => b.setAttribute('aria-pressed', String(on)));
   const item = $('[data-p-imm] span', player); if (item) item.textContent = on ? 'Volver al modo normal' : 'Pantalla completa';
   if (on) { setEnvDock(false); setSwatchBar(false); if (wallFrame.editing) wallFrame.setEditing(false); }
+  relayoutStage();
 }
 // La V de la esquina abre las opciones del reproductor (para cerrarlo basta deslizar hacia abajo).
 const pMenu = $('.p-menu', player), swatchBar = $('.p-swatches', player);
@@ -1249,6 +1250,7 @@ const coverFx = createCoverFx({
   getSignal: () => livePulse() || currentSignal,
   getQuality: () => S.vis.quality,
   getMaxFps: () => QUALITY_TIERS[S.vis.quality]?.maxFps ?? 30,
+  onLayout: () => syncStageOrigin(), // la portada cambió de sitio: el fondo nace de su nuevo centro
 });
 const fps = playerFps(player, coverFx, stageVis);
 function applyVisualIdentity() {
@@ -1264,6 +1266,7 @@ function applyVisualIdentity() {
   stageVis.setEnvironment(S.vis.environment);
   stageVis.setQuality(S.vis.quality);
   coverFx.setEnvironment(S.vis.environment);
+  relayoutStage();
   fps.sync();
   const envObj = ENV_BY_ID[S.vis.environment];
   const modeBtn = $('.p-mode', player);
@@ -1451,13 +1454,22 @@ function toStage(clientX, clientY) {
   return [(clientX - r.left - (r.width - cw * k) / 2) / (cw * k), (clientY - r.top - (r.height - ch * k) / 2) / (ch * k)];
 }
 // La portada es el origen del entorno: ondas, cargas, órbitas y facetas nacen de su centro.
+// Manda la portada que se está dibujando (cover-fx.js): en horizontal ocupa todo el ancho y la carátula
+// DOM mide 0, así que con ella el fondo se quedaba en el centro vertical anterior y se veía doble.
 function syncStageOrigin() {
-  const c = $('.p-cover', player).getBoundingClientRect();
-  if (!c.width) return;
-  const o = toStage(c.left + c.width / 2, c.top + c.height / 2);
+  const r = stageEl.getBoundingClientRect(), c = $('.p-cover', player).getBoundingClientRect(), fx = coverFx.center();
+  const x = fx ? r.left + fx[0] : r.left + r.width / 2, y = fx ? r.top + fx[1] : c.width ? c.top + c.height / 2 : r.top + r.height / 2;
+  const o = toStage(x, y);
   if (o) stageVis.setOrigin(o[0], o[1]);
 }
-addEventListener('resize', () => { if (player.classList.contains('open')) requestAnimationFrame(syncStageOrigin); });
+// Un observador en vez de 'resize': iOS corrige el alto de la app después de girar sin avisar, y así
+// todo se acomoda antes de pintar ese cuadro. La pantalla completa mueve la portada sin cambiar el tamaño.
+function relayoutStage() {
+  if (!player.classList.contains('open')) return;
+  wallFrame.apply(); coverFx.relayout(); syncStageOrigin();
+}
+if (typeof ResizeObserver === 'function') new ResizeObserver(relayoutStage).observe(stageEl);
+else addEventListener('resize', () => requestAnimationFrame(relayoutStage));
 // Deslizar horizontalmente el fondo (fuera de portada y controles) cambia de ambiente: 1 gesto.
 let swipe = null;
 player.addEventListener('pointerup', (e) => {
@@ -1499,14 +1511,14 @@ function paintCover(el, t, u) {
   if (u) { el.innerHTML = `<img alt="" src="${u}">`; el.style.removeProperty('--h'); }
   else { el.style.setProperty('--h', hue(t.album || t.artist || t.title)); el.innerHTML = `<span>${esc(initials(t))}</span>`; }
 }
-/** Dirección de la portada, comprobando que la imagen abre. '' si la canción no tiene; lanza si falló. */
+/** Portada lista para pintar { u, ratio }, comprobando que la imagen abre. u = '' si la canción no tiene; lanza si falló. */
 async function readCover(t) {
-  if (!t.hasCover) return '';
+  if (!t.hasCover) return { u: '', ratio: 1 };
   const u = await getCoverURL(t.id);
   if (!u) throw new Error('La portada no está guardada');
-  const opens = await new Promise((done) => { const i = new Image(); i.onload = () => done(true); i.onerror = () => done(false); i.src = u; });
-  if (!opens) { forgetCover(t.id, u); throw new Error('La imagen de la portada no abre'); }
-  return u;
+  const ratio = await new Promise((done) => { const i = new Image(); i.onload = () => done(i.naturalWidth && i.naturalHeight ? i.naturalWidth / i.naturalHeight : 1); i.onerror = () => done(0); i.src = u; });
+  if (!ratio) { forgetCover(t.id, u); throw new Error('La imagen de la portada no abre'); }
+  return { u, ratio };
 }
 // Portada de la canción que suena: minirreproductor, reproductor, fondo y colores, todo a la vez.
 // mini.dataset.id dice qué canción está puesta. Si la portada no llegó a pintarse hay que soltarlo:
@@ -1514,8 +1526,8 @@ async function readCover(t) {
 let coverJob = 0;
 async function paintTrackCover(t, attempt = 0) {
   const job = ++coverJob;
-  let u = '', failed = false;
-  try { u = await readCover(t); } catch (e) { failed = true; console.warn('portada', e); }
+  let u = '', ratio = 1, failed = false;
+  try { ({ u, ratio } = await readCover(t)); } catch (e) { failed = true; console.warn('portada', e); }
   // Sin portada propia el reproductor muestra el logo; sus colores (negro y morado) no son los de la
   // canción, así que la paleta sale de la firma de la canción y no del logo.
   const big = u || await getPlayerLogoURL();
@@ -1524,8 +1536,7 @@ async function paintTrackCover(t, attempt = 0) {
   if (!failed || !attempt) {
     paintCover($('.mini-cover', mini), t, u);
     paintCover($('.p-cover', player), t, big);
-    wallFrame.setCover(big);
-    $('.p-bg', player).style.backgroundImage = big ? `url("${big}")` : `linear-gradient(hsl(${hue(t.album || t.artist || t.title)} 40% 30%),transparent)`;
+    wallFrame.show(t, big, ratio, `linear-gradient(hsl(${hue(t.album || t.artist || t.title)} 40% 30%),transparent)`);
     applyTrackAtmosphere(t, big, { paletteFromCover: !!u });
     if (S.tab === 'discovery' && constScene?.song !== t.id && !view.querySelector('input:focus')) render(true);
   }
@@ -1562,7 +1573,6 @@ function updateUI() {
   if (playErr && playErr.trackId !== t.id) clearPlayError();
   if (mini.dataset.id !== t.id) {
     mini.dataset.id = t.id;
-    wallFrame.setTrack(t);
     if (!swatchBar.hidden) setSwatchBar(true);
     ensureWave(t);
     pulseReader.set(PULSES.get(t.id)); // pulso ya conocido de esta canción (o ninguno hasta analizarla)
@@ -1650,7 +1660,7 @@ setInterval(() => {
 
 function openPlayer() {
   if (!cur()) return; player.scrollTop = 0; $('.p-main', player).scrollTop = 0; player.inert = false; player.classList.add('open'); player.setAttribute('aria-hidden', 'false'); tick(); stageVis.setOpen(true); ribbon.setOpen(true); coverFx.setOpen(true); fps.sync();
-  requestAnimationFrame(syncStageOrigin); setTimeout(syncStageOrigin, 480); // tras la transición de entrada
+  relayoutStage();
   player.classList.toggle('stage-live', stageVis.running);
 
 }
