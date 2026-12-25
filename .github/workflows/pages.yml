@@ -3,10 +3,11 @@ on:
   push: { branches: [main] }
   pull_request:
   workflow_dispatch:
-permissions: { contents: read, pages: write, id-token: write }
+permissions: { contents: read }
 concurrency: { group: pages, cancel-in-progress: false }
 jobs:
   test:
+    permissions: { contents: read }
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -19,6 +20,7 @@ jobs:
       - run: npm ci --ignore-scripts && node --test *.test.mjs
         working-directory: prototype/isychat
   browser:
+    permissions: { contents: read }
     # Playwright 1.57's Linux system dependencies are defined for Ubuntu 24.04.
     # Avoid silently switching OS images when ubuntu-latest changes.
     runs-on: ubuntu-24.04
@@ -43,6 +45,7 @@ jobs:
     # pero sin GPU en GitHub Actions fallan al azar, así que no frenan la publicación.
     if: github.ref == 'refs/heads/main'
     needs: [test]
+    permissions: { contents: read, pages: write, id-token: write }
     runs-on: ubuntu-latest
     environment: { name: github-pages, url: '${{ steps.d.outputs.page_url }}' }
     steps:
