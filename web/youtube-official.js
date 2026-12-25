@@ -253,6 +253,10 @@ export function createPlayer({ loadApi, container, onState = null, onError = nul
         return null;
       }
     },
+    duration() {
+      if (destroyed || !player) return null;
+      try { const d = player.getDuration?.(); return Number.isFinite(d) ? d : null; } catch { return null; }
+    },
     destroy() {
       destroyed = true;
       ready = false;

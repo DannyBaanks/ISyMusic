@@ -6,7 +6,6 @@
 import {
   IFRAME_API_SRC, parseVideoId, toTrack, createDataApi, createPlayer, officialUrl, isChannelId,
 } from './youtube-official.js';
-import { youtubePlaybackState } from './youtube-library.js';
 
 /** Loguito de YouTube para marcar en la biblioteca lo que solo suena en línea. */
 export const YT_LOGO = '<svg class="yt-logo" viewBox="0 0 28 20" aria-hidden="true"><rect width="28" height="20" rx="5" fill="#f03"/><path d="M11 5.5v9l8-4.5z" fill="#fff"/></svg>';
@@ -136,11 +135,9 @@ export function createYoutubeUI({ onBeforePlay = () => {}, onRender = () => {}, 
     lastPositionSec: 0,
     reconcileReason: null,
     channel: null,          // { id, title, description, thumbnail, officialUrl, loading, error, items }
-    saved: [],              // referencias guardadas en la biblioteca (solo en línea)
   };
-  const isSaved = (videoId) => state.saved.some((t) => t.videoId === videoId);
-  async function refreshSaved() { if (library) state.saved = await library.list().catch(() => state.saved); }
-  refreshSaved().then(() => onRender());
+  // library: { has(videoId), save(track), remove(videoId) }; las guardadas viven en la biblioteca de siempre.
+  const isSaved = (videoId) => !!library?.has(videoId);
   let player = null;
   let searchCtrl = null;
   let channelCtrl = null;
@@ -248,7 +245,6 @@ export function createYoutubeUI({ onBeforePlay = () => {}, onRender = () => {}, 
 
   function selectTrack(videoId) {
     const found = state.items.find((t) => t.videoId === videoId)
-      || state.saved.find((t) => t.videoId === videoId)
       || state.channel?.items?.find((t) => t.videoId === videoId)
       || (state.selected?.videoId === videoId ? state.selected : null);
     if (!found) return;
@@ -260,9 +256,8 @@ export function createYoutubeUI({ onBeforePlay = () => {}, onRender = () => {}, 
 
   async function startPlayback(mountEl, { resumeAt = 0 } = {}) {
     if (!state.selected) return;
-    const gate = youtubePlaybackState(typeof navigator === 'undefined' ? true : navigator.onLine);
-    if (!gate.ok) {
-      state.playerError = { code: gate.code, message: gate.message };
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      state.playerError = { code: 'OFFLINE', message: 'YouTube necesita internet. Lo guardado en la app sí suena.' };
       diag?.record('yt_cmd', { command: 'play', source: 'youtube_official', errorCode: 'OFFLINE', fallbackReason: 'offline' });
       onRender(); return;
     }
@@ -572,14 +567,12 @@ export function createYoutubeUI({ onBeforePlay = () => {}, onRender = () => {}, 
             ? `<button type="button" class="btn ghost" data-yt="unsave">Quitar de la biblioteca</button>`
             : `<button type="button" class="btn ghost" data-yt="save">Guardar en la biblioteca</button>`) : ''}
         </div>
-        <p class="sub">Guardada solo como referencia: suena con el reproductor de YouTube y con internet, sin descargarse. El ecualizador de ISyMusic no le hace efecto; solo a tu música guardada.</p>
+        ${library ? `<p class="sub">En tu biblioteca queda junto a tus canciones y suena solo con internet y con el video a la vista. No se descarga, y el ecualizador no le hace efecto.</p>` : ''}
       </section>`;
     }
 
-    const savedHtml = state.saved.length
-      ? `<h3>Guardadas de YouTube · solo con conexión</h3><div class="rows">${state.saved.map(renderRow).join('')}</div>` : '';
     if (offline) {
-      return h + savedHtml + `<div class="empty"><b>Sin conexión</b>Las canciones de YouTube necesitan internet: no están descargadas. Cambia a «Local» para escuchar tu biblioteca sin conexión.</div>`;
+      return h + `<div class="empty"><b>Sin conexión</b>Las canciones de YouTube necesitan internet: no están descargadas. Cambia a «Local» para escuchar tu biblioteca sin conexión.</div>`;
     }
     if (state.loading) {
       return h + `<div class="empty"><b>Buscando en YouTube…</b>Consultando la API oficial.</div>`;
@@ -588,9 +581,8 @@ export function createYoutubeUI({ onBeforePlay = () => {}, onRender = () => {}, 
       return h + `<div class="empty" role="alert"><b>No se pudo completar</b>${esc(state.error.message)}<div class="yt-actions" style="justify-content:center">${state.error.code === 'NO_KEY' ? `<button type="button" class="btn" data-yt="goSettings">Configurar clave en Ajustes</button>` : `<button type="button" class="btn" data-yt="retry">Reintentar</button>`}</div></div>`;
     }
     if (state.items.length) {
-      return h + savedHtml + `<h3>Resultados en YouTube</h3><div class="rows">${state.items.map(renderRow).join('')}</div>`;
+      return h + `<h3>Resultados en YouTube</h3><div class="rows">${state.items.map(renderRow).join('')}</div>`;
     }
-    if (savedHtml) return h + savedHtml;
     return h + `<div class="empty"><b>YouTube oficial</b>${api.available
       ? 'Escribe para buscar canciones o pega un enlace de YouTube.'
       : 'Pega un enlace o ID de YouTube para reproducirlo aquí, o añade tu clave de YouTube Data API en Ajustes para buscar por texto.'}</div>`;
@@ -598,11 +590,11 @@ export function createYoutubeUI({ onBeforePlay = () => {}, onRender = () => {}, 
 
   function renderRow(t) {
     const active = state.selected?.videoId === t.videoId;
-    return `<button type="button" class="row${active ? ' cur' : ''}" data-yt="select" data-vid="${esc(t.videoId)}">
+    return `<div class="yt-row"><button type="button" class="row${active ? ' cur' : ''}" data-yt="select" data-vid="${esc(t.videoId)}">
       <div class="cover">${t.artworkUrl ? `<img src="${esc(t.artworkUrl)}" alt="" loading="lazy">` : ''}</div>
-      <div class="tx"><b>${esc(t.title)}</b><span>${YT_LOGO} ${esc(t.channel?.title || 'YouTube')}${isSaved(t.videoId) ? ' · guardada, solo en línea' : ''}</span></div>
+      <div class="tx"><b>${esc(t.title)}</b><span>${YT_LOGO} ${esc(t.channel?.title || 'YouTube')}${isSaved(t.videoId) ? ' · en tu biblioteca' : ''}</span></div>
       ${t.duration ? `<span class="dur">${fmtDur(t.duration)}</span>` : ''}
-    </button>`;
+    </button>${library ? `<button type="button" class="ic" data-yt="save" data-vid="${esc(t.videoId)}" aria-label="${isSaved(t.videoId) ? 'En tu biblioteca: ' : 'Guardar en la biblioteca: '}${esc(t.title)}"${isSaved(t.videoId) ? ' disabled' : ''}><svg viewBox="0 0 24 24"><path d="${isSaved(t.videoId) ? 'm5 12 4 4 10-10' : 'M12 5v14M5 12h14'}"/></svg></button>` : ''}</div>`;
   }
 
   function renderSettingsGroup() {
@@ -641,12 +633,14 @@ export function createYoutubeUI({ onBeforePlay = () => {}, onRender = () => {}, 
     if (!el) return false;
     const act = el.dataset.yt;
     if (act === 'select') { selectTrack(el.dataset.vid); return true; }
-    if (act === 'save' && library && state.selected) {
-      library.save(state.selected).then(async (ref) => { await refreshSaved(); onToast(ref ? 'Guardada en tu biblioteca · solo con conexión' : 'No se pudo guardar'); onRender(); });
+    if (act === 'save' && library) {
+      const vid = el.dataset.vid || state.selected?.videoId;
+      const t = [state.selected, ...state.items, ...(state.channel?.items || [])].find((x) => x?.videoId === vid);
+      if (t) library.save(t).then((ok) => { onToast(ok ? 'En tu biblioteca · suena solo con internet' : 'No se pudo guardar'); onRender(); });
       return true;
     }
     if (act === 'unsave' && library && state.selected) {
-      library.remove(state.selected.videoId).then(async () => { await refreshSaved(); onToast('Quitada de la biblioteca'); onRender(); });
+      library.remove(state.selected.videoId).then(() => { onToast('Quitada de tu biblioteca'); onRender(); });
       return true;
     }
     if (act === 'play') { startPlayback(); return true; }
@@ -697,7 +691,8 @@ export function createYoutubeUI({ onBeforePlay = () => {}, onRender = () => {}, 
     renderPanel,
     renderSettingsGroup,
     handleClick,
-    refreshSaved,
+    /** Fichas al día para las guardadas: { videoId → ficha }; las que YouTube ya no tiene no vienen. */
+    async refreshMeta(ids) { return api.available ? new Map((await api.videos(ids)).map((t) => [t.videoId, t])) : null; },
     isSaved,
   };
 }

@@ -1,74 +1,95 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createYoutubeLibrary, toSavedReference, youtubePlaybackState, YT_LIBRARY_KEY } from '../web/youtube-library.js';
+import { toSavedReference, refreshed, remoteURL, isYouTube, officialThumb, YT_STORAGE } from '../web/youtube-library.js';
+import { MediaRouter, stageRect } from '../web/media-router.js';
+import { createLoader, classify, explain } from '../web/playback.js';
 import { parseVideoId, toTrack } from '../web/youtube-official.js';
 import { createYoutubeUI } from '../web/youtube-ui.js';
 
-const memdb = () => { const m = new Map(); return { get: async (s, k) => structuredClone(m.get(k)), put: async (s, v, k) => { m.set(k, structuredClone(v)); }, m }; };
-const track = toTrack({ videoId: 'dQw4w9WgXcQ', title: 'Canción', channelTitle: 'Canal', channelId: 'UC' + 'a'.repeat(22),
-  thumbnails: { high: { url: 'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg' } }, durationSec: 213 });
+const ID = 'dQw4w9WgXcQ';
+const found = toTrack({ videoId: ID, title: 'Canción', channelTitle: 'Zoé - Topic', channelId: 'UC' + 'a'.repeat(22),
+  thumbnails: { high: { url: `https://i.ytimg.com/vi/${ID}/hqdefault.jpg` } }, durationSec: 213 });
 
-test('guardar deja solo la referencia en línea: sin archivo, con logo de origen y miniatura oficial', async () => {
-  const db = memdb(), lib = createYoutubeLibrary(db);
-  const ref = await lib.save({ ...track, audio: 'no debe guardarse', blob: 123 });
-  assert.equal(ref.onlineOnly, true); assert.equal(ref.storage, null);
-  assert.equal(ref.id, 'youtube_official:dQw4w9WgXcQ');
-  assert.equal(ref.artworkUrl, 'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg');
-  const stored = db.m.get(YT_LIBRARY_KEY);
-  assert.equal(stored.length, 1); assert.ok(!('audio' in stored[0]) && !('blob' in stored[0]));
-  assert.deepEqual((await lib.list()).map((t) => t.videoId), ['dQw4w9WgXcQ']);
-  assert.equal(await lib.has('dQw4w9WgXcQ'), true);
+test('guardar deja solo la referencia: sin archivo, miniatura oficial y artista limpio', () => {
+  const t = toSavedReference({ ...found, audio: 'no', blob: 1 });
+  assert.equal(t.id, 'youtube_official:' + ID); assert.equal(t.storage, YT_STORAGE); assert.ok(t.onlineOnly && isYouTube(t));
+  assert.equal(t.artist, 'Zoé'); assert.equal(t.size, 0); assert.ok(!('audio' in t) && !('blob' in t));
+  assert.equal(remoteURL(t), 'isyyt:' + ID); assert.equal(remoteURL({ id: 'x', storage: 'opfs' }), null);
+  assert.equal(toSavedReference({ videoId: 'no-es-id' }), null);
+  assert.equal(toSavedReference({ canonicalUrl: `https://evil.example/watch?v=${ID}` }), null);
 });
-
-test('guardar dos veces no duplica; borrar quita solo esa; ids inválidos no entran', async () => {
-  const lib = createYoutubeLibrary(memdb());
-  await lib.save(track); await lib.save({ ...track, title: 'Otro título' });
-  assert.equal((await lib.list()).length, 1);
-  assert.equal((await lib.list())[0].title, 'Otro título');
-  assert.equal(await lib.save({ videoId: 'no-es-id' }), null);
-  assert.equal(toSavedReference({ canonicalUrl: 'https://evil.example/watch?v=dQw4w9WgXcQ' }), null);
-  await lib.remove('dQw4w9WgXcQ');
-  assert.deepEqual(await lib.list(), []);
-});
-
 test('miniatura que no es de YouTube no se guarda', () => {
-  const ref = toSavedReference({ ...track, artworkUrl: 'https://ytimg.com.evil.example/x.jpg' });
-  assert.equal(ref.artworkUrl, null); assert.equal(ref.hasCover, false);
+  assert.equal(officialThumb('https://ytimg.com.evil.example/x.jpg'), null); assert.equal(officialThumb('http://i.ytimg.com/x.jpg'), null);
+  assert.equal(toSavedReference({ ...found, artworkUrl: 'https://otro.example/x.jpg' }).hasCover, false);
+});
+test('parsea enlaces de YouTube y YouTube Music', () => {
+  for (const url of [`https://www.youtube.com/watch?v=${ID}`, `https://music.youtube.com/watch?v=${ID}&list=RDAMVM${ID}`, `https://youtu.be/${ID}?t=3`, `https://www.youtube.com/shorts/${ID}`]) assert.equal(parseVideoId(url), ID, url);
+});
+test('renovar la ficha conserva lo tuyo, y si YouTube ya no la tiene queda marcada', () => {
+  const mine = { ...toSavedReference(found, 1), fav: true, plays: 7 };
+  const next = refreshed(mine, { ...found, title: 'Nuevo título' }, 99);
+  assert.deepEqual([next.title, next.fav, next.plays, next.addedAt, next.fetchedAt], ['Nuevo título', true, 7, 1, 99]);
+  assert.equal(refreshed(mine, undefined, 99).gone, true);
+});
+test('en los resultados se guarda con un toque y se ve cuál ya está en la biblioteca', async () => {
+  const have = new Set(), ui = createYoutubeUI({ library: { has: (v) => have.has(v), save: async (t) => { have.add(t.videoId); return true; }, remove: async (v) => { have.delete(v); } } });
+  ui.state.items = [found];
+  assert.match(ui.renderPanel(), /Guardar en la biblioteca: Canción/); assert.match(ui.renderPanel(), /yt-logo/);
+  const el = { dataset: { yt: 'save', vid: ID } };
+  assert.equal(ui.handleClick({ target: { closest: () => el } }), true); await new Promise((r) => setTimeout(r));
+  assert.ok(have.has(ID)); assert.match(ui.renderPanel(), /En tu biblioteca: Canción/);
+  assert.doesNotMatch(createYoutubeUI().renderPanel(), /biblioteca:/);
 });
 
-test('parsea enlaces de YouTube y YouTube Music (video e imagen/miniatura oficial)', () => {
-  for (const url of ['https://www.youtube.com/watch?v=dQw4w9WgXcQ',
-                     'https://music.youtube.com/watch?v=dQw4w9WgXcQ&list=RDAMVMdQw4w9WgXcQ',
-                     'https://youtu.be/dQw4w9WgXcQ?t=3', 'https://www.youtube.com/shorts/dQw4w9WgXcQ'])
-    assert.equal(parseVideoId(url), 'dQw4w9WgXcQ', url);
-});
+// ---------- reproductor ----------
+class Inner extends EventTarget {
+  src = ''; paused = true; ended = false; duration = 100; readyState = 4; currentTime = 0; error = null; calls = [];
+  play() { this.calls.push('play'); this.paused = false; this.dispatchEvent(new Event('play')); return Promise.resolve(); }
+  pause() { this.calls.push('pause'); if (!this.paused) { this.paused = true; this.dispatchEvent(new Event('pause')); } }
+  removeAttribute() { this.src = ''; } load() {}
+}
+function setup({ online = true, silent = false } = {}) {
+  const inner = new Inner(), stage = { log: [], host: () => ({ isConnected: true }), show() { this.log.push('show'); }, hide() { this.log.push('hide'); }, hint(m) { if (m) this.log.push(m); } };
+  const yt = { made: 0, cmds: [], state: -1, time: 0 };
+  const loadApi = async () => ({ Player: class { constructor(el, o) { yt.made++; yt.o = o; yt.id = o.videoId; setTimeout(() => o.events.onReady()); } playVideo() { yt.cmds.push('play'); if (!silent) yt.set(1); } pauseVideo() { yt.cmds.push('pause'); yt.set(2); } seekTo(t) { yt.time = t; yt.cmds.push('seek ' + t); } getCurrentTime() { return yt.time; } getDuration() { return 213; } getPlayerState() { return yt.state; } destroy() { yt.cmds.push('destroy'); } } });
+  yt.set = (n) => { yt.state = n; yt.o.events.onStateChange({ data: n }); };
+  const media = new MediaRouter({ inner, loadApi, stage, online: () => online }), events = [];
+  for (const e of ['loadedmetadata', 'play', 'playing', 'pause', 'ended', 'error']) media.addEventListener(e, () => events.push(e));
+  return { inner, stage, yt, media, events, loader: createLoader({ media, remote: remoteURL, readFile: async () => new Blob(['x']), createURL: () => 'blob:' + Math.random(), revokeURL() {} }) };
+}
+const saved = toSavedReference(found), local = { id: 'l', storage: 'opfs', title: 'L' };
 
-test('sin conexión no se reproduce y se dice claro; con conexión sí', () => {
-  const off = youtubePlaybackState(false);
-  assert.equal(off.ok, false); assert.equal(off.code, 'OFFLINE');
-  assert.match(off.message, /necesita conexión/); assert.match(off.message, /no está descargada/);
-  assert.deepEqual(youtubePlaybackState(true), { ok: true });
+test('una canción de YouTube suena en su reproductor visible y la local se calla', async () => {
+  const t = setup(); await t.loader.load(local); assert.equal(t.media.source, 'library'); t.events.length = 0;
+  const r = await t.loader.load(saved);
+  assert.equal(r.status, 'ok'); assert.equal(t.media.source, 'youtube'); assert.equal(t.yt.id, ID); assert.ok(t.inner.paused && !t.inner.src);
+  assert.deepEqual(t.stage.log, ['show']); assert.deepEqual(t.events, ['pause', 'loadedmetadata', 'play', 'playing']);
+  assert.equal(t.media.duration, 213); assert.equal(t.media.paused, false); assert.ok(t.loader.owns(saved.id));
+  t.media.pause(); assert.equal(t.media.paused, true); assert.equal(t.events.at(-1), 'pause');
+  t.media.currentTime = 40; assert.equal(t.media.currentTime, 40);
+  await t.loader.load(local); assert.equal(t.media.source, 'library'); assert.equal(t.stage.log.at(-1), 'hide'); assert.equal(t.yt.cmds.at(-1), 'destroy');
 });
-
-test('la biblioteca guardada se ve con su logo y, sin conexión, avisa que necesita internet', async () => {
-  const lib = createYoutubeLibrary(memdb());
-  await lib.save(track);
-  const ui = createYoutubeUI({ library: lib });
-  await ui.refreshSaved();
-  let html = ui.renderPanel();
-  assert.match(html, /Guardadas de YouTube · solo con conexión/);
-  assert.match(html, /yt-logo/); assert.match(html, /guardada, solo en línea/);
-  const real = globalThis.navigator;
-  Object.defineProperty(globalThis, 'navigator', { value: { onLine: false }, configurable: true });
-  try {
-    html = ui.renderPanel();
-    assert.match(html, /Guardadas de YouTube/);           // la ficha sigue visible
-    assert.match(html, /necesitan internet: no están descargadas/);
-    ui.selectTrack('dQw4w9WgXcQ');
-    await ui.startPlayback();                              // no monta reproductor sin conexión
-    assert.equal(ui.state.playing, false);
-    assert.equal(ui.state.playerError.code, 'OFFLINE');
-    assert.match(ui.renderPanel(), /Quitar de la biblioteca/);
-    assert.match(ui.renderPanel(), /ecualizador de ISyMusic no le hace efecto/);
-  } finally { Object.defineProperty(globalThis, 'navigator', { value: real, configurable: true }); }
+test('al terminar avisa una vez, para que siga la cola', async () => {
+  const t = setup(); await t.loader.load(saved); t.events.length = 0; t.yt.set(0); t.yt.set(0);
+  assert.deepEqual(t.events, ['pause', 'ended']); t.media.removeAttribute('src');
+});
+test('sin internet no monta nada y lo explica', async () => {
+  const t = setup({ online: false }), r = await t.loader.load(saved);
+  assert.equal(r.status, 'error'); assert.equal(r.code, 'OFFLINE'); assert.equal(t.yt.made, 0); assert.match(explain('OFFLINE').detail, /YouTube/);
+});
+test('un video que no se deja ver aquí se explica y ofrece abrirlo en YouTube', async () => {
+  const t = setup({ silent: true }), p = t.loader.load(saved); await new Promise((r) => setTimeout(r, 10));
+  t.yt.o.events.onError({ data: 150 }); const r = await p;
+  assert.equal(r.code, 'YOUTUBE'); assert.equal(classify({ mediaError: t.media.error }), 'YOUTUBE'); assert.ok(explain('YOUTUBE').actions.includes('youtube')); t.media.removeAttribute('src');
+});
+test('cambiar de canción mientras carga YouTube no deja nada sonando', async () => {
+  const t = setup({ silent: true }), a = t.loader.load(saved); await new Promise((r) => setTimeout(r, 5));
+  const b = t.loader.load(local); assert.equal((await b).status, 'ok'); assert.equal((await a).status, 'stale'); assert.equal(t.media.source, 'library');
+});
+test('el video nunca mide menos de 200×200 ni se sale de la pantalla', () => {
+  const view = { width: 390, height: 844 }, art = { left: 25, top: 120, width: 340, height: 340 };
+  for (const o of [{ art }, { art, cover: true }, { art: null, bottom: 150 }, { art: { ...art, width: 0, height: 0 } }, { art: null, bottom: 60, view: { width: 700, height: 320 } }]) {
+    const v = o.view || view, r = stageRect({ view, ...o });
+    assert.ok(r.width >= 200 && r.height >= 200 && r.left >= 0 && r.top >= 0 && r.left + r.width <= v.width && r.top + r.height <= v.height, JSON.stringify(r));
+  }
 });

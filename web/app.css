@@ -1130,3 +1130,18 @@ body.in-chat:has(#music-chat.typing) #view{bottom:0}
 #music-chat .changes dt{flex:0 0 92px;color:var(--tx2)}
 #music-chat .changes dd{margin:0;min-width:0}
 #music-chat .changes ins{color:var(--ok);text-decoration:none;font-weight:560}
+
+/* YouTube en la biblioteca: su logo, apagada sin internet, y el video siempre a la vista (mínimo 200×200, sin nada encima) */
+.row.off{opacity:.45}
+.row .yt-logo,#player .a .yt-logo{width:17px;height:12px;vertical-align:-1.5px;margin-right:2px}
+.yt-row{display:flex;align-items:center}.yt-row .row{flex:1;min-width:0}
+a.mi{text-decoration:none;color:inherit}a.mi .yt-logo{width:22px;height:16px}
+#yt-stage{position:fixed;z-index:45;overflow:hidden;background:#000;border-radius:14px;box-shadow:0 14px 40px rgba(0,0,0,.6)}
+#yt-stage[hidden]{display:none}
+#yt-stage[data-place=dock]{z-index:22}
+#player.open~#yt-stage[data-place=dock]{z-index:45}
+.yt-slot,.yt-slot iframe{width:100%;height:100%;border:0;display:block}
+.yt-switch{display:none;align-items:center;padding:3px;border-radius:20px;background:color-mix(in srgb,var(--bg) 60%,transparent)}
+#player.yt-song .yt-switch{display:flex}
+.yt-switch button{min-height:32px;padding:0 13px;border-radius:16px;font-size:13px;font-weight:600;color:var(--tx2)}
+.yt-switch button[aria-pressed=true]{background:var(--bg3);color:var(--tx)}
