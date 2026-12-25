@@ -94,6 +94,22 @@ Abre **Ajustes** y busca una palabra como «QR», «espacio», «portadas» o «
 
 Si una tarjeta de ChatGPT te indica que falta un permiso, sigue la ruta en el dispositivo donde está tu música. El botón abre el ajuste en el navegador actual. Si tienes ISyMusic instalada en el iPhone, haz el cambio en esa app. Después déjala en pantalla y pulsa **Actualizar** en la tarjeta. Abrir el enlace por sí solo conserva tus permisos.
 
+## Lo que solo hace la app instalada
+
+La app de iPhone (carpeta `native/`) abre esta misma página, pero la música suena en el audio del iPhone. En Safari o como PWA nada de esto aparece.
+
+- **Ecualizador:** en **Ajustes → Reproducción** o en el menú del reproductor. Sigue puesto con la pantalla bloqueada. No alcanza a YouTube ni a formatos que iOS no abre fuera de la página, como OGG.
+- **Vibración con el bombo:** en **Ajustes → Reproducción**, apagada de fábrica.
+- **Otros modelos en el chat:** toca **Usar otro modelo** y agrega cualquiera compatible con OpenAI. La clave se escribe en una pantalla del iPhone y se queda en su llavero. El modelo puede buscar en tu biblioteca, poner música, leer páginas y guardar notas. Si quiere abrir un sitio que no nombraste, te enseña la dirección y espera tu permiso.
+
+Los efectos separan el bombo, la caja, los platillos, la voz y el bajo de cada canción, también en la PWA. Es un cálculo aproximado: falla más con distorsión fuerte o con bajos muy percusivos.
+
+## Guardar canciones de YouTube
+
+En **Buscar → YouTube** busca o pega un enlace de YouTube o YouTube Music y toca **+**. La canción entra a tu biblioteca con su logo de YouTube y sirve en la cola, los favoritos y las playlists. Solo se guarda la referencia, así que necesita internet: sin conexión se ve apagada y la cola la salta.
+
+Suena en el reproductor oficial, con su video siempre a la vista. Con el reproductor abierto eliges **Video** o **Portada**. YouTube no permite que otras apps lo toquen en segundo plano, y por eso se pausa al salir.
+
 ## Sincronizar con tu PC por Tailscale
 
 Esta opción requiere el servicio privado de ISyMCP en tu PC. La app funciona sin él. Abre **Ajustes → Mis dispositivos** en la misma PWA en la que importaste tu música. Otra dirección puede tener otra biblioteca.
