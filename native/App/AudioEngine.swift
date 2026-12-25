@@ -25,6 +25,8 @@ final class AudioEngine {
 
     private let engine = AVAudioEngine()
     private let node = AVAudioPlayerNode()
+    /// Recibe cualquier formato y lo entrega siempre igual: el ecualizador y el limitador nunca se vuelven a conectar.
+    private let intake = AVAudioMixerNode()
     private let eq = AVAudioUnitEQ(numberOfBands: EqualizerSettings.bands.count)
     private let limiter = AVAudioUnitEffect(audioComponentDescription: AudioComponentDescription(
         componentType: kAudioUnitType_Effect, componentSubType: kAudioUnitSubType_PeakLimiter,
@@ -53,6 +55,7 @@ final class AudioEngine {
 
     init() {
         engine.attach(node)
+        engine.attach(intake)
         engine.attach(eq)
         engine.attach(limiter)
         for (band, hz) in zip(eq.bands, EqualizerSettings.bands) {
@@ -62,6 +65,7 @@ final class AudioEngine {
             band.gain = 0
             band.bypass = false
         }
+        wire()
         apply(settings)
         observe()
         configureCommands()
@@ -82,7 +86,8 @@ final class AudioEngine {
 
     func setWindow(_ next: PlayWindow) {
         window = next
-        store.trim(keeping: next.items.map(\.id))
+        let near = next.items.dropFirst(max(0, next.index)).filter { !$0.external }.prefix(4)
+        store.trim(keeping: next.items.map(\.id), near: near.map(\.id))
         // La que suena conserva su sonido; solo cambia su lugar en la cola.
         if let current = window.current, current.id == item?.id { item = current }
         guard segments.count > 1 else { return }
@@ -135,6 +140,7 @@ final class AudioEngine {
             wantsPlay = false
             throw BridgeError("iOS no dejó iniciar el audio", code: "SESSION")
         }
+        guard engine.isRunning else { halt(); wantsPlay = false; throw BridgeError("iOS no dejó iniciar el audio", code: "SESSION") }
         node.play()
         wantsPlay = true
         ownsNowPlaying = true
@@ -186,12 +192,21 @@ final class AudioEngine {
 
     // MARK: - Programar
 
+    /// La parte fija del camino. Se conecta una vez (y otra si iOS reinicia el audio).
+    private func wire() {
+        engine.stop()
+        let fixed = AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 2)
+        engine.connect(intake, to: eq, format: fixed)
+        engine.connect(eq, to: limiter, format: fixed)
+        engine.connect(limiter, to: engine.mainMixerNode, format: fixed)
+        format = nil
+    }
+
     private func connect(_ next: AVAudioFormat) {
         guard format != next else { return }
-        if engine.isRunning { engine.stop() }
-        engine.connect(node, to: eq, format: next)
-        engine.connect(eq, to: limiter, format: next)
-        engine.connect(limiter, to: engine.mainMixerNode, format: next)
+        // También en pausa: `pause()` deja el motor preparado, y cambiar ahí el formato cierra la app.
+        engine.stop()
+        engine.connect(node, to: intake, format: next)
         format = next
     }
 
@@ -456,8 +471,8 @@ final class AudioEngine {
             do { try me.start() } catch { me.report() }
         }
         on(AVAudioSession.mediaServicesWereResetNotification) { me, _ in
-            me.format = nil
             me.halt()
+            me.wire()
             me.wantsPlay = false
             me.report()
         }
