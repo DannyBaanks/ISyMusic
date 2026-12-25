@@ -113,7 +113,9 @@ export async function openGiro(browser, app, dir, { context = {}, quality = 'dyn
     wait: (ms) => page.waitForTimeout(ms),
     env: (id) => page.evaluate((e) => document.querySelector(`[data-vis-env=${e}]`).click(), id),
     full: (on) => page.evaluate((want) => { const p = document.querySelector('#player'); if (p.classList.contains('immersive') !== want) p.querySelector('[data-act=immersive]').click(); }, on),
-    turn: async (landscape) => { await page.setViewportSize(landscape ? L : P); await page.evaluate(() => window.dispatchEvent(new Event('orientationchange'))); },
+    // Lo que se mide es lo pintado: sin un cuadro nuevo los observadores todavía no corren. En CI, con la
+    // máquina cargada, medio segundo puede pasar sin ninguno y se medía el dibujo de antes del giro.
+    turn: async (landscape) => { await page.setViewportSize(landscape ? L : P); await page.evaluate(() => new Promise((done) => { window.dispatchEvent(new Event('orientationchange')); requestAnimationFrame(() => requestAnimationFrame(done)); })); },
     press: (act) => page.evaluate((a) => document.querySelector(`#player .controls [data-act=${a}]`).click(), act),
     title: () => page.evaluate(() => ISyMusicDebug.loaded().title),
     async song(title) {
