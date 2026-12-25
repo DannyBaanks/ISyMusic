@@ -8,6 +8,7 @@ import { testParser, testCards, testPendingScroll, testChatAlbum, testShufflePla
 import { testRegressions } from './regressions.mjs';
 import { testQueueEdit } from './queue-edit.mjs';
 import { testCovers } from './covers.mjs';
+import { testGiro } from './giro.mjs';
 import { testDelivery } from './delivery.mjs';
 import { testChatTop } from './chat-top.mjs';
 import { createRequire } from 'node:module';
@@ -113,6 +114,7 @@ try {
   await testRegressions(browser, APP, join(tmp, 'regresiones'), check);
   await testQueueEdit(browser, APP, join(tmp, 'cola'), check, OUT);
   await testCovers(browser, APP, join(tmp, 'portadas'), check);
+  await testGiro(browser, APP, join(tmp, 'giro'), check);
   await testDelivery(browser, APP, join(tmp, 'entrega'), check);
   await testChatTop(browser, APP, join(tmp, 'chat'), check);
   const qrPage = await ctx.newPage();

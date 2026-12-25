@@ -836,10 +836,18 @@ export function createStageVisualizer({
       fieldDirty = true;
       if (canRun()) drawFrame(now(), true); else still();
     },
-    /** Centro de la portada sobre el lienzo, normalizado 0..1 (y hacia abajo). */
+    /**
+     * Centro de la portada sobre el lienzo, normalizado 0..1 (y hacia abajo). Si salta (giro, pantalla
+     * completa), lo dibujado alrededor del centro anterior sobra: se borran toques, golpes y rastros.
+     */
     setOrigin(x, y) {
       if (!Number.isFinite(x) || !Number.isFinite(y)) return;
-      origin = [Math.max(0, Math.min(1, x)), Math.max(0, Math.min(1, y))];
+      const next = [Math.max(0, Math.min(1, x)), Math.max(0, Math.min(1, y))];
+      const jump = Math.hypot(next[0] - origin[0], next[1] - origin[1]);
+      origin = next;
+      if (jump < 0.012) return;
+      taps.length = 0; beatTaps.length = 0; engine2d.reset();
+      if (canRun()) drawFrame(now(), true); else still();
     },
     setOpen(isOpen) { open = !!isOpen; sync(); },
     setVisible(isVisible) { visible = !!isVisible; sync(); },

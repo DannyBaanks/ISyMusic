@@ -624,7 +624,10 @@ body.c3d-lock #tabs,body.c3d-lock #mini{visibility:hidden}
 .p-art.fx-on .p-monolith-halo{opacity:0}
 /* Ambiente Portada: la carátula es el fondo de pantalla (nítida, sin recuadro), con un vaivén lento
    que late con el bombo y oscurecida abajo para que el texto y los controles se lean. */
-#player[data-env="cover_wall"] .p-bg{inset:0;filter:none;opacity:1;background-size:var(--wall-size,cover);background-position:var(--wall-pos,50% 30%);background-repeat:no-repeat;animation:p-wall-drift 38s ease-in-out infinite alternate;scale:calc(1.06 + var(--vis-pulse,0) * .025);transition:background-image .5s,scale .12s ease-out,background-size .25s ease-out,background-position .25s ease-out;will-change:transform}
+#player[data-env="cover_wall"] .p-bg{inset:0;filter:none;opacity:1;background-size:var(--wall-size,cover);background-position:var(--wall-pos,50% 30%);background-repeat:no-repeat;animation:p-wall-drift 38s ease-in-out infinite alternate;scale:calc(1.06 + var(--vis-pulse,0) * .025);transition:background-image .5s,scale .12s ease-out;will-change:transform}
+/* El fundido usa una sola medida para las dos imágenes: si la nueva tiene otra proporción u otro encuadre, la
+   anterior se deforma encima. Entonces se cambia de golpe. */
+#player .p-bg.cut{transition:none!important}
 #player[data-env="cover_wall"] .p-stage-vignette{background:linear-gradient(180deg,rgba(0,0,0,.38) 0,transparent 16%,transparent 40%,color-mix(in srgb,var(--bg) 55%,transparent) 58%,color-mix(in srgb,var(--bg) 88%,transparent) 74%,var(--bg) 100%);opacity:1}
 #player[data-env="cover_wall"] .p-art .p-cover,#player[data-env="cover_wall"] .p-monolith-halo{opacity:0;box-shadow:none}
 
