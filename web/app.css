@@ -1148,3 +1148,4 @@ a.mi{text-decoration:none;color:inherit}a.mi .yt-logo{width:22px;height:16px}
 #player.yt-song .yt-switch{display:flex}
 .yt-switch button{min-height:32px;padding:0 13px;border-radius:16px;font-size:13px;font-weight:600;color:var(--tx2)}
 .yt-switch button[aria-pressed=true]{background:var(--bg3);color:var(--tx)}
+body:has(#yt-stage[data-place=dock]:not([hidden])) #view{padding-bottom:calc(400px + env(safe-area-inset-bottom))}

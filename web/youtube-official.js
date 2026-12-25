@@ -164,8 +164,9 @@ export function createPlayer({ loadApi, container, onState = null, onError = nul
 
   const isAttached = () => {
     if (destroyed || !container) return false;
-    if (typeof container.isConnected === 'boolean' && !container.isConnected) return false;
-    return true;
+    // La API de YouTube quita el contenedor y pone su iframe en ese lugar: ya creado, manda el iframe.
+    const el = player?.getIframe?.() || container;
+    return !(typeof el.isConnected === 'boolean' && !el.isConnected);
   };
 
   return {

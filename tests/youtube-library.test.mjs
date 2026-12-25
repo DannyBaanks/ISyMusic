@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { toSavedReference, refreshed, remoteURL, isYouTube, officialThumb, YT_STORAGE } from '../web/youtube-library.js';
 import { MediaRouter, stageRect } from '../web/media-router.js';
 import { createLoader, classify, explain } from '../web/playback.js';
-import { parseVideoId, toTrack } from '../web/youtube-official.js';
+import { createPlayer, parseVideoId, toTrack } from '../web/youtube-official.js';
 import { createYoutubeUI } from '../web/youtube-ui.js';
 
 const ID = 'dQw4w9WgXcQ';
@@ -68,6 +68,13 @@ test('una canción de YouTube suena en su reproductor visible y la local se call
   t.media.pause(); assert.equal(t.media.paused, true); assert.equal(t.events.at(-1), 'pause');
   t.media.currentTime = 40; assert.equal(t.media.currentTime, 40);
   await t.loader.load(local); assert.equal(t.media.source, 'library'); assert.equal(t.stage.log.at(-1), 'hide'); assert.equal(t.yt.cmds.at(-1), 'destroy');
+});
+test('sigue mandando aunque YouTube cambie el contenedor por su iframe', async () => {
+  const box = { isConnected: true }, frame = { isConnected: true }, cmds = [];
+  const p = createPlayer({ container: box, loadApi: async () => ({ Player: class { constructor(el, o) { box.isConnected = false; setTimeout(() => o.events.onReady()); } getIframe() { return frame; } playVideo() { cmds.push('play'); } destroy() {} } }) });
+  await p.load(ID); await new Promise((r) => setTimeout(r, 5));
+  assert.equal(p.play().ok, true); assert.deepEqual(cmds, ['play']);
+  frame.isConnected = false; assert.equal(p.play().ok, false);
 });
 test('al terminar avisa una vez, para que siga la cola', async () => {
   const t = setup(); await t.loader.load(saved); t.events.length = 0; t.yt.set(0); t.yt.set(0);

@@ -248,7 +248,7 @@ export class NativeAudio extends EventTarget {
         await this.#native.call('audio.put', { id: track.id, ext, size: file.size, offset, data });
       }
     } finally { if (first && this.#wanted === track.id) this.#wanted = null; }
-    this.#cover(track).then(async (c) => { if (c && c.size < 3_000_000) await this.#native.call('audio.cover', { id: track.id, data: await toBase64(c) }); }).catch(() => {});
+    Promise.resolve(track).then(this.#cover).then(async (c) => { if (c && c.size < 3_000_000) await this.#native.call('audio.cover', { id: track.id, data: await toBase64(c) }); }).catch(() => {});
     return file.size;
   }
 

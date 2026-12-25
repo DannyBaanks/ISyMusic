@@ -984,7 +984,7 @@ async function loadTrack(t, autoplay = true, at = 0, dir = 0) {
   if (r.status === 'error') reportPlayError(t, { code: r.code, error: r.error });
   updateUI(); setMediaSession(t);
 }
-function engineText() { if (native) return audio.engine === 'native' ? `App de iPhone${EQS.on ? ' · ecualizador' : ''}` : 'HTMLAudioElement en la app (formato sin ecualizador)'; return dsp.enabled ? `Web Audio DSP (${dsp.context.state}) · ruta ${dsp.route === 'dsp' ? 'ecualizada' : 'directa'}` : 'HTMLAudioElement directo'; }
+function engineText() { if (audio.source === 'youtube') return 'Reproductor oficial de YouTube'; if (native) return audio.engine === 'native' ? `App de iPhone${EQS.on ? ' · ecualizador' : ''}` : 'HTMLAudioElement en la app (formato sin ecualizador)'; return dsp.enabled ? `Web Audio DSP (${dsp.context.state}) · ruta ${dsp.route === 'dsp' ? 'ecualizada' : 'directa'}` : 'HTMLAudioElement directo'; }
 function shortOf(b) { return !b ? '' : b.sha === 'dev' ? 'dev (sin estampar)' : (b.short || String(b.sha).slice(0, 7)); }
 function reportPlayError(t, { code, error, mediaError }) {
   if (code === 'SUPERSEDED' || code === 'AUTOPLAY_BLOCKED') return;

@@ -44,7 +44,7 @@ function fakePhone() {
   window.__YT_LOAD_API = async () => ({ Player: class {
     constructor(el, o) { this.o = o; this.t = 0; const f = document.createElement('iframe'); f.title = 'YouTube'; el.replaceWith(f); this.f = f; window.__yt = this; setTimeout(() => o.events.onReady(), 20); }
     set(n) { this.s = n; this.o.events.onStateChange({ data: n }); } playVideo() { setTimeout(() => this.set(1), 10); } pauseVideo() { this.set(2); } seekTo(t) { this.t = t; }
-    getCurrentTime() { return this.t; } getDuration() { return 200; } getPlayerState() { return this.s ?? -1; } destroy() { this.f.remove(); }
+    getIframe() { return this.f; } getCurrentTime() { return this.t; } getDuration() { return 200; } getPlayerState() { return this.s ?? -1; } destroy() { this.f.remove(); }
   } });
 }
 
@@ -143,6 +143,8 @@ export async function testNativa(browser, appURL, dir, check, out) {
     await page.evaluate(() => document.querySelector('[data-tab=library]').click()); await page.waitForSelector('.row.off:has-text("dQw4w9WgXcQ")', { state: 'attached' });
     check('YouTube: sin internet la canción se ve apagada; las guardadas no', await page.locator('.row.off').count() === 1);
     check('app: sin errores de página', !errors.length, errors.slice(0, 2).join(' | '));
-  } catch (e) { check('app nativa simulada', false, String(e).slice(0, 400)); await shot('39-nativa-fallo'); }
+  } catch (e) {
+    const seen = await page.evaluate(() => JSON.stringify({ calls: __app.calls.slice(-14).map((c) => c.m), loaded: ISyMusicDebug.loaded(), playing: __app.playing })).catch(() => '');
+    check('app nativa simulada', false, [String(e).slice(0, 300), String(e.stack).match(/nativa\.mjs:\d+/)?.[0], seen, ...errors.slice(0, 2)].join(' · ')); await shot('39-nativa-fallo'); }
   finally { await ctx.close(); }
 }

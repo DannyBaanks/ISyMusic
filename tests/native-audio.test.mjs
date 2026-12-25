@@ -156,3 +156,8 @@ test('prepara las que siguen y avisa si alguna no cabe en la app', async () => {
   await audio.setWindow({ queue: ['a', 'b', 'c'], qi: 0, repeat: 'off', track: (id) => lib.get(id) });
   assert.equal(app.names().filter((m) => m === 'audio.window').length, n + 1, 'solo se manda si cambió');
 });
+test('una canción sin portada suena igual (encontrado con la app simulada en el navegador)', async () => {
+  const { native, web, app } = setup({}), audio = new NativeAudio({ native, web, read: async () => mp3(20), cover: () => null });
+  audio.src = audio.createURL(mp3(20), song('a')); await audio.play();
+  assert.equal(audio.paused, false); assert.equal(audio.error, null); assert.ok(app.names().includes('audio.play')); audio.src = '';
+});
