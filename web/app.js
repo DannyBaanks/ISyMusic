@@ -93,7 +93,11 @@ const nativeAudio = native && new NativeAudio({ native, web: $('#audio'), read: 
 // Un solo reproductor para todo: lo guardado y, con su video a la vista, lo de YouTube (media-router.js).
 const ytStage = createStage({
   root: $('#yt-stage'), art: () => ($('.p-sheet').hidden ? $('.p-art').getBoundingClientRect() : null), isOpen: () => $('#player').classList.contains('open'),
-  bottom: () => { const sheet = $('.p-sheet'), mini = $('#mini'); return $('#player').classList.contains('open') ? (sheet.hidden ? 0 : sheet.offsetHeight) : innerHeight - (mini.hidden ? $('#tabs') : mini).getBoundingClientRect().top; },
+  bottom: () => { // encima de lo que haya abajo: el mini, las pestañas o, en el chat, la caja de escribir
+    if ($('#player').classList.contains('open')) return 0;
+    const base = document.body.classList.contains('in-chat') ? $('#music-chat footer') : $('#mini').hidden ? null : $('#mini');
+    return innerHeight - (base || $('#tabs')).getBoundingClientRect().top;
+  },
   cover: () => player.classList.contains('yt-cover'), notify: (m) => toast(m),
 });
 const audio = new MediaRouter({ inner: nativeAudio || $('#audio'), loadApi: loadIframeApi, stage: ytStage });
@@ -265,7 +269,8 @@ function nowRow(t, ctx) {
   const modeCls = rowModeClass(ctx);
   return `<div class="row cur ${audio.paused ? 'paused' : ''}${modeCls}" data-play="${esc(t.id)}" data-ctx="${esc(ctx)}">
     <button type="button" class="rowhit" aria-label="${audio.paused ? 'Reanudar' : 'Pausar'} ${esc(t.title)}${t.artist ? ' de ' + esc(t.artist) : ''}">${coverHTML(t)}${rowExtraHTML(t, ctx)}<span class="sr">Sonando: ${esc(t.title)} — ${esc(t.artist || 'Artista desconocido')}</span>
-    <div class="wave ${real ? 'real' : ''}" data-wave="${esc(t.id)}" style="--p:${progressNow().toFixed(2)}%;--wm:${waveMask(real ? w : placeholderPeaks(t.id))}"><i class="w-base"></i><i class="w-fill"></i><i class="w-head"></i></div>
+    ${isYouTube(t) ? `<div class="tx" aria-hidden="true"><b>${esc(t.title)}</b><span>${YT_LOGO} ${esc(t.artist)}</span></div>` // su sonido no pasa por aquí: no hay onda que enseñar
+    : `<div class="wave ${real ? 'real' : ''}" data-wave="${esc(t.id)}" style="--p:${progressNow().toFixed(2)}%;--wm:${waveMask(real ? w : placeholderPeaks(t.id))}"><i class="w-base"></i><i class="w-fill"></i><i class="w-head"></i></div>`}
     ${modeCls === ' mosaic-card' ? '' : `<span class="dur live">${fmt(displayClock.read())}</span>`}</button>
     <button type="button" class="ic more" data-menu="${esc(t.id)}" aria-label="Más opciones de ${esc(t.title)}">${I.more}</button>
   </div>`;
@@ -1626,7 +1631,7 @@ function updateUI() {
   if (!t) return;
   const playing = !audio.paused;
   $('.mini-open', mini).setAttribute('aria-label', 'Abrir reproductor, ' + t.title);
-  $('.t', mini).textContent = t.title; $('.a', mini).textContent = t.artist || 'Artista desconocido';
+  $('.t', mini).textContent = t.title; $('.a', mini).textContent = t.artist || 'Artista desconocido'; if (isYouTube(t)) $('.a', mini).insertAdjacentHTML('afterbegin', YT_LOGO + ' ');
   mini.querySelector('[data-act=toggle]').innerHTML = playing ? I.pause : I.play;
   mini.querySelector('[data-act=next]').innerHTML = I.next;
   $('.t', player).textContent = t.title; player.classList.toggle('yt-song', isYouTube(t));

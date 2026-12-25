@@ -130,16 +130,20 @@ export async function testNativa(browser, appURL, dir, check, out) {
     await page.waitForFunction(() => window.__yt?.s === 1 && !__app.playing);
     const big = () => page.locator('#yt-stage').boundingBox();
     const dock = await big(); await shot('34-youtube-ventana');
+    await page.click('[data-tab=chat]'); await page.waitForTimeout(700); await shot('37-youtube-chat');
+    const inChat = await big(), box = await page.locator('#music-chat footer').boundingBox(), top = await page.locator('#mini').boundingBox();
+    check('YouTube: en el chat la ventana no tapa la caja de escribir ni el mini', inChat.y + inChat.height <= box.y && inChat.y >= top.y + top.height, JSON.stringify([inChat, box, top]));
     await page.click('#mini .mini-open'); await page.waitForTimeout(900);
     const full = await big(), art = await page.locator('.p-art').boundingBox(); await shot('35-youtube-video');
     check('YouTube: suena con su video siempre a la vista, de 200×200 o más', dock.width >= 200 && dock.height >= 200 && full.width >= 200 && full.height >= 200 && Math.abs(full.x - art.x) < 2, JSON.stringify([dock, full]));
     check('YouTube: nada se encima al video', await page.evaluate(() => { const r = document.querySelector('#yt-stage').getBoundingClientRect(); return [[.5, .5], [.05, .05], [.95, .95], [.05, .95], [.95, .05]].every(([x, y]) => document.elementFromPoint(r.x + r.width * x, r.y + r.height * y)?.closest('#yt-stage')); }));
     await page.click('[data-yt-view=cover]'); await page.waitForTimeout(700); const small = await big(); await shot('36-youtube-portada');
     check('YouTube: en «Portada» el video baja a la esquina', small.width === 200 && small.height === 200);
+    await page.click('#player [data-act=repeat]'); // toda la cola: esta es la última
     await page.evaluate(() => window.__yt.set(0)); // termina: sigue la cola
     await page.waitForFunction(() => document.querySelector('#yt-stage').hidden);
     check('YouTube: al terminar sigue la cola y su ventana se va', await page.locator('#yt-stage iframe').count() === 0);
-    await page.evaluate(() => { document.querySelector('#player.open') && history; }); await ctx.setOffline(true); await page.evaluate(() => dispatchEvent(new Event('offline')));
+    await ctx.setOffline(true); await page.evaluate(() => dispatchEvent(new Event('offline')));
     await page.evaluate(() => document.querySelector('[data-tab=library]').click()); await page.waitForSelector('.row.off:has-text("dQw4w9WgXcQ")', { state: 'attached' });
     check('YouTube: sin internet la canción se ve apagada; las guardadas no', await page.locator('.row.off').count() === 1);
     check('app: sin errores de página', !errors.length, errors.slice(0, 2).join(' | '));
