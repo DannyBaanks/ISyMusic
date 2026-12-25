@@ -54,7 +54,9 @@ final class ShellController: NSObject, WKNavigationDelegate, WKUIDelegate, WKDow
         view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         view.isOpaque = false
         view.backgroundColor = .black
-        view.scrollView.contentInsetAdjustmentBehavior = .always
+        // La página ya deja libres la hora y la barra de abajo (viewport-fit=cover). Si iOS también lo hace,
+        // el margen entra dos veces y la pantalla no llega hasta abajo.
+        view.scrollView.contentInsetAdjustmentBehavior = .never
         view.allowsBackForwardNavigationGestures = false
         view.navigationDelegate = self
         view.uiDelegate = self
