@@ -339,7 +339,11 @@ CI (`.github/workflows/pages.yml`) corre las pruebas Node y el E2E en Chromium. 
 | `web/private-sync.js` &middot; `catalog-sync.js` | Sincronización opcional, permisos y cambios reversibles del catálogo |
 | `web/chat.js` &middot; `isychat.js` &middot; `album-card.js` | Chat, conexión privada con ISyChat y tarjetas de ISyMCP |
 | `web/visual-identity.js` &middot; `stage-*.js` &middot; `cover-*.js` | Ambientes, colores de la portada y efectos del reproductor |
-| `web/youtube-official.js` &middot; `youtube-ui.js` | Búsqueda y reproductor oficial de YouTube |
+| `web/youtube-official.js` &middot; `youtube-ui.js` &middot; `youtube-library.js` | Búsqueda, reproductor oficial y canciones de YouTube guardadas como referencia |
+| `web/media-router.js` | Un solo reproductor para la app: lo guardado o el video oficial de YouTube |
+| `web/native.js` &middot; `native-audio.js` | Puente con la app de iPhone (`native/`) y su audio con ecualizador |
+| `web/choreo.js` | Bombo, caja, platillos, voz y bajo de cada canción, para los efectos y la vibración |
+| `web/model-chat.js` | Chat con modelos compatibles con OpenAI y sus siete herramientas (solo en la app) |
 | `web/playback.js` | Cargador con generaciones (la última intención gana), errores tipados, detección de contenedor y diagnóstico |
 | `web/queue-ops.js` | Cola, aleatorio y repetir, con restauración tras recargar |
 | `web/wave.js` | Picos de la onda calculados desde el audio guardado, con caché |

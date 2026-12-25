@@ -1,0 +1,5 @@
+version: 1
+bundleID: dev.isyco.isymusic
+product: ISyMusic
+displayName: ISyMusic
+infoPath: Info.plist

@@ -37,6 +37,13 @@ const activityLabels = new Map([
   ['isymcp_open_control_center','Abrir el centro de control'],
   ['isymcp_get_overview','Revisar el estado de la computadora'],
   ['shell_exec','Ejecutar un comando'],
+  ['library_search','Buscar en tu biblioteca'],
+  ['now_playing','Ver qué está sonando'],
+  ['play_song','Reproducir canción'],
+  ['playback','Controlar la reproducción'],
+  ['fetch_page','Leer una página'],
+  ['isymem_recall','Buscar en ISyMem'],
+  ['isymem_save','Guardar en ISyMem'],
 ]);
 // Other ISyMCP tools are named by family. The exact name stays in the tooltip.
 const families = [[/^iphone_/,'Usar el iPhone'],[/^github_/,'Consultar GitHub'],[/^memory_/,'Consultar la memoria'],
@@ -56,6 +63,8 @@ const cardTools = new Map([
   ['isymcp_open_video_demo','Fotogramas de Altura'],
   ['isymcp_open_control_center','Centro de control'],
 ]);
+// Las que usan los modelos dentro de la app: las atiende ISyMusic, no ISyMCP.
+const ownTools = new Set(['library_query','music_attachment','library_search','now_playing','play_song','playback','fetch_page','isymem_recall','isymem_save']);
 const musicMark = '<img src="icons/icon.svg" alt="">';
 const mcpMark = '<img src="icons/isymcp.webp" alt="">';
 const check = icon('M5 12l4 4L19 6');
@@ -73,7 +82,7 @@ function grouped(items) {
 function activityRow({tool,state,count}) {
   const row = document.createElement('div');
   // ISyMusic reads its own song sheet. Everything else goes through ISyMCP.
-  const music = tool === 'library_query' || tool === 'music_attachment';
+  const music = ownTools.has(tool);
   row.className = 'tool-step ' + (music?'music':'mcp');
   row.dataset.state = state;
   row.innerHTML = '<span class="tool-brand">'+(music?musicMark:mcpMark)+
@@ -187,6 +196,10 @@ export function createChatPage(player) {
   link.rel = 'noopener noreferrer';
   let active = false, busy = false, connected = false, web = false, thread = null, attached, timer, albumLife;
   let turns = [], revision = 0, connecting;
+  // Quién contesta: un modelo elegido en la app, o Sol por la computadora vinculada.
+  const local = () => player.models?.active() || null;
+  const talk = (action, data, onEvent) => local() ? player.models.chat.request(action,{...data,profile:local()},onEvent) : player.request(action,data,onEvent);
+  const nameOf = profile => (profile.model.split('/').pop() || profile.name).slice(0,34);
   const button = (label, fn) => {
     const b = document.createElement('button');
     b.type = 'button';
@@ -205,7 +218,13 @@ export function createChatPage(player) {
   function controls() {
     newButton.disabled = busy || !connected;
     historyButton.disabled = busy;
-    $('.submit-message').disabled = busy || !connected || thread?.unavailable || !input.value.trim();
+    const send = $('.submit-message'), stopping = busy && !!local();
+    if (send.classList.toggle('stop',stopping) !== (send.dataset.stop==='1')) {
+      send.dataset.stop = stopping ? '1' : '';
+      send.innerHTML = stopping ? solid('M7 7h10v10H7z') : icon('M12 20V4M5 11l7-7 7 7');
+      send.setAttribute('aria-label',stopping ? 'Detener la respuesta' : 'Enviar mensaje');
+    }
+    send.disabled = !stopping && (busy || !connected || thread?.unavailable || !input.value.trim());
     $('.choose-song').disabled = busy;
     input.readOnly = busy;
   }
@@ -525,7 +544,7 @@ export function createChatPage(player) {
     busy = true;
     controls();
     try {
-      const data = web ? await player.request('thread',{id}) : {};
+      const data = web ? await talk('thread',{id}) : {};
       input.value = '';
       attach(null);
       unconfirmed = undefined;
@@ -539,7 +558,7 @@ export function createChatPage(player) {
   newButton.onclick = ()=>switchThread(null);
   historyButton.onclick = ()=>{
     sheet('Conversaciones');
-    if (!thread?.entries.length) options.textContent = 'Aquí aparecerán tus conversaciones con Sol.';
+    if (!thread?.entries.length) options.textContent = local() ? 'Aquí aparecerán tus conversaciones con otros modelos.' : 'Aquí aparecerán tus conversaciones con Sol.';
     for (const entry of thread?.entries || []) {
       const item = button(entry.title,()=>switchThread(entry.id));
       item.setAttribute('aria-current',String(entry.id===thread.id));
@@ -547,8 +566,114 @@ export function createChatPage(player) {
     }
     options.append(button('Opciones del chat',()=>modelButton.onclick()));
   };
+  // ---------- quién contesta ----------
+  const say = text => { const p = document.createElement('p'); p.textContent = text; return p; };
+  const heading = text => { const h = document.createElement('h4'); h.textContent = text; return h; };
+  function choice(title, detail, on, act) {
+    const b = button('',act), t = document.createElement('b'), d = document.createElement('small');
+    t.textContent = title; d.textContent = detail;
+    b.className = 'model-choice';
+    b.setAttribute('aria-pressed',String(on));
+    b.append(t,d);
+    return b;
+  }
+  async function choose(id) {
+    if (busy) return;
+    player.models.choose(id);
+    dialog.close();
+    attach(null);
+    thread = null;
+    await connect();
+  }
+  async function addModel(id) {
+    try {
+      const saved = await player.models.edit(id);
+      if (!saved) return modelButton.onclick();
+      const profile = player.models.profiles().find(p=>p.id===saved);
+      if (!profile?.model) return pickModel(profile);
+      await choose(saved);
+    } catch (e) { note.textContent = e.message; }
+  }
+  async function pickModel(profile) {
+    sheet('Modelo de '+profile.name);
+    const status = say('Buscando sus modelos…'), search = document.createElement('input'), list = document.createElement('div');
+    search.type = 'search';
+    search.placeholder = 'Buscar o escribir el nombre';
+    search.autocapitalize = 'off';
+    search.spellcheck = false;
+    options.append(search,status,list);
+    let ids = [];
+    const use = async model => {
+      try { await player.models.pick(profile.id,model); await choose(profile.id); }
+      catch (e) { status.textContent = e.message; }
+    };
+    const fill = () => {
+      const q = search.value.trim().toLowerCase(), found = ids.filter(id=>id.toLowerCase().includes(q)).slice(0,60);
+      list.replaceChildren(...found.map(id=>{
+        const b = button(id,()=>use(id));
+        b.setAttribute('aria-current',String(id===profile.model));
+        return b;
+      }));
+      if (q && !ids.includes(search.value.trim())) list.append(button('Usar «'+search.value.trim()+'»',()=>use(search.value.trim())));
+    };
+    search.oninput = fill;
+    try {
+      ids = await player.models.list(profile.id);
+      status.textContent = ids.length ? '' : 'No dio una lista. Escribe el nombre del modelo.';
+    } catch (e) { status.textContent = e.message+'. También puedes escribir el nombre del modelo.'; }
+    fill();
+  }
+  async function phoneNotes() {
+    sheet('Notas de ISyMem');
+    const notes = await player.models.memory.all();
+    options.append(say(notes.length ? 'Lo que pediste recordar. Vive solo en este iPhone.' : 'Aún no hay notas. Pide en el chat que recuerde algo.'));
+    for (const n of notes) {
+      const row = document.createElement('div');
+      row.className = 'isymem-note';
+      row.append(heading(n.topic),say(n.text),button('Borrar',async()=>{ await player.models.memory.remove(n.id); row.remove(); }));
+      options.append(row);
+    }
+  }
+  function modelOptions() {
+    const profiles = player.models.profiles(), on = local();
+    options.append(heading('Quién contesta'),
+      choice('Sol, de ChatGPT','Usa la cuenta de tu computadora',!on,()=>choose(null)),
+      ...profiles.map(p=>choice(p.model ? nameOf(p) : 'Falta elegir modelo',p.name+' · '+p.host,on?.id===p.id,()=>p.model ? choose(p.id) : pickModel(p))),
+      button('Agregar un modelo',()=>addModel()));
+    if (!on) return;
+    options.append(heading('Opciones de '+nameOf(on)),button('Cambiar de modelo',()=>pickModel(on)),button('Editar conexión',()=>addModel(on.id)),
+      button('Quitar de la lista',async()=>{ await player.models.remove(on.id); await choose(null); }));
+    const read = button('',async()=>{
+      const next = read.getAttribute('aria-checked')!=='true';
+      await player.models.chat.setPcMemory(next);
+      read.setAttribute('aria-checked',String(next));
+    });
+    if (player.linked()) {
+      read.className = 'model-switch';
+      read.setAttribute('role','switch');
+      read.setAttribute('aria-checked','false');
+      read.innerHTML = '<span><b>Leer el ISyMem de mi computadora</b><small></small></span><i></i>';
+      read.querySelector('small').textContent = 'Solo en este chat. Lo que encuentre se envía a '+on.name+'.';
+      player.models.chat.options().then(o=>read.setAttribute('aria-checked',String(o.pcMemory)));
+      options.append(read);
+    }
+    options.append(button('Notas de ISyMem en este iPhone',phoneNotes),
+      say('Tus mensajes y lo que consulte van a '+on.host+'. Puede buscar en tu biblioteca, controlar la reproducción y leer páginas; no descarga ni edita música.'));
+  }
+  // Un sitio que no nombraste: se enseña completo antes de abrirlo.
+  if (player.models) player.models.onConsent = ({host,url}) => new Promise(resolve=>{
+    sheet('¿Abrir '+host+'?');
+    let answer = false;
+    const done = value => { answer = value; dialog.close(); };
+    const address = say(url);
+    address.className = 'consent-url';
+    options.append(say(nameOf(local() || {model:'',name:'El modelo'})+' quiere leer esta página para contestarte:'),address,
+      button('Abrir esta vez',()=>done('once')),button('Siempre en este chat',()=>done('always')),button('No abrir',()=>done(false)));
+    dialog.addEventListener('close',()=>resolve(answer),{once:true});
+  });
   modelButton.onclick = ()=>{
     sheet('ISyChat');
+    if (player.models) { modelOptions(); if (local()) return options.append(...musicOptions()); options.append(heading('Sol')); }
     const desc = document.createElement('p');
     desc.textContent = web ? 'Sol 6.2 Instantánea usa la cuenta de ChatGPT de tu computadora. Tus mensajes quedan en ese chat.' :
       'Las canciones se reproducen aquí. Tú eliges qué ficha compartir.';
@@ -557,13 +682,17 @@ export function createChatPage(player) {
       link.href = thread.url;
       options.append(link);
     }
-    const explore = button('Explorar en Discovery',()=>dialog.close());
-    explore.dataset.tabJump = 'discovery';
-    options.append(explore,button('Mis dispositivos',()=>{dialog.close();player.setup();}));
+    options.append(...musicOptions());
     if (connected && !busy) options.append(button('Cerrar sesión de ChatGPT',()=>{
       dialog.close(); attach(null); input.value=''; showThread(null); connect('logout');
     }));
+    if (!player.models) options.append(say('En la app instalada puedes conversar también con otros modelos.'));
   };
+  function musicOptions() {
+    const explore = button('Explorar en Discovery',()=>dialog.close());
+    explore.dataset.tabJump = 'discovery';
+    return [explore,button('Mis dispositivos',()=>{dialog.close();player.setup();})];
+  }
   let fault;
   function showFault(found) {
     if (fault!==found.code) {
@@ -605,11 +734,21 @@ export function createChatPage(player) {
     clearTimeout(timer);
     connected = false;
     controls();
+    if (local()) {
+      const data = await talk('status',{});
+      if (token!==revision || !active) return;
+      fault = undefined;
+      web = connected = true;
+      $('header b').textContent = nameOf(local());
+      showThread(data.thread,polling);
+      controls();
+      return;
+    }
     if (!player.linked()) {
       web=false;
       $('header b').textContent='ISyChat';
       showThread(null);
-      note.replaceChildren(button('Vincula tu computadora para conversar',player.setup));
+      note.replaceChildren(button('Vincula tu computadora para conversar',player.setup),...(player.models ? [button('Usar otro modelo',()=>modelButton.onclick())] : []));
       return;
     }
     if (!polling) {
@@ -654,6 +793,7 @@ export function createChatPage(player) {
   }
   form.onsubmit = async e=>{
     e.preventDefault();
+    if (busy && local()) return player.models.chat.stop();
     const prompt = input.value.trim();
     if (!prompt || !connected || busy || thread?.unavailable) return;
     const song = attached && {title:attached.title,artist:attached.artist,album:attached.album};
@@ -671,7 +811,7 @@ export function createChatPage(player) {
     const live = liveReply(log);
     bottom();
     try {
-      const result = await player.request('ask',{prompt,history,song,threadId:thread?.id},live.update);
+      const result = await talk('ask',{prompt,history,song,threadId:thread?.id},live.update);
       if (!result.text) throw Error(result.state);
       unconfirmed = undefined;
       if (web) {
@@ -693,7 +833,10 @@ export function createChatPage(player) {
     } catch (err) {
       input.value=prompt;
       draw();
-      if (err.message==='429') note.textContent='Alcanzaste el límite de uso de tu plan.';
+      if (err.explained) {
+        note.textContent = err.code==='stopped' ? 'Detuviste la respuesta.' : err.message;
+        if (['key','model'].includes(err.code)) note.append(' ',button('Abrir Modelos',()=>modelButton.onclick()));
+      } else if (err.message==='429') note.textContent='Alcanzaste el límite de uso de tu plan.';
       else {
         connected = false;
         const text = document.createElement('p');
@@ -733,13 +876,14 @@ export function createChatPage(player) {
     const sheet = document.createElement('dialog');
     sheet.className = 'ask-song';
     sheet.setAttribute('aria-label','Preguntar sobre esta canción');
-    sheet.innerHTML = `<header><strong>Preguntar a ChatGPT</strong><button class="ic" aria-label="Cerrar">${close}</button></header>
+    sheet.innerHTML = `<header><strong></strong><button class="ic" aria-label="Cerrar">${close}</button></header>
       <div class="song-inline">${player.coverHTML(song)}<span><b></b><small></small></span></div>
       <div class="ideas"></div>
       <form><textarea rows="2" maxlength="2000" placeholder="Escribe tu pregunta…" aria-label="Pregunta sobre la canción"></textarea>
-      <button class="submit-message" aria-label="Enviar a ChatGPT" disabled>${icon('M12 20V4M5 11l7-7 7 7')}</button></form>
+      <button class="submit-message" aria-label="Enviar pregunta" disabled>${icon('M12 20V4M5 11l7-7 7 7')}</button></form>
       <small>Se adjuntan título, artista y álbum al chat actual.</small>`;
     const get = s=>sheet.querySelector(s);
+    get('header strong').textContent = 'Preguntar a '+(local() ? nameOf(local()) : 'ChatGPT');
     get('header button').onclick=()=>sheet.close();
     get('.song-inline b').textContent=song.title;
     get('.song-inline small').textContent=song.artist;

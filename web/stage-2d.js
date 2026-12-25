@@ -192,7 +192,9 @@ export function createStage2D({ quality = () => 'dynamic' } = {}) {
   }
   function renderFlow(ctx, w, h, dt, S, fresh) {
     const [r3, g3, b3] = S.atm.rgb3;
-    if (fresh) {
+    // El velo de abajo nunca llega a borrar del todo (se queda a unos niveles del tono): con otra
+    // portada hay que limpiar, o los trazos de la canción anterior siguen ahí.
+    if (fresh || flowFieldVersion !== (S.field?.version ?? 0)) {
       ctx.clearRect(0, 0, w, h);
       ctx.fillStyle = `rgb(${Math.round(r3 * 0.12)},${Math.round(g3 * 0.12)},${Math.round(b3 * 0.16)})`;
       ctx.fillRect(0, 0, w, h);

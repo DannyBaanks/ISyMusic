@@ -516,6 +516,7 @@ body::before{content:"";position:fixed;left:0;right:0;top:0;height:var(--st);z-i
 .yt-card{background:var(--bg2);border-radius:var(--r);padding:14px;margin-bottom:16px}
 .yt-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
 .yt-badge{font-size:.75rem;font-weight:650;color:var(--tx2);letter-spacing:.03em;text-transform:uppercase}
+.yt-logo{width:18px;height:13px;vertical-align:-2px;border-radius:3px}
 .yt-back{min-height:44px;padding:0 8px 0 0;color:var(--ac);font-weight:600;font-size:.9375rem}
 .yt-cover-card{position:relative;width:100%;aspect-ratio:16/9;background:var(--bg3);border-radius:var(--r);overflow:hidden;margin-bottom:12px}
 .yt-cover-card img{width:100%;height:100%;object-fit:cover;display:block}
@@ -623,7 +624,10 @@ body.c3d-lock #tabs,body.c3d-lock #mini{visibility:hidden}
 .p-art.fx-on .p-monolith-halo{opacity:0}
 /* Ambiente Portada: la carátula es el fondo de pantalla (nítida, sin recuadro), con un vaivén lento
    que late con el bombo y oscurecida abajo para que el texto y los controles se lean. */
-#player[data-env="cover_wall"] .p-bg{inset:0;filter:none;opacity:1;background-size:var(--wall-size,cover);background-position:var(--wall-pos,50% 30%);background-repeat:no-repeat;animation:p-wall-drift 38s ease-in-out infinite alternate;scale:calc(1.06 + var(--vis-pulse,0) * .025);transition:background-image .5s,scale .12s ease-out,background-size .25s ease-out,background-position .25s ease-out;will-change:transform}
+#player[data-env="cover_wall"] .p-bg{inset:0;filter:none;opacity:1;background-size:var(--wall-size,cover);background-position:var(--wall-pos,50% 30%);background-repeat:no-repeat;animation:p-wall-drift 38s ease-in-out infinite alternate;scale:calc(1.06 + var(--vis-pulse,0) * .025);transition:background-image .5s,scale .12s ease-out;will-change:transform}
+/* El fundido usa una sola medida para las dos imágenes: si la nueva tiene otra proporción u otro encuadre, la
+   anterior se deforma encima. Entonces se cambia de golpe. */
+#player .p-bg.cut{transition:none!important}
 #player[data-env="cover_wall"] .p-stage-vignette{background:linear-gradient(180deg,rgba(0,0,0,.38) 0,transparent 16%,transparent 40%,color-mix(in srgb,var(--bg) 55%,transparent) 58%,color-mix(in srgb,var(--bg) 88%,transparent) 74%,var(--bg) 100%);opacity:1}
 #player[data-env="cover_wall"] .p-art .p-cover,#player[data-env="cover_wall"] .p-monolith-halo{opacity:0;box-shadow:none}
 
@@ -1008,6 +1012,24 @@ body.in-chat:has(#music-chat.typing) #view{bottom:0}
 #music-chat dialog header{padding:2px 9px 4px 19px}
 #music-chat .options{padding:0 19px;overflow:auto;overscroll-behavior:contain}
 #music-chat .options>p{font-size:14px;color:var(--tx2);margin:0 0 12px}
+#music-chat .options h4{margin:16px 0 4px;font-size:13px;font-weight:600;color:var(--tx2)}
+#music-chat .options h4:first-child{margin-top:4px}
+#music-chat .options .model-choice{display:grid;grid-template-columns:minmax(0,1fr) 20px;align-items:center;text-align:left;width:100%;min-height:56px;padding:8px 0}
+#music-chat .model-choice :is(b,small){grid-column:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#music-chat .model-choice b{font-size:16px;font-weight:600}
+#music-chat .model-choice small{font-size:13px;color:var(--tx2)}
+#music-chat .model-choice[aria-pressed=true]::after{content:'✓';grid-area:1/2/3/3;color:var(--ac)}
+#music-chat .options .model-switch{display:flex;align-items:center;justify-content:space-between;gap:14px;width:100%;text-align:left;padding:10px 0}
+#music-chat .model-switch :is(b,small){display:block}
+#music-chat .model-switch b{font-size:16px;font-weight:500}
+#music-chat .model-switch small{font-size:13px;line-height:1.35;color:var(--tx2)}
+#music-chat .model-switch i{flex:none;width:46px;height:28px;border-radius:14px;background:var(--bg3);position:relative;transition:background .2s}
+#music-chat .model-switch i::after{content:'';position:absolute;inset:3px auto 3px 3px;width:22px;border-radius:50%;background:#fff;transition:transform .2s}
+#music-chat .model-switch[aria-checked=true] i{background:var(--ac)}
+#music-chat .model-switch[aria-checked=true] i::after{transform:translateX(18px)}
+#music-chat .options .consent-url{font:13px/1.45 var(--mono);color:var(--tx);overflow-wrap:anywhere;padding:12px 14px;border-radius:12px;background:var(--bg3);max-height:30dvh;overflow:auto;user-select:text;-webkit-user-select:text}
+#music-chat .isymem-note{border-top:1px solid var(--line);padding:8px 0}
+#music-chat .isymem-note p{margin:0;font-size:15px;line-height:1.4}
 #music-chat .options>button,#music-chat .options>a{display:block;text-align:left;width:100%;min-height:48px;padding:13px 0;overflow-wrap:anywhere;border-top:1px solid var(--line)}
 #music-chat .options [aria-current=true]{color:var(--ac)}
 #music-chat .options input{display:block;border-radius:14px;background:var(--bg3);width:100%;padding-inline:14px;margin:0 0 12px}
@@ -1111,3 +1133,21 @@ body.in-chat:has(#music-chat.typing) #view{bottom:0}
 #music-chat .changes dt{flex:0 0 92px;color:var(--tx2)}
 #music-chat .changes dd{margin:0;min-width:0}
 #music-chat .changes ins{color:var(--ok);text-decoration:none;font-weight:560}
+
+/* YouTube en la biblioteca: su logo, apagada sin internet, y el video siempre a la vista (mínimo 200×200, sin nada encima) */
+.row.off{opacity:.45}
+.row .yt-logo,#player .a .yt-logo,#mini .yt-logo{width:17px;height:12px;vertical-align:-1.5px;margin-right:2px}
+.yt-row{display:flex;align-items:center}.yt-row .row{flex:1;min-width:0}
+a.mi{text-decoration:none;color:inherit}a.mi .yt-logo{width:22px;height:16px}
+#yt-stage{position:fixed;z-index:45;overflow:hidden;background:#000;border-radius:14px;box-shadow:0 14px 40px rgba(0,0,0,.6)}
+#yt-stage[hidden]{display:none}
+#yt-stage[data-place=dock]{z-index:22}
+#player.open~#yt-stage[data-place=dock]{z-index:45}
+.yt-slot,.yt-slot iframe{width:100%;height:100%;border:0;display:block}
+.yt-switch{display:none;align-items:center;padding:3px;border-radius:20px;background:color-mix(in srgb,var(--bg) 60%,transparent)}
+#player.yt-song .yt-switch{display:flex}
+.yt-switch button{min-height:32px;padding:0 13px;border-radius:16px;font-size:13px;font-weight:600;color:var(--tx2)}
+.yt-switch button[aria-pressed=true]{background:var(--bg3);color:var(--tx)}
+body:has(#yt-stage[data-place=dock]:not([hidden])):not(.in-chat) #view{padding-bottom:calc(400px + env(safe-area-inset-bottom))}
+/* Un aviso nunca tapa el video */
+body:has(#yt-stage:not([hidden])) #toast{bottom:auto;top:calc(var(--st) + 62px)}

@@ -37,7 +37,7 @@ export function effectiveMime({ declared = '', container = 'unknown', ext = '' }
 
 // ---------------- errores tipados ----------------
 export const CODES = ['MEDIA_ERR_ABORTED', 'MEDIA_ERR_NETWORK', 'MEDIA_ERR_DECODE', 'MEDIA_ERR_SRC_NOT_SUPPORTED',
-  'AUTOPLAY_BLOCKED', 'FILE_MISSING', 'STORAGE_ERROR', 'AUDIO_CONTEXT', 'SUPERSEDED', 'UNKNOWN'];
+  'AUTOPLAY_BLOCKED', 'FILE_MISSING', 'STORAGE_ERROR', 'AUDIO_CONTEXT', 'OFFLINE', 'YOUTUBE', 'SUPERSEDED', 'UNKNOWN'];
 const MEDIA = { 1: 'MEDIA_ERR_ABORTED', 2: 'MEDIA_ERR_NETWORK', 3: 'MEDIA_ERR_DECODE', 4: 'MEDIA_ERR_SRC_NOT_SUPPORTED' };
 
 export class PlaybackError extends Error {
@@ -47,8 +47,11 @@ export class PlaybackError extends Error {
 /** Clasifica cualquier fallo de reproducción en uno de CODES. */
 export function classify({ mediaError, error, phase } = {}) {
   if (error instanceof PlaybackError) return error.code;
+  if (mediaError?.yt) return 'YOUTUBE';
   if (mediaError && MEDIA[mediaError.code]) return MEDIA[mediaError.code];
   const n = error?.name || '';
+  if (n === 'OfflineError') return 'OFFLINE';
+  if (n === 'YouTubeError') return 'YOUTUBE';
   if (n === 'NotAllowedError') return 'AUTOPLAY_BLOCKED';
   if (n === 'AbortError') return 'SUPERSEDED'; // play() interrumpido por un load()/src nuevo
   if (n === 'NotSupportedError') return 'MEDIA_ERR_SRC_NOT_SUPPORTED';
@@ -69,6 +72,8 @@ export function explain(code, ctx = {}) {
     FILE_MISSING: ['El archivo ya no está en la app', 'El catálogo conserva la canción, pero su audio no aparece en el almacenamiento. Vuelve a importar ese archivo para recuperarla: conserva favoritos y playlists.', []],
     STORAGE_ERROR: ['No se pudo abrir el almacenamiento', 'Falló la lectura de IndexedDB u OPFS.', ['retry']],
     AUDIO_CONTEXT: ['El modo DSP está detenido', 'El procesador de audio quedó suspendido; el audio puede sonar mudo.', ['retry']],
+    OFFLINE: ['Esta canción necesita internet', 'Es de YouTube: suena cuando tengas conexión. Lo guardado en la app sí suena.', ['retry']],
+    YOUTUBE: ['YouTube no dejó reproducirla aquí', 'Puede que su dueño no permita verla fuera de YouTube o que ya no exista.', ['retry', 'youtube']],
     SUPERSEDED: ['', '', []],
     UNKNOWN: ['No se pudo reproducir', 'Ocurrió un error no clasificado.', ['retry']],
   }[code] || ['No se pudo reproducir', '', ['retry']];
@@ -107,7 +112,7 @@ export function pushBounded(log, entry, max = 30) { return [entry, ...(log || []
  * anterior se revoca solo después de que el nuevo ya está asignado; uno creado por una carga
  * obsoleta nunca llega a crearse.
  */
-export function createLoader({ media, readFile, createURL, revokeURL, sniff = async () => 'unknown' }) {
+export function createLoader({ media, readFile, remote = () => null, createURL, revokeURL, sniff = async () => 'unknown' }) {
   let gen = 0, url = null, loadedId = null, mime = '', container = 'unknown';
   const state = () => ({ gen, loadedId, url, mime, container });
   async function load(track, { autoplay = true, at = 0 } = {}) {
@@ -115,7 +120,13 @@ export function createLoader({ media, readFile, createURL, revokeURL, sniff = as
     const stale = () => my !== gen;
     if (!track) return { status: 'stale', gen: my };
     try {
-      if (loadedId !== track.id) {
+      const away = loadedId !== track.id && remote(track);
+      if (away) {
+        const prev = url;
+        media.src = away; url = away; loadedId = track.id; mime = ''; container = 'youtube';
+        if (prev) revokeURL(prev);
+        if (at) media.currentTime = at;
+      } else if (loadedId !== track.id) {
         let f;
         try { f = await readFile(track); }
         catch (e) { if (stale()) return { status: 'stale', gen: my }; throw new PlaybackError(e?.name === 'NotFoundError' ? 'FILE_MISSING' : 'STORAGE_ERROR', e?.message, { cause: e }); }
@@ -125,7 +136,7 @@ export function createLoader({ media, readFile, createURL, revokeURL, sniff = as
         if (stale()) return { status: 'stale', gen: my };
         const m = effectiveMime({ declared: f.type || track.mime, container: c, ext: track.format });
         const blob = f.type === m ? f : new Blob([f], { type: m });
-        const next = createURL(blob), prev = url;
+        const next = createURL(blob, track), prev = url;
         media.src = next; url = next; loadedId = track.id; mime = m; container = c;
         if (prev) revokeURL(prev);
         if (at) media.addEventListener('loadedmetadata', () => { if (!stale() && loadedId === track.id) media.currentTime = at; }, { once: true });
@@ -150,9 +161,16 @@ export function createLoader({ media, readFile, createURL, revokeURL, sniff = as
     if (url) revokeURL(url);
     url = null; loadedId = null;
   }
+  /** La app nativa ya está tocando otra canción: se toma tal cual, sin recargarla. */
+  function adopt(track, next) {
+    gen++;
+    const prev = url;
+    url = next; loadedId = track.id; mime = ''; container = 'unknown';
+    if (prev) revokeURL(prev);
+  }
   /** Fuerza recargar la misma pista (reintento). */
   function invalidate() { loadedId = null; }
   /** La pista cargada cambió de id (SHA recalculado tras editar etiquetas): misma fuente, id nuevo. */
   function rename(oldId, newId) { if (loadedId === oldId) { loadedId = newId; return true; } return false; }
-  return { load, owns, reset, invalidate, rename, state, get gen() { return gen; }, get loadedId() { return loadedId; } };
+  return { load, owns, reset, adopt, invalidate, rename, state, get gen() { return gen; }, get loadedId() { return loadedId; } };
 }

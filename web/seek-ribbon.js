@@ -11,6 +11,8 @@
 // El <input type=range> se queda (oculto a la vista) para teclado y lectores de pantalla.
 // Las funciones puras se prueban en Node.
 
+import { createHitFollower } from './choreo.js';
+
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
 /** Remuestrea picos a n puntos con Catmull-Rom (curva suave, sin escalones). */
@@ -168,7 +170,7 @@ export function createSeekRibbon({ root, input, getPeaks, getProgress, getDurati
   let W = 0, H = 0, dpr = 1, raf = 0, last = 0, open = false, energy = 0, swell = 0;
   let colors = { c1: '#ff5e3a', c2: '#9c4dff', tx: '#ffffff' }, colorsAt = 0;
   let drag = null, lastTap = 0, lastSnap = -1;
-  const stats = { frames: 0, plucks: 0, snaps: 0 };
+  const stats = { frames: 0, plucks: 0, snaps: 0 }, followHits = createHitFollower();
 
   function readColors() {
     const cs = getComputedStyle(root);
@@ -282,6 +284,9 @@ export function createSeekRibbon({ root, input, getPeaks, getProgress, getDurati
     const sig = getSignal?.();
     if (sig && !reducedMotion) {
       if (sig.beat > 0) { pluck(y, v, progress, -0.9 * sig.beat, 2.5); stats.plucks++; }
+      const { snare, hat } = followHits(sig);
+      if (snare) pluck(y, v, progress, 0.4 * snare, 2);
+      if (hat) pluck(y, v, progress, -0.12 * hat, 1.5);
       swell += ((sig.bass || 0) + (sig.transient || 0) * 0.8 - swell) * Math.min(1, dt * 10);
     } else swell *= Math.exp(-dt * 4);
     energy = reducedMotion ? 0 : stringStep(y, v, dt);

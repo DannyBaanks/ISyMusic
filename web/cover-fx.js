@@ -30,6 +30,7 @@
 
 import { createRelief } from './cover-relief.js';
 import { createBeatFollower } from './pulse.js';
+import { createHitFollower } from './choreo.js';
 import { createPhotoSmoke, smokeLayout, SMOKE_FADE } from './photo-smoke.js';
 
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
@@ -110,13 +111,13 @@ export function coverSurface(width, height, centerY = height / 2) {
     bufferHeight: Math.max(1, Math.round(height * pixelRatio)) };
 }
 
-export function createCoverFx({ art, cover, surface, getSignal = () => null, getQuality = () => 'dynamic', getMaxFps = () => 30 }) {
+export function createCoverFx({ art, cover, surface, getSignal = () => null, getQuality = () => 'dynamic', getMaxFps = () => 30, onLayout = () => {} }) {
   const canvas = document.createElement('canvas');
   canvas.className = 'p-cover-fx';
   canvas.setAttribute('aria-hidden', 'true');
   surface.insertBefore(canvas, surface.querySelector('.p-stage-vignette'));
   const ctx = canvas.getContext('2d');
-  const follow = createBeatFollower();
+  const follow = createBeatFollower(), followHits = createHitFollower();
   const reducedQ = matchMedia('(prefers-reduced-motion: reduce)');
 
   let env = '', field = null, prog = null, open = false, visible = !document.hidden;
@@ -533,7 +534,10 @@ export function createCoverFx({ art, cover, surface, getSignal = () => null, get
     if (!tris) { buildShards(); buildSeams(); }
     let moving = 0;
     if (!still) {
-      if (beat > 0) for (let k = 0; k < 3; k++) { const t = tris[(Math.random() * tris.length) | 0]; t.heat = Math.min(1, t.heat + beat * 0.7); }
+      if (beat > 0) {
+        for (let k = 0; k < 3; k++) { const t = tris[(Math.random() * tris.length) | 0]; t.heat = Math.min(1, t.heat + beat * 0.7); }
+        if (sig?.hits) kickShards(0.5, 0.5, 0.3 * beat); // el bombo abre el vitral desde el centro
+      }
       for (const t of tris) {
         t.vx += (-40 * t.dx - 7 * t.vx) * dt; t.vy += (-40 * t.dy - 7 * t.vy) * dt; t.vr += (-40 * t.r - 7 * t.vr) * dt;
         t.dx += t.vx * dt; t.dy += t.vy * dt; t.r += t.vr * dt; t.heat = Math.max(0, t.heat - dt * 1.3);
@@ -715,7 +719,8 @@ export function createCoverFx({ art, cover, surface, getSignal = () => null, get
         if (!sig?.active) lev = 0;
         // Promedio de los últimos ~2.5 s de esta columna: la referencia para saber si la canción "sube".
         lavg[k] += (lev - lavg[k]) * Math.min(1, dt * 0.4);
-        if (beat > 0) avel[k] += beat * (0.25 + Math.random() * 0.2) * Math.max(0.2, 1 - f);
+        // El bombo sube las columnas graves; con los sonidos separados deja a las demás su turno.
+        if (beat > 0) avel[k] += beat * (0.25 + Math.random() * 0.2) * (sig?.hits ? Math.max(0, 1.25 - 2.6 * f) : Math.max(0.2, 1 - f));
         avel[k] += (spectrumTarget(lev, lavg[k]) - amp[k]) * 140 * dt - avel[k] * 11 * dt;
         amp[k] += avel[k] * dt;
         if (amp[k] > SPECTRUM_MAX_LIFT) { amp[k] = SPECTRUM_MAX_LIFT; if (avel[k] > 0) avel[k] *= -0.3; }
@@ -741,7 +746,54 @@ export function createCoverFx({ art, cover, surface, getSignal = () => null, get
     for (let k = 0; k < K; k++) { const d = Math.abs((k + 0.5) / K - u); if (d < 0.22) avel[k] += (1 - d / 0.22) * 1.9 * s; }
   }
 
+  // ---------------- cada sonido, su toque ----------------
+  // El bombo entra como `beat` en cada modo. Aquí van los demás: la caja da un golpe mediano a un lado,
+  // los platillos chispas pequeñas y la voz una caricia continua que recorre la portada.
+  let side = 1, voiceAng = 0;
+  const near = (x, r) => Math.min(0.94, Math.max(0.06, x + (Math.random() - 0.5) * r));
+  function accents(dt, sig, { snare, hat, voice }) {
+    if (snare) side = -side;
+    voiceAng += dt * 0.9;
+    const su = 0.5 + side * 0.27, vu = 0.5 + Math.cos(voiceAng) * 0.3, vv = 0.5 + Math.sin(voiceAng * 1.31) * 0.28;
+    if (mode === 'water') {
+      if (snare) { drop(su, 0.34, 0.5 * snare, 2.4); drop(1 - su, 0.68, 0.32 * snare, 2.2); }
+      if (hat) drop(near(0.5, 0.86), near(0.5, 0.86), 0.2 * hat, 1.3);
+      if (voice) drop(vu, vv, 0.22 * voice, 2.6);
+      if (sig.voice > 0.12) drop(vu, vv, 1.1 * sig.voice * dt, 3);
+    } else if (mode === 'mercury') {
+      if (snare) drop(su, 0.36, -0.28 * snare, 4.2);
+      if (hat) drop(near(0.5, 0.8), near(0.5, 0.8), -0.09 * hat, 2);
+      if (sig.voice > 0.12) drop(vu, vv, -0.7 * sig.voice * dt, 5);
+    } else if (mode === 'litho' && disp) {
+      if (snare) kickMesh(su, 0.4, 0.075 * snare, 0.14);
+      if (hat) kickMesh(near(0.5, 0.9), near(0.5, 0.9), 0.022 * hat, 0.06);
+      if (voice) kickMesh(vu, vv, 0.03 * voice, 0.12);
+    } else if (mode === 'orbit') {
+      if (snare && edgeList.length) for (let k = 0; k < 5 * snare; k++) {
+        const i = edgeList[(Math.random() * edgeList.length) | 0], hx = prog.atoms.x[i] - 0.5;
+        if (hx * side > 0) wake(i, 0.4 * snare, 0.2 * side * snare, (prog.atoms.y[i] - 0.5) * 0.3);
+      }
+      if (hat && rimList.length) { const i = rimList[(Math.random() * rimList.length) | 0]; if (!free[i]) emit(i, 0.9 + 0.3 * hat); }
+    } else if (mode === 'shards' && tris) {
+      if (snare) kickShards(su, near(0.5, 0.5), 0.26 * snare);
+      if (hat) { const t = tris[(Math.random() * tris.length) | 0]; t.heat = Math.max(t.heat, 0.4 * hat); }
+      if (voice) kickShards(vu, vv, 0.07 * voice);
+    } else if (mode === 'charge') {
+      if (snare) { charge = Math.max(charge, 0.3 * snare); strike(su, 0.4, 1); }
+    } else if (mode === 'smoke') {
+      if (snare) kickSmoke(su, 0.45, 0.22 * snare);
+      if (voice) kickSmoke(vu, vv, 0.07 * voice);
+    } else if (mode === 'spectrum') {
+      for (let k = 0; k < K; k++) {
+        const f = k / (K - 1);
+        if (snare) avel[k] += snare * 0.36 * Math.max(0, 1 - Math.abs(f - 0.55) * 4);
+        if (hat) avel[k] += hat * (0.1 + Math.random() * 0.16) * Math.max(0, 1 - (1 - f) * 4);
+      }
+    }
+  }
+
   // ---------------- bucle ----------------
+  let placed = null; // última caja avisada con onLayout
   function measure() {
     const r = canvas.getBoundingClientRect(), c = cover.getBoundingClientRect();
     const layout = coverSurface(r.width, r.height, c.top + c.height / 2 - r.top);
@@ -753,18 +805,34 @@ export function createCoverFx({ art, cover, surface, getSignal = () => null, get
     radius = parseFloat(getComputedStyle(cover).borderTopLeftRadius) || 18;
     W = r.width; H = r.height;
     box = { x: layout.x, y: layout.y, s: layout.side };
+    if (!placed || placed.W !== W || placed.H !== H || Math.abs(placed.y - box.y) + Math.abs(placed.s - box.s) > 0.5) {
+      placed = { W, H, y: box.y, s: box.s };
+      // Los rayos guardan píxeles de la posición anterior: al girar o pasar a pantalla completa sobran.
+      arcs.length = 0; onLayout();
+    }
     return true;
   }
+  const running = () => mode && prog && open && visible;
+  const isStill = () => reducedQ.matches || getMaxFps() <= 0;
   function frame(now) {
     raf = 0;
-    if (!mode || !prog || !open || !visible) return;
+    if (!running()) return;
     const maxFps = getMaxFps();
     if (last && now - last < 1000 / Math.max(1, maxFps) - 2) { raf = requestAnimationFrame(frame); return; }
     const dt = last ? Math.min(0.05, (now - last) / 1000) : 1 / 60; last = now;
     if (!measure()) { raf = requestAnimationFrame(frame); return; }
-    const still = reducedQ.matches || maxFps <= 0;
+    const still = isStill();
     const sig = getSignal();
-    const beat = still ? 0 : follow(sig);
+    const hits = followHits(sig);
+    // Con cada sonido por separado el golpe principal es el bombo: se nota más que los demás.
+    if (!still && sig?.hits) accents(dt, sig, hits);
+    paint(dt, sig, still ? 0 : follow(sig) * (sig?.hits ? 1.3 : 1), still);
+    if (!still) raf = requestAnimationFrame(frame); else last = 0;
+  }
+  /** Mismo instante, otra caja: repinta sin avanzar la física. Sin esto, al voltear el teléfono se
+      ve uno o dos cuadros del lienzo anterior estirado (y con movimiento reducido se queda así). */
+  function repaint() { if (running() && measure()) paint(0, getSignal(), 0, isStill()); }
+  function paint(dt, sig, beat, still) {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, W, H);
     if (mode === 'orbit') { if (!still) stepOrbit(dt, sig, beat); drawOrbit(sig); }
@@ -776,12 +844,15 @@ export function createCoverFx({ art, cover, surface, getSignal = () => null, get
     else if (mode === 'smoke') frameSmoke(dt, sig, beat, still);
     else if (mode === 'spectrum') frameSpectrum(dt, sig, beat, still);
     stats.frames++;
-    if (!still) raf = requestAnimationFrame(frame); else last = 0;
   }
+  // Avisa después del layout y antes de pintar: el cuadro del giro ya sale con el tamaño nuevo.
+  if (typeof ResizeObserver === 'function') new ResizeObserver(() => { if (Math.abs(canvas.clientWidth - W) >= 1 || Math.abs(canvas.clientHeight - H) >= 1) repaint(); }).observe(canvas);
+  // En píxeles del lienzo: con la escala puesta (pantallas de más de 960 px) quedaba una franja sin borrar.
+  function wipe() { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, canvas.width, canvas.height); }
   function sync() {
     const next = prog && field?.image ? fxModeFor(env, getQuality()) : null;
     if (next !== mode) {
-      mode = next; stats.mode = mode;
+      mode = next; stats.mode = mode; placed = null;
       stats.relief = null;
       if (relief) relief.canvas.hidden = true;
       if (awake) { awake.fill(0); ox.fill(0); oy.fill(0); vx.fill(0); vy.fill(0); free.fill(0); }
@@ -792,11 +863,11 @@ export function createCoverFx({ art, cover, surface, getSignal = () => null, get
     }
     art.classList.toggle('fx-on', !!mode);
     art.dataset.fx = mode || '';
-    if (!mode) { ctx.clearRect(0, 0, canvas.width, canvas.height); return; }
+    if (!mode) { wipe(); return; }
     last = 0;
     if (!raf && open && visible) raf = requestAnimationFrame(frame);
   }
-  document.addEventListener('visibilitychange', () => { visible = !document.hidden; sync(); });
+  document.addEventListener('visibilitychange', () => { visible = !document.hidden; sync(); if (visible) repaint(); });
   reducedQ.addEventListener?.('change', sync);
 
   return {
@@ -810,7 +881,12 @@ export function createCoverFx({ art, cover, surface, getSignal = () => null, get
       }
       sync();
     },
-    setOpen(o) { open = !!o; sync(); },
+    // Al abrir se pinta ya: el lienzo conserva el último cuadro, quizá de otra canción o de otra orientación.
+    setOpen(o) { open = !!o; sync(); if (open) repaint(); },
+    /** Repinta si la caja cambió de sitio sin cambiar de tamaño (pantalla completa). */
+    relayout: repaint,
+    /** Centro de la portada dibujada, en px del escenario; null si este motor no la está dibujando. */
+    center() { return mode && prog && placed ? [box.x + box.s / 2, box.y + box.s / 2] : null; },
     /** Toque en pantalla (px de cliente). Devuelve true si cayó sobre la materia de la portada. */
     impulse(clientX, clientY, s = 1) {
       if (!mode || !prog || !measure()) return false;
