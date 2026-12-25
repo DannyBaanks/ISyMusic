@@ -226,14 +226,14 @@ export class NativeAudio extends EventTarget {
   // ---------------- copias para la app ----------------
   playsInPage(id) { return this.#inPage.has(id); }
 
-  #upload(track, blob, first = false) {
+  #upload(track, blob, first = false, soon = first) {
     const known = this.#uploads.get(track.id);
     if (known) return known;
-    const job = this.#send(track, blob, first).finally(() => { if (this.#uploads.get(track.id) === job) this.#uploads.delete(track.id); });
+    const job = this.#send(track, blob, first, soon).finally(() => { if (this.#uploads.get(track.id) === job) this.#uploads.delete(track.id); });
     this.#uploads.set(track.id, job);
     return job;
   }
-  async #send(track, blob, first) {
+  async #send(track, blob, first, soon) {
     if (await this.#native.call('audio.has', { id: track.id })) return blob?.size || 0;
     const file = blob || await this.#read(track);
     if (!file) throw Object.assign(new Error('El archivo ya no está en la app'), { code: 'MISSING' });
@@ -245,7 +245,7 @@ export class NativeAudio extends EventTarget {
         // La canción que se va a tocar ya no espera a las que siguen.
         while (!first && this.#wanted) await new Promise((r) => setTimeout(r, 40));
         const data = await toBase64(file.slice(offset, offset + CHUNK));
-        await this.#native.call('audio.put', { id: track.id, ext, size: file.size, offset, data });
+        await this.#native.call('audio.put', { id: track.id, ext, size: file.size, offset, data, soon });
       }
     } finally { if (first && this.#wanted === track.id) this.#wanted = null; }
     Promise.resolve(track).then(this.#cover).then(async (c) => { if (c && c.size < 3_000_000) await this.#native.call('audio.cover', { id: track.id, data: await toBase64(c) }); }).catch(() => {});
@@ -275,7 +275,8 @@ export class NativeAudio extends EventTarget {
         if (!t || bytes > AHEAD_BYTES) break;
         done.add(t.id);
         if (n++ >= 3 && globalThis.document && !document.hidden) await new Promise((r) => setTimeout(r, 1200));
-        try { bytes += await this.#upload(t) || t.size || 0; }
+        // Con el iPhone casi lleno solo se copian las tres que siguen.
+        try { bytes += await this.#upload(t, null, false, n <= 3) || t.size || 0; }
         catch (e) {
           if (e.code === 'FULL') break;
           if (e.code === 'UNSUPPORTED' || e.code === 'MISSING' || e.name === 'NotFoundError') { this.#inPage.add(t.id); changed = true; }

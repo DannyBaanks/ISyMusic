@@ -73,7 +73,7 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
         case "audio.put":
             guard let text = args["data"] as? String, text.utf8.count <= 3_000_000, let data = Data(base64Encoded: text),
                   let ext = args["ext"] as? String, let size = args["size"] as? Int, let offset = args["offset"] as? Int else { throw BridgeError("Datos inválidos", code: "BAD") }
-            return try audio.store.append(id: try trackID(args), ext: ext, size: size, offset: offset, data: data)
+            return try audio.store.append(id: try trackID(args), ext: ext, size: size, offset: offset, data: data, soon: args["soon"] as? Bool ?? true)
         case "audio.cover":
             let id = try trackID(args)
             guard let text = args["data"] as? String, let data = Data(base64Encoded: text) else { throw BridgeError("Datos inválidos", code: "BAD") }

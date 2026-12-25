@@ -86,7 +86,8 @@ final class AudioEngine {
 
     func setWindow(_ next: PlayWindow) {
         window = next
-        store.trim(keeping: next.items.map(\.id))
+        let near = next.items.dropFirst(max(0, next.index)).filter { !$0.external }.prefix(4)
+        store.trim(keeping: next.items.map(\.id), near: near.map(\.id))
         // La que suena conserva su sonido; solo cambia su lugar en la cola.
         if let current = window.current, current.id == item?.id { item = current }
         guard segments.count > 1 else { return }

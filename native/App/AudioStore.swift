@@ -5,7 +5,10 @@ import Foundation
 /// está lo que suena y lo que sigue, en Caches, y se borra solo al pasar del tope.
 final class AudioStore {
     private let folder: URL
-    private let limit = 700 * 1024 * 1024
+    private let limit = 400 * 1024 * 1024
+    /// Espacio que se le deja libre al iPhone. Para la que suena y las tres que siguen basta con poco.
+    private let reserve = (soon: 40 * 1024 * 1024, later: 600 * 1024 * 1024)
+    private var kept: Set<String> = [], near: Set<String> = []
     private var writing: [String: (handle: FileHandle, url: URL, size: Int, received: Int, ext: String)] = [:]
     static let extensions: Set<String> = ["m4a", "mp3", "flac", "wav", "aac", "caf", "mp4"]
 
@@ -31,10 +34,11 @@ final class AudioStore {
     func has(_ id: String) -> Bool { url(for: id) != nil }
 
     /// Recibe la canción por pedazos y en orden; hasta que llega completa no existe para el reproductor.
-    func append(id: String, ext: String, size: Int, offset: Int, data: Data) throws -> Bool {
+    func append(id: String, ext: String, size: Int, offset: Int, data: Data, soon: Bool) throws -> Bool {
         guard Self.extensions.contains(ext), size > 0, size <= 512 * 1024 * 1024 else { throw BridgeError("El formato no se puede tocar aquí", code: "UNSUPPORTED") }
         if offset == 0 {
             cancel(id)
+            guard makeRoom(for: size, soon: soon) else { throw BridgeError("No hay espacio en el iPhone", code: "FULL") }
             let url = folder.appendingPathComponent(name(id)).appendingPathExtension("part")
             FileManager.default.createFile(atPath: url.path, contents: nil)
             writing[id] = (try FileHandle(forWritingTo: url), url, size, 0, ext)
@@ -78,18 +82,39 @@ final class AudioStore {
     }
 
     /// Borra lo más viejo hasta volver al tope, sin tocar lo que está en la cola.
-    func trim(keeping ids: [String]) {
-        let keep = Set(ids.map(name))
-        let all = files().filter { $0.pathExtension != "part" }.map { url -> (URL, Int, Date) in
+    func trim(keeping ids: [String], near next: [String]) {
+        kept = Set(ids.map(name))
+        near = Set(next.map(name))
+        let all = oldestFirst()
+        evict(all, freeing: max(all.reduce(0) { $0 + $1.size } - limit, reserve.later - freeSpace()), except: kept)
+    }
+
+    private func oldestFirst() -> [(url: URL, size: Int, date: Date)] {
+        files().filter { $0.pathExtension != "part" }.map { url in
             let v = try? url.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
             return (url, v?.fileSize ?? 0, v?.contentModificationDate ?? .distantPast)
+        }.sorted { $0.date < $1.date }
+    }
+
+    private func evict(_ all: [(url: URL, size: Int, date: Date)], freeing bytes: Int, except keep: Set<String>) {
+        var left = bytes
+        for file in all where left > 0 && !keep.contains(file.url.deletingPathExtension().lastPathComponent) {
+            try? FileManager.default.removeItem(at: file.url)
+            left -= file.size
         }
-        var total = all.reduce(0) { $0 + $1.1 }
-        for (url, size, _) in all.sorted(by: { $0.2 < $1.2 }) where total > limit {
-            if keep.contains(url.deletingPathExtension().lastPathComponent) { continue }
-            try? FileManager.default.removeItem(at: url)
-            total -= size
-        }
+    }
+
+    private func freeSpace() -> Int {
+        let fresh = URL(fileURLWithPath: folder.path) // sin valores guardados
+        return (try? fresh.resourceValues(forKeys: [.volumeAvailableCapacityKey]))?.volumeAvailableCapacity ?? .max / 2
+    }
+
+    /// Con el iPhone casi lleno solo se quedan las que están por sonar.
+    private func makeRoom(for size: Int, soon: Bool) -> Bool {
+        let need = size + (soon ? reserve.soon : reserve.later)
+        if freeSpace() >= need { return true }
+        evict(oldestFirst(), freeing: need - freeSpace(), except: soon ? near : kept)
+        return freeSpace() >= need
     }
 
     func forget(_ id: String) {
