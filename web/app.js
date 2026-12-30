@@ -15,7 +15,7 @@ import { attachLongPress, describeItem, PRESSABLE } from './longpress.js';
 import { fisherYates, queueInsert, queueMove, queueDrop, queueShuffleToggle, queueRemoveTrack, restoreQueueState } from './queue-ops.js';
 import { pickKeeper, transferRefs } from './dupes.js';
 import { BUILD } from './build-info.js';
-import { createNative } from './native.js';
+import { createNative, withMusicSelection, readMusicItem } from './native.js';
 import { NativeAudio } from './native-audio.js';
 import { MediaRouter, createStage } from './media-router.js';
 import { isYouTube, remoteURL, toSavedReference, refreshed, REFRESH_MS } from './youtube-library.js';
@@ -881,21 +881,49 @@ async function sha256(file) {
 }
 const SPIN = '⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏';
 const importLock = createExclusive();
+let canPickMusic = false;
+function chooseImport() {
+  if (!canPickMusic) return $('#picker').click();
+  if (importLock.busy) return toast('Espera a que termine la importación');
+  const m = document.createElement('div');
+  m.className = 'menu';
+  m.innerHTML = `<div role="dialog" aria-label="Importar música">
+    <div class="mh"><b>Importar música</b></div>
+    <button class="mi" data-from="music">${I.disc} Desde Música o iTunes</button>
+    <button class="mi" data-from="files">${I.importI} Desde Archivos</button>
+    <button class="mi" data-from="cancel">Cancelar</button></div>`;
+  document.body.append(m); focusMenu(m);
+  m.addEventListener('click', async e => {
+    const from = e.target.closest('button')?.dataset.from;
+    if (!from && e.target !== m) return;
+    closeMenus();
+    if (from === 'files') return $('#picker').click();
+    if (from !== 'music') return;
+    try {
+      await importLock.run(() => withMusicSelection(native, items => importBatch(items, true)));
+    } catch (error) { alert((error.code || 'MUSIC') + ' · ' + error.message); }
+  });
+}
 async function importFiles(files) {
   files = [...files];
   if (!files.length) return;
   if (importLock.busy) return toast('Ya hay una importación en curso; espera a que termine');
   return importLock.run(() => importBatch(files));
 }
-async function importBatch(files) {
+async function importBatch(files, fromMusic = false) {
   try { await navigator.storage?.persist?.(); } catch {}
   S.importing = { done: 0, total: files.length, dup: 0, fixed: 0, bad: 0, errors: [] };
   let f = 0; const spinT = setInterval(() => { const el = $('#spin'); if (el) el.textContent = SPIN[f++ % SPIN.length]; }, 90);
   render(true);
   // SHA de versiones anteriores de pistas editadas: reimportar el archivo original no la duplica.
   const aliases = new Set(list().flatMap((t) => t.prevIds || []));
-  for (const file of files) {
+  // iOS puede generar bytes distintos al volver a exportar la misma pista.
+  const byMusicID = new Map(fromMusic ? list().filter(t => t.musicID).map(t => [t.musicID, t]) : []);
+  for (const entry of files) {
     try {
+      const known = fromMusic && entry.id && byMusicID.get(entry.id);
+      if (known && (await loadAudio(known).catch(() => null))?.size === known.size) { S.importing.dup++; continue; }
+      const { file, meta } = fromMusic ? await readMusicItem(native, entry) : { file: entry };
       if (!/^audio\/|^video\/mp4/.test(file.type) && !/\.(m4a|mp3|mp4|aac|wav|flac|ogg|opus|alac|m4b)$/i.test(file.name)) { S.importing.bad++; S.importing.errors.push(`${file.name}: formato no reconocido`); continue; }
       const id = await sha256(file);
       if (S.tracks.has(id) || aliases.has(id)) {
@@ -905,7 +933,7 @@ async function importBatch(files) {
         continue;
       }
       if (!await hasSpace(navigator.storage, file.size)) throw new Error('Almacenamiento insuficiente');
-      const m = await readMeta(file);
+      const m = Object.assign(await readMeta(file), meta);
       const dir = (file.webkitRelativePath || '').split('/').slice(0, -1).join('/');
       const container = sniffContainer(new Uint8Array(await file.slice(0, 16).arrayBuffer()));
       // Audio -> portada -> catálogo; si falla un paso se revierte lo escrito por ESTA importación.
@@ -918,6 +946,7 @@ async function importBatch(files) {
           return true;
         },
       }, build: (storage) => ({
+        ...(fromMusic && entry.id ? { musicID: entry.id } : {}),
         id, title: m.title, artist: m.artist, album: m.album, albumArtist: m.albumArtist, genre: m.genre, year: m.year, trackNo: m.trackNo, discNo: m.discNo,
         duration: m.duration, format: (file.name.split('.').pop() || '').toLowerCase(), mime: file.type, container, size: file.size,
         fileName: file.name, filenameFallback: m.filenameFallback, folder: dir || '', hasCover: !!m.cover, addedAt: Date.now(), storage,
@@ -925,8 +954,9 @@ async function importBatch(files) {
       }) });
       t._n = searchKey(t);
       S.tracks.set(id, t);
+      if (t.musicID) byMusicID.set(t.musicID, t);
     } catch (e) {
-      S.importing.errors.push(`${file.name}: ${e.message || e}`);
+      S.importing.errors.push(`${entry.name}: ${e.code ? e.code + " · " : ""}${e.message || e}`);
       if (/insuficiente/.test(e.message)) { toast('Almacenamiento insuficiente: importación detenida'); break; }
     } finally {
       S.importing.done++;
@@ -942,6 +972,7 @@ async function importBatch(files) {
   toast(`${countLabel(Math.max(0, added), 'añadida')}${r.fixed ? ` · ${countLabel(r.fixed, 'recuperada')}` : ''}${r.dup ? ` · ${countLabel(r.dup, 'duplicada omitida', 'duplicadas omitidas')}` : ''}${r.errors.length ? ` · ${r.errors.length} con error` : ''}`);
   if (r.errors.length) console.warn('import errors', r.errors), (S.lastErrors = r.errors);
   render(true);
+  if (fromMusic && r.errors.length) alert(r.errors.slice(0, 3).join('\n') + (r.errors.length > 3 ? '\nMás errores en esta importación' : ''));
 }
 const strip = (t) => { const { _n, ...rest } = t; return rest; };
 
@@ -2187,7 +2218,7 @@ document.addEventListener('click', async (e) => {
   const act = a.dataset.act;
   if (a.closest('.p-menu')) setPlayerMenu(false);
   ({
-    import: () => $('#picker').click(),
+    import: chooseImport,
     toggle, next: () => next(false), prev, close: closePlayer, fav: () => cur() && toggleFav(cur().id),
     shuffle: toggleShuffle, repeat: cycleRepeat, queue: showQueue, info: showInfo, editCur: () => cur() && editTrack(cur()),
     sheetClose: () => { queueDrag?.end(false); $('.p-sheet').hidden = true; },
@@ -3377,7 +3408,7 @@ Object.assign(ACTIONS_EXTRA, {
   let live = false;
   if (native && libraryReady) {
     // La app pudo seguir tocando mientras la página se recargaba: se retoma sin cortar el sonido.
-    try { const hello = await native.call('hello'); await refreshModels(); HAPTICS.supported = !!hello.haptics; if (HAPTICS.on) setHaptics(true); await applyNativeLog(hello.state.log); live = followNative(hello.state.state, true); } catch (e) { console.warn('[ISyMusic] app', e); }
+    try { const hello = await native.call('hello'); canPickMusic = hello.musicImport === true; await refreshModels(); HAPTICS.supported = !!hello.haptics; if (HAPTICS.on) setHaptics(true); await applyNativeLog(hello.state.log); live = followNative(hello.state.state, true); } catch (e) { console.warn('[ISyMusic] app', e); }
     if (live && st?.resume && audio.paused) audio.play().catch(() => {});
   }
   const updated = () => { if (st?.updatedFrom && st.updatedFrom !== BUILD.sha) toast(`Actualizado a ${shortOf(BUILD)} · ${songCount(S.tracks.size)} ${S.tracks.size === 1 ? 'intacta' : 'intactas'}`); };

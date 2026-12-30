@@ -104,6 +104,22 @@ La app de iPhone (carpeta `native/`) abre esta misma página, pero la música su
 
 Los efectos separan el bombo, la caja, los platillos, la voz y el bajo de cada canción, también en la PWA. Es un cálculo aproximado: falla más con distorsión fuerte o con bajos muy percusivos.
 
+## Importar desde Música o iTunes en el iPhone
+
+En **Biblioteca → + → Desde Música o iTunes**, permite el acceso, marca las canciones y confirma la selección. También puedes entrar desde **Ajustes → Mi biblioteca → Importar música**. Para elegir un MP3 o un M4A de una carpeta, toca **Desde Archivos**.
+
+Conserva los originales. ISyMusic guarda una copia M4A en su propia biblioteca y el iPhone necesita espacio temporal para exportar una pista a la vez. La exportación de iOS puede volver a codificar el audio. Al repetir la selección se omiten las canciones que ya están guardadas con el mismo identificador de Música. Las listas de reproducción no se reconstruyen.
+
+| Qué ves | Qué puedes hacer |
+|---|---|
+| Se abre Archivos directamente | El selector necesita la app nativa 0.3.0 o posterior y la página actualizada. Safari, la PWA y las versiones anteriores conservan el selector de archivos. |
+| Falta una canción | Elige música local que iOS permita exportar. Las pistas protegidas y las que solo están en la nube quedan fuera. |
+| PERMISSION | Revisa el acceso en Ajustes de iOS → Privacidad y seguridad → Contenido multimedia y Apple Music. |
+| HOST | El contenedor debe declarar el permiso de Música. Usa Archivos o instala el IPA firmado como app independiente. Cada instalación puede tener su propia biblioteca. |
+| EXPORT, READ o SIZE | Vuelve a intentarlo con espacio libre. Para una copia M4A mayor de 128 MiB usa el archivo original desde Archivos. |
+
+La prueba automatizada simula el selector. Falta comprobar la autorización y la exportación en un iPhone físico.
+
 ## Guardar canciones de YouTube
 
 En **Buscar → YouTube** busca o pega un enlace de YouTube o YouTube Music y toca **+**. La canción entra a tu biblioteca con su logo de YouTube y sirve en la cola, los favoritos y las playlists. Solo se guarda la referencia, así que necesita internet: sin conexión se ve apagada y la cola la salta.

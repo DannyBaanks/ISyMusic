@@ -32,3 +32,40 @@ export function createNative(scope = globalThis) {
     },
   };
 }
+
+// La selección pertenece a una sola página. Libera la copia temporal incluso sin espacio.
+export async function withMusicSelection(native, consume) {
+  const { session, tracks } = await native.call('music.pick');
+  if (!tracks.length) return;
+  try {
+    return await consume(tracks.map(({ title, id }, index) => ({
+      name: (title || 'Pista ' + (index + 1)).replace(/[/\\\0]/g, '_') + '.m4a',
+      title, id, session, index,
+    })));
+  } finally {
+    await native.call('music.close', { session });
+  }
+}
+
+const decode = (text) => Uint8Array.from(atob(text), c => c.charCodeAt(0));
+
+// Una pista por vez. No se conserva la biblioteca completa en la memoria de WebKit.
+export async function readMusicItem(native, item) {
+  const { session, index } = item;
+  const { size, cover, ...tags } = await native.call('music.export', { session, index });
+  if (!Number.isSafeInteger(size) || size < 1 || size > 128 * 1024 * 1024) throw new Error('Tamaño inválido. Usa Archivos.');
+  const parts = [];
+  for (let offset = 0; offset < size;) {
+    const bytes = decode(await native.call('music.read', { session }));
+    if (!bytes.length || offset + bytes.length > size) throw new Error('Copia incompleta. Intenta de nuevo.');
+    parts.push(bytes);
+    offset += bytes.length;
+  }
+  const meta = {};
+  if (item.title) meta.title = item.title;
+  for (const key of ['artist', 'album', 'albumArtist', 'genre', 'duration', 'trackNo', 'discNo']) {
+    if (tags[key]) meta[key] = tags[key];
+  }
+  if (cover) meta.cover = new Blob([decode(cover)], { type: 'image/jpeg' });
+  return { file: new File(parts, item.name, { type: 'audio/mp4' }), meta };
+}
