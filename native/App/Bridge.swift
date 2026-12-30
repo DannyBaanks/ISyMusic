@@ -12,6 +12,7 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
     static let version = 1
     let audio = AudioEngine()
     let models = ModelClient()
+    private let music = MusicImport()
     weak var web: WKWebView?
     private var needing = false
 
@@ -22,7 +23,7 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
     }
 
     /// La página recargó: lo que estaba escribiendo un modelo ya no tiene quien lo lea. La música sigue.
-    func pageReloaded() { models.stopAll() }
+    func pageReloaded() { models.stopAll(); music.reset() }
 
     private func emit(_ event: [String: Any]) {
         guard let web, PageGate.isHome(web.url) else { return }
@@ -67,7 +68,10 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
         switch method {
         case "hello":
             return ["version": Self.version, "app": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",
-                    "haptics": KickHaptics.supported, "state": audio.fullState()] as [String: Any]
+                    "musicImport": true, "haptics": KickHaptics.supported, "state": audio.fullState()] as [String: Any]
+
+        case "music.pick": return try await music.pick()
+        case "music.export", "music.read", "music.close": return try await music.run(method, args: args)
 
         case "audio.has": return audio.store.has(try trackID(args))
         case "audio.put":
