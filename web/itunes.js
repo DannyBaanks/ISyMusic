@@ -2,6 +2,7 @@
 // Solo se envían título y artista (nunca audio). Apple pide no pasar de ~20 consultas/minuto:
 // aquí, una cada 3 s como mínimo. Asignación automática solo con evidencia fuerte (sameTrack).
 import { sameTrack, sleep } from './enrich.js';
+import { readBoundedArtworkResponse } from './cover-safety.js';
 
 const API = 'https://itunes.apple.com/search';
 export const ITUNES_LIMIT = { gapMs: 3000 }; // mutable solo para pruebas
@@ -63,7 +64,6 @@ export async function fetchItunesCover(data, signal, fetchImpl = fetch) {
   if (!url) return null;
   let r = null;
   try { r = await fetchImpl(url, { signal }); } catch (e) { if (e?.name === 'AbortError') throw e; return null; }
-  if (!r || !r.ok) return null;
-  const b = await r.blob();
-  return b.size > 1000 && String(b.type).startsWith('image/') ? { blob: b, source: `itunes:${data.itunesCollectionId || data.itunesTrackId || 'art'}` } : null;
+  const blob = await readBoundedArtworkResponse(r, { signal });
+  return blob ? { blob, source: `itunes:${data.itunesCollectionId || data.itunesTrackId || 'art'}` } : null;
 }

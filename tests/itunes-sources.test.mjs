@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { itunesIdentify, fetchItunesCover, artworkUrl, storeCountry, ITUNES_LIMIT } from '../web/itunes.js';
 import { createIdentifier, createCoverFetcher, acceptCached } from '../web/sources.js';
-import { mergeMatch, isFetchedCover } from '../web/enrich.js';
+import { fetchCover, mergeMatch, isFetchedCover } from '../web/enrich.js';
+import { REMOTE_ARTWORK_MAX_BYTES } from '../web/cover-safety.js';
 import { cachedIdentify } from '../web/mb-cache.js';
 
 ITUNES_LIMIT.gapMs = 0;
@@ -46,11 +47,27 @@ test('iTunes: errores HTTP y límite se reportan; artworkUrl solo acepta mzstati
 });
 
 test('iTunes: portada descargada solo si es imagen real', async () => {
-  const img = { ok: true, blob: async () => new Blob([new Uint8Array(5000)], { type: 'image/jpeg' }) };
+  const img = new Response(new Uint8Array(5000), { headers: { 'Content-Type': 'image/jpeg' } });
   const c = await fetchItunesCover({ artwork: ART, itunesCollectionId: 2 }, undefined, async () => img);
   assert.equal(c.source, 'itunes:2'); assert.ok(isFetchedCover(c.source));
-  assert.equal(await fetchItunesCover({ artwork: ART }, undefined, async () => ({ ok: true, blob: async () => new Blob(['<html>'], { type: 'text/html' }) })), null);
+  assert.equal(await fetchItunesCover({ artwork: ART }, undefined, async () => new Response('<svg/>', { headers: { 'Content-Type': 'image/svg+xml' } })), null);
+  assert.equal(await fetchItunesCover({ artwork: ART }, undefined, async () => new Response('', {
+    headers: { 'Content-Type': 'image/jpeg', 'Content-Length': String(REMOTE_ARTWORK_MAX_BYTES + 1) },
+  })), null);
   assert.equal(await fetchItunesCover({ artwork: 'https://evil.example/x.jpg' }, undefined, async () => img), null);
+});
+
+test('Cover Art Archive aplica el mismo límite de descarga que iTunes', async () => {
+  let requested = '';
+  const cover = await fetchCover({ releaseId: 'release-id' }, undefined, async (url) => {
+    requested = url;
+    return new Response(new Uint8Array(1200), { headers: { 'Content-Type': 'image/webp' } });
+  });
+  assert.equal(requested, 'https://coverartarchive.org/release/release-id/front-500');
+  assert.equal(cover.blob.size, 1200); assert.equal(cover.blob.type, 'image/webp');
+  assert.equal(await fetchCover({ releaseId: 'release-id' }, undefined, async () => new Response('', {
+    headers: { 'Content-Type': 'image/jpeg', 'Content-Length': String(REMOTE_ARTWORK_MAX_BYTES + 1) },
+  })), null);
 });
 
 test('fuentes: MusicBrainz manda; iTunes solo si MB no encuentra; desactivable', async () => {
@@ -76,11 +93,29 @@ test('fuentes: MusicBrainz manda; iTunes solo si MB no encuentra; desactivable',
 
 test('fuentes: sin portada en Cover Art Archive se busca en iTunes', async () => {
   const cover = { blob: 'b', source: 'itunes:9' };
-  const f = createCoverFetcher({ caa: async () => null, itunes: async () => ({ status: 'match', data: { artwork: ART } }), itunesCover: async () => cover });
+  const clean = async (blob) => blob;
+  const f = createCoverFetcher({ caa: async () => null, itunes: async () => ({ status: 'match', data: { artwork: ART } }), itunesCover: async () => cover, sanitize: clean });
   assert.equal(await f({ title: 'X', artist: 'Y', releaseId: 'r' }), cover);
   const caa = { blob: 'c', source: 'coverartarchive:release/r' };
-  assert.equal(await createCoverFetcher({ caa: async () => caa, itunes: async () => { throw new Error('no'); } })({ title: 'X' }), caa);
-  assert.equal(await createCoverFetcher({ caa: async () => null, useItunes: () => false })({ title: 'X' }), null);
+  assert.equal(await createCoverFetcher({ caa: async () => caa, itunes: async () => { throw new Error('no'); }, sanitize: clean })({ title: 'X' }), caa);
+  assert.equal(await createCoverFetcher({ caa: async () => null, useItunes: () => false, sanitize: clean })({ title: 'X' }), null);
+});
+
+test('fuentes: toda portada se sanea y un rechazo de CAA permite probar iTunes', async () => {
+  const seen = [];
+  const sanitize = async (blob) => { seen.push(blob); return blob === 'bad' ? null : `safe:${blob}`; };
+  const f = createCoverFetcher({
+    caa: async () => ({ blob: 'bad', source: 'coverartarchive:release/r' }),
+    itunes: async () => ({ status: 'match', data: { artwork: ART } }),
+    itunesCover: async () => ({ blob: 'apple', source: 'itunes:9' }),
+    sanitize,
+  });
+  assert.deepEqual(await f({ title: 'X', artist: 'Y', releaseId: 'r' }), { blob: 'safe:apple', source: 'itunes:9' });
+  const direct = createCoverFetcher({
+    itunesCover: async () => ({ blob: 'direct', source: 'itunes:10' }), sanitize,
+  });
+  assert.deepEqual(await direct({ source: 'itunes' }), { blob: 'safe:direct', source: 'itunes:10' });
+  assert.deepEqual(seen, ['bad', 'apple', 'direct']);
 });
 
 test('caché: un "sin resultados" de antes de iTunes no bloquea la búsqueda nueva', async () => {
@@ -113,7 +148,7 @@ test('UI: enlaces de artista/álbum, campo álbum, iTunes en ajustes, módulos p
   assert.match(app, /<label>Álbum<input name="album"/);
   assert.match(app, /saveEdit\(t, \{ title, artist, album \}/);
   assert.match(app, /data-act="enrichItunes"/);
-  for (const m of ['itunes.js', 'sources.js']) assert.ok(sw.includes(`'${m}'`), `${m} en el shell del SW`);
+  for (const m of ['itunes.js', 'sources.js', 'cover-safety.js']) assert.ok(sw.includes(`'${m}'`), `${m} en el shell del SW`);
   assert.match(css, /--tb:max\(6px,calc\(var\(--sb\) - 16px\)\)/);
   assert.match(css, /#tabs\{[^}]*padding-bottom:var\(--tb\)\}/);
   assert.doesNotMatch(css, /#mini\{[^}]*var\(--sb\)/, 'el mini reproductor se apoya en la barra, no en el safe area entero');

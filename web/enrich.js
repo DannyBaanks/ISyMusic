@@ -2,6 +2,8 @@
 // Solo se envían título, artista y duración. Nunca audio. 1 petición/seg a MusicBrainz.
 // Asignación automática solo con evidencia fuerte; lo dudoso queda "pendiente de revisión".
 
+import { readBoundedArtworkResponse } from './cover-safety.js';
+
 const MB = 'https://musicbrainz.org/ws/2';
 const norm = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
   .replace(/ø/g, 'o').replace(/æ/g, 'ae').replace(/&/g, ' and ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
@@ -119,12 +121,13 @@ export async function identify(t, signal, fetchImpl) {
 }
 const brief = (r) => ({ id: r.id, title: r.title, artist: (r['artist-credit'] || []).map((a) => a.name).join(', '), album: r.releases?.[0]?.title || '', length: r.length });
 
-export async function fetchCover(mb, signal) {
+export async function fetchCover(mb, signal, fetchImpl = fetch) {
   for (const path of [mb.releaseId && `release/${mb.releaseId}`, mb.releaseGroupId && `release-group/${mb.releaseGroupId}`].filter(Boolean)) {
     let r = null;
-    try { r = await fetch(`https://coverartarchive.org/${path}/front-500`, { signal }); }
+    try { r = await fetchImpl(`https://coverartarchive.org/${path}/front-500`, { signal }); }
     catch (e) { if (e?.name === 'AbortError') throw e; }
-    if (r && r.ok) { const b = await r.blob(); if (b.size > 1000 && b.type.startsWith('image/')) return { blob: b, source: `coverartarchive:${path}` }; }
+    const blob = await readBoundedArtworkResponse(r, { signal });
+    if (blob) return { blob, source: `coverartarchive:${path}` };
   }
   return null;
 }
