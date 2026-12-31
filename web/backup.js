@@ -13,6 +13,35 @@ export const BACKUP_LIMITS = Object.freeze({
   maxPlays: 10_000_000,
 });
 
+/** Lee como máximo maxBytes del File antes de crear el texto completo que consumirá JSON.parse. */
+export async function readCatalogBackup(file) {
+  if (!(file instanceof Blob)) throw new Error('Archivo de respaldo inválido');
+  if (file.size > BACKUP_LIMITS.maxBytes) throw new Error('Respaldo demasiado grande');
+  const reader = file.stream().getReader();
+  const decoder = new TextDecoder();
+  const parts = [];
+  let total = 0, complete = false;
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      if (!(value instanceof Uint8Array)) throw new Error('No se pudo leer el respaldo');
+      total += value.byteLength;
+      if (total > BACKUP_LIMITS.maxBytes) throw new Error('Respaldo demasiado grande');
+      parts.push(decoder.decode(value, { stream: true }));
+    }
+    if (total !== file.size) throw new Error('No se pudo leer el respaldo completo');
+    parts.push(decoder.decode());
+    complete = true;
+  } finally {
+    if (!complete) await reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
+  const text = parts.join('');
+  if (text.length > BACKUP_LIMITS.maxBytes) throw new Error('Respaldo demasiado grande');
+  return text;
+}
+
 const SUPPORTED_VERSIONS = new Set([1, 2]);
 const DANGEROUS_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const SECRET_KEYS = new Set(['key', 'apikey', 'api_key', 'token', 'secret', 'password', 'authorization', 'discovery', 'relay', 'credentials']);

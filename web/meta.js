@@ -4,6 +4,13 @@
 const td = (enc) => new TextDecoder(enc);
 const latin1 = (u8) => td('latin1').decode(u8);
 
+export const META_LIMITS = Object.freeze({
+  maxAtomOrTagBytes: 16 * 1024 * 1024,
+  maxArtworkBytes: 8 * 1024 * 1024,
+  maxAtomsOrFrames: 4096,
+});
+class MetadataLimitError extends Error {}
+
 async function slice(file, a, b) {
   return new Uint8Array(await file.slice(a, b).arrayBuffer());
 }
@@ -11,15 +18,16 @@ const u32 = (u8, o) => ((u8[o] << 24) | (u8[o + 1] << 16) | (u8[o + 2] << 8) | u
 
 // ---------- MP4 ----------
 async function findTopAtom(file, name) {
-  let off = 0;
+  let off = 0, atoms = 0;
   while (off + 8 <= file.size) {
+    if (++atoms > META_LIMITS.maxAtomsOrFrames) throw new MetadataLimitError('Demasiados átomos MP4');
     const h = await slice(file, off, off + 16);
     let size = u32(h, 0);
     const type = latin1(h.subarray(4, 8));
     let hdr = 8;
     if (size === 1) { size = u32(h, 8) * 2 ** 32 + u32(h, 12); hdr = 16; }
     else if (size === 0) size = file.size - off;
-    if (size < 8) return null;
+    if (!Number.isSafeInteger(size) || size < hdr || size > file.size - off) return null;
     if (type === name) return { off, size, hdr };
     off += size;
   }
@@ -27,8 +35,9 @@ async function findTopAtom(file, name) {
 }
 
 function* children(u8, start, end) {
-  let o = start;
+  let o = start, atoms = 0;
   while (o + 8 <= end) {
+    if (++atoms > META_LIMITS.maxAtomsOrFrames) throw new MetadataLimitError('Demasiados átomos MP4');
     const size = u32(u8, o);
     const type = latin1(u8.subarray(o + 4, o + 8));
     if (size < 8 || o + size > end) return;
@@ -44,6 +53,7 @@ function child(u8, start, end, type) {
 async function readMP4(file) {
   const moovH = await findTopAtom(file, 'moov');
   if (!moovH) return null;
+  if (moovH.size > META_LIMITS.maxAtomOrTagBytes) throw new MetadataLimitError('Metadatos MP4 demasiado grandes');
   const u8 = await slice(file, moovH.off, moovH.off + moovH.size);
   const out = {};
   const s = moovH.hdr, e = u8.length;
@@ -71,6 +81,7 @@ async function readMP4(file) {
       const kind = u32(u8, data.start) & 0xffffff;
       const payload = u8.subarray(data.start + 8, data.end);
       if (item.type === 'covr') {
+        if (payload.byteLength > META_LIMITS.maxArtworkBytes) throw new MetadataLimitError('Portada incrustada demasiado grande');
         out.cover = new Blob([payload.slice()], { type: kind === 14 ? 'image/png' : 'image/jpeg' });
       } else if (item.type === '\xa9gen') {
         for (const d of children(u8, item.start, item.end)) {
@@ -190,11 +201,13 @@ async function readID3(file) {
   if (ver !== 3 && ver !== 4) return null;
   const size = readSyncsafe(h, 6);
   if (size < 0 || 10 + size > file.size) return null;
+  if (size > META_LIMITS.maxAtomOrTagBytes) throw new MetadataLimitError('Etiqueta ID3 demasiado grande');
   const u8 = await slice(file, 10, 10 + size);
   const out = {};
   const map = { TIT2: 'title', TPE1: 'artist', TALB: 'album', TPE2: 'albumArtist', TCON: 'genre', TYER: 'year', TDRC: 'year', TRCK: 'trackNo', TPOS: 'discNo' };
   let o = 0, frames = 0;
-  while (o + 10 <= u8.length && ++frames <= 4096) {
+  while (o + 10 <= u8.length) {
+    if (++frames > META_LIMITS.maxAtomsOrFrames) throw new MetadataLimitError('Demasiadas tramas ID3');
     const id = latin1(u8.subarray(o, o + 4));
     if (!/^[A-Z0-9]{4}$/.test(id)) break;
     const fs = ver === 4 ? readSyncsafe(u8, o + 4) : u32(u8, o + 4);
@@ -213,7 +226,10 @@ async function readID3(file) {
       p += 2; // \0 + picture type
       if (enc === 1 || enc === 2) { while (p + 1 < body.length && !(body[p] === 0 && body[p + 1] === 0)) p += 2; p += 2; }
       else { while (p < body.length && body[p] !== 0) p++; p++; }
-      if (p < body.length) out.cover = new Blob([body.slice(p)], { type: mime.includes('/') ? mime : 'image/' + mime.toLowerCase() });
+      if (p < body.length) {
+        if (body.length - p > META_LIMITS.maxArtworkBytes) throw new MetadataLimitError('Portada incrustada demasiado grande');
+        out.cover = new Blob([body.slice(p)], { type: mime.includes('/') ? mime : 'image/' + mime.toLowerCase() });
+      }
     }
     o = next;
   }
@@ -325,7 +341,7 @@ export async function readMeta(file) {
   let tags = null;
   try {
     tags = (await readID3(file)) || (/\.(m4a|mp4|m4b|aac|alac|mov)$/i.test(file.name) || /mp4|m4a/.test(file.type) ? await readMP4(file) : null);
-  } catch (e) { tags = null; }
+  } catch (e) { if (e instanceof MetadataLimitError) throw e; tags = null; }
   tags = tags || {};
   if (!tags.genre && file.size >= 128 && /\.mp3$/i.test(file.name)) {
     const tail = await slice(file, file.size - 128, file.size).catch(() => null);
@@ -347,4 +363,23 @@ export async function readMeta(file) {
     discNo: position(tags.discNo),
     tagged: !!(tags.title || tags.artist),
   };
+}
+
+/** Ejecuta el lector acotado fuera del hilo de la interfaz para archivos recién seleccionados. */
+export function readMetaInWorker(file, { WorkerClass = globalThis.Worker } = {}) {
+  if (typeof WorkerClass !== 'function') return Promise.reject(new Error('Este navegador no permite leer metadatos de forma segura'));
+  const worker = new WorkerClass(new URL('./meta-worker.js', import.meta.url), { type: 'module' });
+  return new Promise((resolve, reject) => {
+    let done = false;
+    const finish = (value, error) => {
+      if (done) return;
+      done = true;
+      worker.terminate();
+      if (error) reject(new Error(error)); else resolve(value);
+    };
+    worker.onmessage = ({ data }) => data?.error ? finish(null, data.error) : finish(data?.meta);
+    worker.onerror = (event) => { event?.preventDefault?.(); finish(null, event?.message || 'No se pudieron leer los metadatos'); };
+    try { worker.postMessage({ file }); }
+    catch (error) { finish(null, error?.message || String(error)); }
+  });
 }
