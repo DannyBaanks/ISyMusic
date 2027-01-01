@@ -5,7 +5,7 @@ import { prefHeader, prefIndex, filterPrefs } from './settings.js';
 import { thumbnail } from './catalog-sync.js';
 import { createMusicSync, metadata as syncMetadata } from './private-sync.js';
 import { db, saveAudio, loadAudio, deleteAudio, removeAudio, audioBackend, wipeLibraryData, setDbBlockedHandler } from './db.js';
-import { readMeta, genreIndex, genreKey, genreNames, albumGroups, albumOf } from './meta.js';
+import { readMeta, readMetaInWorker, genreIndex, genreKey, genreNames, albumGroups, albumOf } from './meta.js';
 import { mergeMatch, isFetchedCover } from './enrich.js';
 import { createIdentifier, createCoverFetcher, acceptCached } from './sources.js';
 import { runDiscovery, testConnection, normalizeRelay, validMbid, POLICY } from './discovery.js';
@@ -23,6 +23,7 @@ import { createLoader, sniffContainer, classify, explain, buildDiagnostic, forma
 import { createUpdater, describeUpdate, busyReason, BUSY_TEXT } from './update.js';
 import { createMbCache, cachedIdentify } from './mb-cache.js';
 import { createExclusive, commitTrack, hasSpace, repairAudio } from './importer.js';
+import { assertMediaFile, sha256File } from './sha256.js';
 import { installViewportFix } from './viewport.js';
 import { placeholderPeaks, waveMask, decodeLowRate, peaksFromChannels } from './wave.js';
 import { createSeekRibbon, clockWatchStep, createDisplayClock } from './seek-ribbon.js';
@@ -31,7 +32,7 @@ import { createCoverFx } from './cover-fx.js';
 import { pulseFromChannels, createPulseReader, isPulse, PULSE_KEY } from './pulse.js';
 import { CHOREO_KEY, analyzeChoreo, decodeForChoreo, isChoreo, createChoreoReader, kickList } from './choreo.js';
 import { writeTags, applyLibraryEdit, remapIds, rehashTrack, resumeRehash } from './tag-write.js';
-import { validateCatalogBackup } from './backup.js';
+import { readCatalogBackup, validateCatalogBackup } from './backup.js';
 import { officialUrl } from './youtube-official.js';
 import { createYoutubeUI, loadIframeApi, YT_LOGO } from './youtube-ui.js';
 import { createCompanionM0b, COMPANION_SCHEME_HELLO } from './companion-m0b.js';
@@ -874,11 +875,6 @@ function refreshRows() {
 }
 
 // ---------------- importación ----------------
-async function sha256(file) {
-  const buf = await file.arrayBuffer();
-  const h = await crypto.subtle.digest('SHA-256', buf);
-  return [...new Uint8Array(h)].map((b) => b.toString(16).padStart(2, '0')).join('');
-}
 const SPIN = '⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏';
 const importLock = createExclusive();
 let canPickMusic = false;
@@ -925,7 +921,8 @@ async function importBatch(files, fromMusic = false) {
       if (known && (await loadAudio(known).catch(() => null))?.size === known.size) { S.importing.dup++; continue; }
       const { file, meta } = fromMusic ? await readMusicItem(native, entry) : { file: entry };
       if (!/^audio\/|^video\/mp4/.test(file.type) && !/\.(m4a|mp3|mp4|aac|wav|flac|ogg|opus|alac|m4b)$/i.test(file.name)) { S.importing.bad++; S.importing.errors.push(`${file.name}: formato no reconocido`); continue; }
-      const id = await sha256(file);
+      assertMediaFile(file);
+      const id = await sha256File(file);
       if (S.tracks.has(id) || aliases.has(id)) {
         const st = await repairAudio(S.tracks.get(id), file, { loadAudio, removeAudio, saveAudio, room: () => hasSpace(navigator.storage, file.size) });
         if (st) { const t = S.tracks.get(id); t.storage = st; await db.replaceTrack(strip(t)); if (playErr?.trackId === id) { clearPlayError(); loader.invalidate(); } S.importing.fixed++; }
@@ -933,7 +930,7 @@ async function importBatch(files, fromMusic = false) {
         continue;
       }
       if (!await hasSpace(navigator.storage, file.size)) throw new Error('Almacenamiento insuficiente');
-      const m = Object.assign(await readMeta(file), meta);
+      const m = Object.assign(await readMetaInWorker(file), meta);
       const dir = (file.webkitRelativePath || '').split('/').slice(0, -1).join('/');
       const container = sniffContainer(new Uint8Array(await file.slice(0, 16).arrayBuffer()));
       // Audio -> portada -> catálogo; si falla un paso se revierte lo escrito por ESTA importación.
@@ -2381,7 +2378,12 @@ document.addEventListener('submit', (e) => {
   }
 });
 $('#picker').addEventListener('change', (e) => { importFiles(e.target.files); e.target.value = ''; });
-$('#restore').addEventListener('change', async (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) restoreCatalog(await f.text()); });
+$('#restore').addEventListener('change', async (e) => {
+  const f = e.target.files[0]; e.target.value = '';
+  if (!f) return;
+  try { await restoreCatalog(await readCatalogBackup(f)); }
+  catch (err) { toast('No se pudo restaurar: ' + (err?.message || err)); }
+});
 
 // gestos en la portada: deslizar ←/→ cambia pista, ↓ cierra
 (() => {
@@ -2530,7 +2532,7 @@ const musicSync = createMusicSync({
     const data = blob || new Blob([Uint8Array.from(atob(text), c => c.charCodeAt(0))]);
     if (await data.slice(4,8).text() !== 'ftyp') return false;
     const file = new File([data], 'ISyTube [' + delivery.videoId + '].m4a', {type:'audio/mp4'});
-    if (await sha256(file) !== delivery.hash || !allowed()) return false;
+    if (await sha256File(file) !== delivery.hash || !allowed()) return false;
     if (!S.tracks.has(delivery.hash)) await importFiles([file]);
     return S.tracks.has(delivery.hash);
   },
@@ -2866,7 +2868,7 @@ async function writeFileTags(t) {
     const back = await readMeta(new File([w.blob], t.fileName || 'x', { type: f.type }));
     if (back.title !== t.title || (t.artist && back.artist !== t.artist) || (t.album && back.album !== t.album)) return note('La verificación del archivo reescrito no coincidió; se conserva el original');
     if (!await hasSpace(navigator.storage, w.blob.size)) return note('Almacenamiento insuficiente para reescribir el archivo');
-    const newId = await sha256(w.blob);
+    const newId = await sha256File(w.blob);
     const res = await rehashTrack({ track: strip(t), blob: w.blob, newId, deps: rehashDeps() });
     if (res.status === 'collision') return note('Ya existe en la biblioteca un archivo idéntico al resultado');
     if (res.status === 'error') return note(`No se pudo guardar el archivo nuevo: ${res.error?.message || res.error}`);
