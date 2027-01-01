@@ -1,5 +1,7 @@
 // ISyMusic — Paleta de tres colores de la portada (local: la imagen nunca sale del dispositivo).
 // No abre AudioContext ni toca la ruta de reproducción.
+import { ARTWORK_MAX_EDGE, ARTWORK_MAX_PIXELS, inspectArtworkBlob } from './cover-safety.js';
+
 export const DEFAULT_PALETTE = Object.freeze(['#e0b49a', '#b0683f', '#3c4a43']);
 
 const toHex = ({ r, g, b }) => '#' + [r, g, b].map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('');
@@ -128,12 +130,19 @@ export function carryManualChoice(prev, next) {
 /** Lee la portada guardada (Blob) ya decodificada. Sin carreras: espera a que la imagen esté lista. */
 export async function pixelsFromBlob(blob, size = 48) {
   if (!blob || typeof document === 'undefined') return null;
+  if (!await inspectArtworkBlob(blob)) return null;
   const canvas = document.createElement('canvas'); canvas.width = canvas.height = size;
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   if (!ctx) return null;
   let drawn = false;
   if (typeof createImageBitmap === 'function') {
-    try { const bmp = await createImageBitmap(blob); ctx.drawImage(bmp, 0, 0, size, size); bmp.close?.(); drawn = true; } catch {}
+    try {
+      const bmp = await createImageBitmap(blob);
+      const safe = bmp.width <= ARTWORK_MAX_EDGE && bmp.height <= ARTWORK_MAX_EDGE
+        && bmp.width <= Math.floor(ARTWORK_MAX_PIXELS / bmp.height);
+      if (safe) { ctx.drawImage(bmp, 0, 0, size, size); drawn = true; }
+      bmp.close?.();
+    } catch {}
   }
   if (!drawn) {
     const url = URL.createObjectURL(blob);
@@ -141,6 +150,8 @@ export async function pixelsFromBlob(blob, size = 48) {
       const image = new Image(); image.src = url;
       if (image.decode) await image.decode();
       else await new Promise((resolve, reject) => { image.onload = resolve; image.onerror = reject; });
+      if (image.naturalWidth > ARTWORK_MAX_EDGE || image.naturalHeight > ARTWORK_MAX_EDGE
+          || image.naturalWidth > Math.floor(ARTWORK_MAX_PIXELS / image.naturalHeight)) return null;
       ctx.drawImage(image, 0, 0, size, size); drawn = true;
     } catch { return null; } finally { URL.revokeObjectURL(url); }
   }
@@ -151,6 +162,7 @@ export async function pixelsFromBlob(blob, size = 48) {
 
 /** Huella de la imagen (SHA-256) para compartir la paleta entre canciones con la misma portada. */
 export async function artworkHash(blob) {
+  if (!await inspectArtworkBlob(blob)) throw new Error('portada fuera de límites');
   const buf = await blob.arrayBuffer();
   if (globalThis.crypto?.subtle) {
     const d = new Uint8Array(await crypto.subtle.digest('SHA-256', buf));
@@ -163,7 +175,8 @@ export async function artworkHash(blob) {
 
 /** Paleta completa lista para guardar en la canción, o null si la portada no se pudo leer. */
 export async function analyzeCoverBlob(blob) {
-  const [data, hash] = await Promise.all([pixelsFromBlob(blob), artworkHash(blob)]);
+  const data = await pixelsFromBlob(blob);
+  const hash = data && await artworkHash(blob);
   const a = data && analyzeCoverPixels(data);
   if (!a) return null;
   return { colors: a.colors, roles: a.roles, selected: a.roles[0], manual: false, artworkHash: hash, version: PALETTE_VERSION };
