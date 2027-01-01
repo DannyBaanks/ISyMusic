@@ -95,9 +95,9 @@ test('fuentes: sin portada en Cover Art Archive se busca en iTunes', async () =>
   const cover = { blob: 'b', source: 'itunes:9' };
   const clean = async (blob) => blob;
   const f = createCoverFetcher({ caa: async () => null, itunes: async () => ({ status: 'match', data: { artwork: ART } }), itunesCover: async () => cover, sanitize: clean });
-  assert.equal(await f({ title: 'X', artist: 'Y', releaseId: 'r' }), cover);
+  assert.deepStrictEqual(await f({ title: 'X', artist: 'Y', releaseId: 'r' }), cover);
   const caa = { blob: 'c', source: 'coverartarchive:release/r' };
-  assert.equal(await createCoverFetcher({ caa: async () => caa, itunes: async () => { throw new Error('no'); }, sanitize: clean })({ title: 'X' }), caa);
+  assert.deepStrictEqual(await createCoverFetcher({ caa: async () => caa, itunes: async () => { throw new Error('no'); }, sanitize: clean })({ title: 'X' }), caa);
   assert.equal(await createCoverFetcher({ caa: async () => null, useItunes: () => false, sanitize: clean })({ title: 'X' }), null);
 });
 
