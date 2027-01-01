@@ -48,10 +48,15 @@ test('stamp-build: SHA, fecha y caché por build coherentes en sw.js, build-info
   assert.throws(() => execFileSync('node', [join(process.cwd(), 'scripts/stamp-build.mjs'), '--sha', 'nope'], { cwd: d, stdio: 'pipe' }));
 });
 
-test('workflow: estampa con GITHUB_SHA antes de subir el artefacto', () => {
+test('CI valida el build aislado y Pages solo publica la retirada', () => {
   const wf = readFileSync('.github/workflows/pages.yml', 'utf8');
-  const stamp = wf.indexOf('stamp-build.mjs'), upload = wf.indexOf('upload-pages-artifact');
-  assert.ok(stamp > 0 && upload > stamp);
+  assert.match(wf, /node scripts\/build-dedicated.mjs dist/);
+  assert.match(wf, /upload-pages-artifact@v3\s+with: \{ path: legacy-pages \}/);
+  const config = JSON.parse(readFileSync('vercel.json', 'utf8'));
+  assert.equal(config.outputDirectory, 'dist');
+  assert.match(config.buildCommand, /VERCEL_GIT_COMMIT_SHA .*build-dedicated.mjs dist\/ISyMusic/);
+  assert.doesNotMatch(readFileSync('legacy-pages/index.html','utf8'), /<script/i);
+  assert.match(readFileSync('legacy-pages/sw.js','utf8'), /registration.unregister/);
 });
 
 test('busyReason y describeUpdate', () => {

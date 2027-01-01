@@ -11,11 +11,11 @@
 <p>
   <strong>Reproductor de tu propia música para iPhone, instalable desde Safari. Sin cuentas, sin anuncios y sin servidores imprescindibles.</strong>
   <br />
-  <sub>HTML + CSS + JavaScript vanilla (módulos ES) &middot; sin frameworks &middot; IndexedDB + OPFS &middot; publicado en GitHub Pages</sub>
+  <sub>HTML + CSS + JavaScript vanilla (módulos ES) &middot; sin frameworks &middot; IndexedDB + OPFS &middot; publicado en Vercel</sub>
 </p>
 
 <p>
-  <a href="https://dannybaanks.github.io/ISyMusic/"><img src="https://img.shields.io/badge/Abrir-dannybaanks.github.io%2FISyMusic-E07A4F?style=flat-square&labelColor=09090E" alt="Abrir la app" /></a>
+  <a href="https://isymusic.vercel.app/ISyMusic/"><img src="https://img.shields.io/badge/Abrir-isymusic.vercel.app%2FISyMusic-E07A4F?style=flat-square&labelColor=09090E" alt="Abrir la app" /></a>
   <img src="https://img.shields.io/badge/PWA-Safari%20iOS-0A84FF?style=flat-square&logo=safari&logoColor=white&labelColor=09090E" alt="PWA Safari iOS" />
   <img src="https://img.shields.io/badge/Audio-Local-15151E?style=flat-square&labelColor=09090E&color=7FB894" alt="Audio local" />
   <a href="https://github.com/DannyBaanks/ISyMusic/actions/workflows/pages.yml"><img src="https://img.shields.io/github/actions/workflow/status/DannyBaanks/ISyMusic/pages.yml?branch=main&style=flat-square&label=CI&labelColor=09090E" alt="CI" /></a>
@@ -151,7 +151,7 @@ En **Ajustes &rarr; Apariencia** eliges los colores de la app y cuánto movimien
 <p>No hay nada que compilar. Abre la app en Safari y añádela a la pantalla de inicio:</p>
 
 <ol>
-  <li>En el iPhone, abre <a href="https://dannybaanks.github.io/ISyMusic/"><code>https://dannybaanks.github.io/ISyMusic/</code></a> en <strong>Safari</strong>.</li>
+  <li>En el iPhone, abre <a href="https://isymusic.vercel.app/ISyMusic/"><code>https://isymusic.vercel.app/ISyMusic/</code></a> en <strong>Safari</strong>.</li>
   <li>Toca <kbd>Compartir</kbd> &rarr; <kbd>Añadir a pantalla de inicio</kbd> y abre ISyMusic desde el icono.</li>
   <li>Toca <kbd>+</kbd> en Biblioteca (o <kbd>Ajustes</kbd> &rarr; <kbd>Mi biblioteca</kbd> &rarr; <kbd>Importar música</kbd>), elige tus archivos en Archivos y listo.</li>
 </ol>
@@ -166,7 +166,7 @@ tailscale serve --bg 8642          # HTTPS dentro de tu tailnet: Safari lo exige
 
 | Dónde la abres | Qué pasa |
 |---|---|
-| `https://dannybaanks.github.io/ISyMusic/` | Build publicado por CI desde `main`, con identidad (versión + SHA) y caché propia |
+| `https://isymusic.vercel.app/ISyMusic/` | Build publicado por CI desde `main`, con identidad (versión + SHA) y caché propia |
 | Tu HTTPS (Tailscale u otro) | Mismo código de `web/` sin estampar: el build se ve como `dev` |
 | `http://<ip-local>` | No sirve: Safari no da Service Worker, OPFS ni `crypto.subtle` sin contexto seguro |
 
@@ -288,7 +288,7 @@ npm run e2e                       # Chromium con viewport de iPhone; capturas en
 node scripts/readme-assets.mjs    # regenera las imágenes de este README (docs/assets/, 2x)
 ```
 
-CI (`.github/workflows/pages.yml`) corre las pruebas Node y el E2E en Chromium. Cuando pasan las de Node en `main`, estampa el build (`scripts/stamp-build.mjs`) y publica `web/` en GitHub Pages. El E2E avisa, pero no frena la publicación: sin GPU, las pruebas visuales de GitHub fallan a veces.
+CI (`.github/workflows/pages.yml`) prueba Node, el build aislado y Chromium. GitHub Pages solo distribuye el aviso de retirada y el worker que se desregistra. La configuración de Vercel publica exclusivamente `dist/`, con la PWA en `/ISyMusic/`.
 
 `.github/workflows/ios.yml` compila la app nativa de [`ios/`](ios/README.md) cuando cambia esa carpeta.
 
@@ -378,14 +378,14 @@ CI (`.github/workflows/pages.yml`) corre las pruebas Node y el E2E en Chromium. 
 - **Integridad del shell:** los hashes por recurso detectan archivos que no corresponden al Service Worker publicado. **No** autentican un servidor completamente comprometido. GitHub Pages comparte origen con otros proyectos del mismo usuario: ver [`SECURITY.md`](SECURITY.md).
 - **Límites conocidos:** OPFS e IndexedDB no comparten transacción. Quedan escenarios de interrupción y de varias pestañas a la vez por validar.
 - **Lo que una PWA no da:** aparecer en la app Música, Siri, CarPlay o widgets. Eso exige una app nativa. En [`ios/`](ios/README.md) hay una primera versión en SwiftUI con biblioteca y reproductor propios; hoy se compila sin firmar y todavía no trae la onda, los ambientes ni las playlists de la PWA.
-- **Rollback:** Pages publica `web/` desde `main`. Un `git revert <commit>` y push genera un build nuevo que el iPhone detecta y aplica igual. La biblioteca no se toca en las actualizaciones.
+- **Rollback**. En Vercel selecciona un despliegue aislado anterior del mismo proyecto. Conserva el dominio de producción.
 
 Licencia [MIT](LICENSE). El escáner incluye [jsQR](web/vendor/jsQR.js) bajo [Apache 2.0](web/vendor/jsQR-LICENSE.txt).
 
 <div align="center">
 <br />
 <sub>
-  <a href="https://dannybaanks.github.io/ISyMusic/">Abrir ISyMusic</a> &nbsp;&middot;&nbsp;
+  <a href="https://isymusic.vercel.app/ISyMusic/">Abrir ISyMusic</a> &nbsp;&middot;&nbsp;
   <a href="SECURITY.md">Seguridad</a> &nbsp;&middot;&nbsp;
   <a href="docs/DISCOVERY.md">Discovery</a> &nbsp;&middot;&nbsp;
   <a href="relay/README.md">Relay</a> &nbsp;&middot;&nbsp;

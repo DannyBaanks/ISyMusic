@@ -29,7 +29,7 @@ struct SettingsView: View {
                 }
 
                 Section {
-                    Link(destination: URL(string: "https://dannybaanks.github.io/ISyMusic/")!) {
+                    Link(destination: URL(string: "https://isymusic.vercel.app/ISyMusic/")!) {
                         Label("Abrir la versión web", systemImage: "safari")
                     }
                     LabeledContent("Versión", value: version)

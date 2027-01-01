@@ -5,8 +5,8 @@
   y Chat envía tus mensajes a ChatGPT a través de esa PC. La clave del vínculo se guarda en IndexedDB, en el mismo origen que la biblioteca.
 - **Riesgo alto en GitHub Pages.** Cualquier proyecto en el mismo origen puede leer la biblioteca,
   las claves y el vínculo de la PC, y modificar la caché ejecutable. Los prefijos y las rutas no aíslan.
-  No introduzcas datos privados en esa versión. El despliegue actual y el cliente nativo siguen apuntando a Pages.
-  El build dedicado es independiente y requiere completar la migración descrita abajo.
+  La dirección oficial es https://isymusic.vercel.app/ISyMusic/. Pages solo publica el aviso
+  y el worker de retirada. Las instalaciones antiguas pueden conservar datos y código en caché.
 - **App de iPhone (`native/`):** el puente solo atiende a la página de ISyMusic en el marco principal. Las claves de los modelos se escriben en una
   pantalla nativa, viven en el llavero y nunca llegan a la página. Lo que un modelo lee de internet pasa por la app: solo https público, sin cookies,
   con topes de tamaño y tiempo, y pide permiso para los sitios que no nombraste. Ese texto se trata como datos, no como instrucciones.
@@ -30,9 +30,8 @@
    No copies Vincular.txt ni la base antigua. Hasta adaptar ese servicio mantén apagados Chat y sincronización.
    Configura la misma variable obligatoriamente al ejecutar `node prototype/isychat/daemon.mjs`
    y `node relay/relay.mjs`. Sin ella los servicios conservan el modo heredado.
-5. Antes de anunciar la migración, cambia PageGate y WKAppBoundDomains en la app nativa y recompílala.
-   Retira la publicación de web/ en pages.yml, sirve un aviso estático y sustituye el sw.js anterior por
-   un worker de retirada. No confíes en que todos los clientes desconectados reciban la actualización.
+5. Actualiza las instalaciones nativas con una compilación que confíe únicamente en isymusic.vercel.app.
+   La retirada del worker de Pages requiere una conexión posterior. No borra el almacenamiento.
 6. Abre directamente el sitio nuevo en un perfil limpio. Reimporta audio desde originales confiables.
    No traslades cachés, tokens ni almacenamiento del sitio anterior. Si solo tienes copias allí, conserva
    el perfil hasta recuperar los archivos de forma segura. Tras verificar las copias, retira la instalación

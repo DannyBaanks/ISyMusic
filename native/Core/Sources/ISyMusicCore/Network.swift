@@ -82,7 +82,7 @@ public enum FetchGuard {
 
 /// La única página que puede hablar con el lado nativo: ISyMusic, en el marco principal.
 public enum PageGate {
-    public static let home = URL(string: "https://dannybaanks.github.io/ISyMusic/")!
+    public static let home = URL(string: "https://isymusic.vercel.app/ISyMusic/")!
 
     public static func isHome(_ url: URL?) -> Bool {
         guard let url, url.scheme == "https", url.host == home.host, url.port == nil || url.port == 443,

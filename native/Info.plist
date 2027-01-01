@@ -45,7 +45,7 @@
 	</array>
 	<key>WKAppBoundDomains</key>
 	<array>
-		<string>dannybaanks.github.io</string>
+		<string>isymusic.vercel.app</string>
 	</array>
 	<key>NSAppTransportSecurity</key>
 	<dict>
