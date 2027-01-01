@@ -2,6 +2,7 @@
 // La clave llega en Authorization, se reenvía y NO se guarda ni se registra.
 //   node relay/relay.mjs            (por defecto: 127.0.0.1:8797, origen https://dannybaanks.github.io)
 //   ALLOW_ORIGIN=http://localhost:8080 PORT=8797 node relay/relay.mjs   (para desarrollo local)
+import { dedicatedOrigin } from '../origin.mjs';
 import http from 'node:http';
 import { pathToFileURL } from 'node:url';
 
@@ -46,7 +47,9 @@ export function createRelayServer({ origin = 'https://dannybaanks.github.io', up
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const ORIGIN = process.env.ALLOW_ORIGIN || 'https://dannybaanks.github.io';
+  const ORIGIN = process.env.ISYMUSIC_ORIGIN === undefined
+    ? process.env.ALLOW_ORIGIN || 'https://dannybaanks.github.io'
+    : dedicatedOrigin(process.env.ISYMUSIC_ORIGIN);
   const PORT = +process.env.PORT || 8797;
   createRelayServer({ origin: ORIGIN }).listen(PORT, '127.0.0.1', () => console.log(`NIM relay en http://127.0.0.1:${PORT} (origin ${ORIGIN})`));
 }
