@@ -50,7 +50,8 @@ test('stamp-build: SHA, fecha y caché por build coherentes en sw.js, build-info
 
 test('CI valida el build aislado y Pages solo publica la retirada', () => {
   const wf = readFileSync('.github/workflows/pages.yml', 'utf8');
-  assert.match(wf, /node scripts\/build-dedicated.mjs dist/);
+  assert.match(wf, /node scripts\/build-dedicated.mjs dist\/ISyMusic/);
+  assert.match(wf, /name: isymusic-vercel-.*\s+path: dist\//);
   assert.match(wf, /upload-pages-artifact@v3\s+with: \{ path: legacy-pages \}/);
   const config = JSON.parse(readFileSync('vercel.json', 'utf8'));
   assert.equal(config.outputDirectory, 'dist');

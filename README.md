@@ -166,7 +166,7 @@ tailscale serve --bg 8642          # HTTPS dentro de tu tailnet: Safari lo exige
 
 | Dónde la abres | Qué pasa |
 |---|---|
-| `https://isymusic.vercel.app/ISyMusic/` | Build publicado por CI desde `main`, con identidad (versión + SHA) y caché propia |
+| `https://isymusic.vercel.app/ISyMusic/` | Build de producción de Vercel, con identidad (versión + SHA) y caché propia |
 | Tu HTTPS (Tailscale u otro) | Mismo código de `web/` sin estampar: el build se ve como `dev` |
 | `http://<ip-local>` | No sirve: Safari no da Service Worker, OPFS ni `crypto.subtle` sin contexto seguro |
 
@@ -289,6 +289,9 @@ node scripts/readme-assets.mjs    # regenera las imágenes de este README (docs/
 ```
 
 CI (`.github/workflows/pages.yml`) prueba Node, el build aislado y Chromium. GitHub Pages solo distribuye el aviso de retirada y el worker que se desregistra. La configuración de Vercel publica exclusivamente `dist/`, con la PWA en `/ISyMusic/`.
+
+Para publicar manualmente, espera a que pase el CI de `main`, descarga el artefacto `isymusic-vercel-<SHA>` y descomprímelo en una carpeta nueva. Dentro de esa carpeta ejecuta `vercel link --project isymusic --scope is-y-co --yes` y `vercel deploy --prod --scope is-y-co`. Comprueba que `/ISyMusic/build.json` indique ese SHA. El paquete ya incluye la redirección y las cabeceras. No despliegues la raíz del repositorio como sitio estático.
+
 
 `.github/workflows/ios.yml` compila la app nativa de [`ios/`](ios/README.md) cuando cambia esa carpeta.
 

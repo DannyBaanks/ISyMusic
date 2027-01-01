@@ -17,11 +17,21 @@ jobs:
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
       - run: for f in web/*.js web/ipa/*.js web/ipa/catalog/*.js scripts/*.mjs relay/*.mjs; do node --check "$f"; done
       - run: node --test tests/*.test.mjs
-      - run: node scripts/build-dedicated.mjs dist
+      - name: Preparar sitio estático para Vercel
+        run: |
+          mkdir dist
+          node scripts/build-dedicated.mjs dist/ISyMusic
+          node -e "const {redirects,headers}=require('./vercel.json'); require('node:fs').writeFileSync('dist/vercel.json',JSON.stringify({redirects,headers}))"
         env:
           ISYMUSIC_ORIGIN: https://isymusic.vercel.app
       - run: npm ci --ignore-scripts && node --test *.test.mjs
         working-directory: prototype/isychat
+      - uses: actions/upload-artifact@v4
+        with:
+          name: isymusic-vercel-${{ github.sha }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
   browser:
     permissions: { contents: read }
     # Playwright 1.57's Linux system dependencies are defined for Ubuntu 24.04.
