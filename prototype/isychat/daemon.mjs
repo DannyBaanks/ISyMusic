@@ -13,14 +13,18 @@ import { answer, failureStatus } from './session.mjs';
 import { recall } from './isymem.mjs';
 import { discoveryReader } from '../../web/discovery.js';
 
-const origin = 'https://dannybaanks.github.io';
-const home = join(homedir(), '.local/share/isymusic-sync');
+import { isolatedChat } from './deployment.mjs';
+
+const isolated = process.env.ISYMUSIC_ORIGIN === undefined ? null :
+  isolatedChat(process.env.ISYMUSIC_ORIGIN, join(homedir(), '.local/share'));
+const origin = isolated?.origin ?? 'https://dannybaanks.github.io';
+const home = isolated?.home ?? join(homedir(), '.local/share/isymusic-sync');
 const dir = join(home, 'isychat');
 mkdirSync(dir, { recursive: true, mode: 0o700 });
 const db = new DatabaseSync(join(home, 'music.sqlite'), {readOnly:true});
 const cardFor = key => readCard(db,key);
 function proof() {
-  const [,key] = readFileSync(join(home,'Vincular.txt'),'utf8').trim().split(' ');
+  const key = isolated ? isolated.key() : readFileSync(join(home,'Vincular.txt'),'utf8').trim().split(' ')[1];
   const phone = db.prepare("SELECT json_extract(data,'$.device') AS device FROM phone WHERE slot=1").get();
   if (!phone?.device || !/^[a-f0-9]{64}$/.test(key)) throw Error('PAIR');
   return createHmac('sha256', key).update('ISyChat/v1/' + phone.device).digest('hex');

@@ -79,12 +79,12 @@ final class CoreTests: XCTestCase {
     }
 
     func testOnlyTheHomePageIsTrusted() {
-        let home = URL(string: "https://dannybaanks.github.io/ISyMusic/index.html")!
-        XCTAssertTrue(PageGate.trusts(mainFrame: true, scheme: "https", host: "dannybaanks.github.io", port: 0, page: home))
-        XCTAssertFalse(PageGate.trusts(mainFrame: false, scheme: "https", host: "dannybaanks.github.io", port: 0, page: home))
+        let home = URL(string: "https://isymusic.vercel.app/ISyMusic/index.html")!
+        XCTAssertTrue(PageGate.trusts(mainFrame: true, scheme: "https", host: "isymusic.vercel.app", port: 0, page: home))
+        XCTAssertFalse(PageGate.trusts(mainFrame: false, scheme: "https", host: "isymusic.vercel.app", port: 0, page: home))
         XCTAssertFalse(PageGate.trusts(mainFrame: true, scheme: "https", host: "www.youtube.com", port: 0, page: home))
-        for page in ["https://dannybaanks.github.io/otro/", "https://dannybaanks.github.io/ISyMusicX/", "https://dannybaanks.github.io/ISyMusic/../otro/",
-                     "http://dannybaanks.github.io/ISyMusic/", "https://dannybaanks.github.io.evil.com/ISyMusic/"] {
+        for page in ["https://dannybaanks.github.io/ISyMusic/", "https://isymusic.vercel.app/otro/", "https://isymusic.vercel.app/ISyMusicX/", "https://isymusic.vercel.app/ISyMusic/../otro/",
+                     "http://isymusic.vercel.app/ISyMusic/", "https://isymusic.vercel.app.evil.com/ISyMusic/"] {
             XCTAssertFalse(PageGate.isHome(URL(string: page)), page)
         }
     }

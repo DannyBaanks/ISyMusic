@@ -3,6 +3,7 @@
 // Mismo contrato que identify(): {status, data?, candidates?, via}.
 import { identify as mbIdentify, fetchCover as caaCover } from './enrich.js';
 import { itunesIdentify, fetchItunesCover } from './itunes.js';
+import { sanitizeRemoteArtwork } from './cover-safety.js';
 
 const isAbort = (e) => e?.name === 'AbortError';
 
@@ -24,15 +25,23 @@ export function createIdentifier({ mb = mbIdentify, itunes = itunesIdentify, use
 /** Un resultado cacheado antes de activar iTunes no impide buscar en iTunes ahora. */
 export const acceptCached = (useItunes) => (hit) => hit.status === 'match' || !useItunes() || (hit.via || []).includes('itunes');
 
-export function createCoverFetcher({ caa = caaCover, itunesCover = fetchItunesCover, itunes = itunesIdentify, useItunes = () => true } = {}) {
+export function createCoverFetcher({
+  caa = caaCover, itunesCover = fetchItunesCover, itunes = itunesIdentify,
+  useItunes = () => true, sanitize = sanitizeRemoteArtwork,
+} = {}) {
   return async function fetchAnyCover(data, signal) {
-    if (data?.source === 'itunes') return itunesCover(data, signal);
-    const c = await caa(data, signal);
+    const clean = async (cover) => {
+      if (!cover) return null;
+      const blob = await sanitize(cover.blob, signal);
+      return blob ? { ...cover, blob } : null;
+    };
+    if (data?.source === 'itunes') return clean(await itunesCover(data, signal));
+    const c = await clean(await caa(data, signal));
     if (c || !useItunes() || !data?.title) return c;
     // MusicBrainz encontró la canción pero Cover Art Archive no tiene portada: buscarla en iTunes.
     let it;
     try { it = await itunes({ title: data.title, artist: data.artist, duration: data.duration }, signal); }
     catch (e) { if (isAbort(e)) throw e; return null; }
-    return it.status === 'match' ? itunesCover(it.data, signal) : null;
+    return it.status === 'match' ? clean(await itunesCover(it.data, signal)) : null;
   };
 }

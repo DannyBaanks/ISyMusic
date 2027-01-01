@@ -1,0 +1,31 @@
+{
+  "redirects": [
+    {
+      "source": "/",
+      "destination": "/ISyMusic/",
+      "permanent": false
+    }
+  ],
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        {
+          "key": "X-Content-Type-Options",
+          "value": "nosniff"
+        },
+        {
+          "key": "Referrer-Policy",
+          "value": "strict-origin-when-cross-origin"
+        },
+        {
+          "key": "Content-Security-Policy",
+          "value": "frame-ancestors 'self'; object-src 'none'; base-uri 'self'"
+        }
+      ]
+    }
+  ],
+  "installCommand": "npm ci --ignore-scripts",
+  "buildCommand": "node --test tests/dedicated.test.mjs tests/update.test.mjs tests/ci-sw-policy.test.mjs && mkdir -p dist && GITHUB_SHA=$VERCEL_GIT_COMMIT_SHA ISYMUSIC_ORIGIN=https://isymusic.vercel.app node scripts/build-dedicated.mjs dist/ISyMusic",
+  "outputDirectory": "dist"
+}

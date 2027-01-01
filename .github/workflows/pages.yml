@@ -1,4 +1,4 @@
-name: test-and-deploy-pages
+name: ISyMusic CI
 on:
   push: { branches: [main] }
   pull_request:
@@ -12,13 +12,26 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with: { node-version: 22 }
+        with: { node-version: 24 }
       - run: npm ci
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
       - run: for f in web/*.js web/ipa/*.js web/ipa/catalog/*.js scripts/*.mjs relay/*.mjs; do node --check "$f"; done
       - run: node --test tests/*.test.mjs
+      - name: Preparar sitio estático para Vercel
+        run: |
+          mkdir dist
+          node scripts/build-dedicated.mjs dist/ISyMusic
+          node -e "const {redirects,headers}=require('./vercel.json'); require('node:fs').writeFileSync('dist/vercel.json',JSON.stringify({redirects,headers}))"
+        env:
+          ISYMUSIC_ORIGIN: https://isymusic.vercel.app
       - run: npm ci --ignore-scripts && node --test *.test.mjs
         working-directory: prototype/isychat
+      - uses: actions/upload-artifact@v4
+        with:
+          name: isymusic-vercel-${{ github.sha }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
   browser:
     permissions: { contents: read }
     # Playwright 1.57's Linux system dependencies are defined for Ubuntu 24.04.
@@ -27,12 +40,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with: { node-version: 22, cache: npm }
+        with: { node-version: 24, cache: npm }
       - run: npm ci
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
       # Keep these separate so CI distinguishes OS dependency errors from CDN failures.
       - run: npx playwright install-deps chromium
       - run: npx playwright install chromium
+      - run: node tests/e2e/dedicated.mjs
       - run: npm run e2e
       - uses: actions/upload-artifact@v4
         if: failure()
@@ -41,8 +55,7 @@ jobs:
           path: tests/e2e/out/
           if-no-files-found: ignore
   deploy:
-    # Publica cuando pasan las unitarias. Las E2E (job browser) siguen corriendo y avisando,
-    # pero sin GPU en GitHub Actions fallan al azar, así que no frenan la publicación.
+    # Pages solo distribuye el aviso y la retirada del worker antiguo.
     if: github.ref == 'refs/heads/main'
     needs: [test]
     permissions: { contents: read, pages: write, id-token: write }
@@ -50,14 +63,8 @@ jobs:
     environment: { name: github-pages, url: '${{ steps.d.outputs.page_url }}' }
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 22 }
-      # Identidad del build: el SHA publicado es el del commit que construyó este artefacto.
-      - run: node scripts/stamp-build.mjs
-        env: { GITHUB_SHA: '${{ github.sha }}' }
-      - run: cat web/build.json
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
-        with: { path: web }
+        with: { path: legacy-pages }
       - id: d
         uses: actions/deploy-pages@v4

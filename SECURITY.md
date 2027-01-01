@@ -3,9 +3,10 @@
 - La PWA no tiene cuentas ni telemetría y se usa sin backend. El audio y el catálogo viven en el dispositivo (OPFS / IndexedDB).
 - **Computadora vinculada (opcional):** al vincular, los títulos, artistas, álbumes, fechas y lo que suena viajan a tu PC por Tailscale,
   y Chat envía tus mensajes a ChatGPT a través de esa PC. La clave del vínculo se guarda en IndexedDB, en el mismo origen que la biblioteca.
-- **Origen compartido:** GitHub Pages sirve todos los repos de `dannybaanks.github.io` bajo el mismo origen. Otro proyecto
-  publicado ahí podría, en teoría, leer el IndexedDB/OPFS de ISyMusic, incluida la clave del vínculo con tu PC. Mitigación actual: claves con prefijo `isymusic`
-  y el SW solo borra cachés `isymusic-shell-*`. Mitigación real: dominio propio dedicado (pendiente).
+- **Riesgo alto en GitHub Pages.** Cualquier proyecto en el mismo origen puede leer la biblioteca,
+  las claves y el vínculo de la PC, y modificar la caché ejecutable. Los prefijos y las rutas no aíslan.
+  La dirección oficial es https://isymusic.vercel.app/ISyMusic/. Pages solo publica el aviso
+  y el worker de retirada. Las instalaciones antiguas pueden conservar datos y código en caché.
 - **App de iPhone (`native/`):** el puente solo atiende a la página de ISyMusic en el marco principal. Las claves de los modelos se escriben en una
   pantalla nativa, viven en el llavero y nunca llegan a la página. Lo que un modelo lee de internet pasa por la app: solo https público, sin cookies,
   con topes de tamaño y tiempo, y pide permiso para los sitios que no nombraste. Ese texto se trata como datos, no como instrucciones.
@@ -13,3 +14,33 @@
 - El Engine remoto (no publicado aún) se rige por `docs/ENGINE_CONTRACT.md` §Seguridad. La demo pública está
   **desactivada** hasta superar los gates G5 y tener autorización explícita.
 - Reporta vulnerabilidades por issue privado / security advisory del repo.
+
+## Migración a un origen exclusivo
+
+1. Deja de usar el sitio antiguo y cierra las sesiones vinculadas. Desde cada proveedor revoca las claves
+   recordadas y la clave pública de YouTube. Rota las credenciales de sincronización en la PC y desconecta
+   los servicios antiguos. Un cambio de CORS por sí solo no revoca una credencial copiada.
+2. Reserva un host HTTPS bajo tu control que solo sirva contenido de confianza de ISyMusic en **todas**
+   sus rutas. Comprueba DNS, certificado y permisos de publicación. No uses un subdirectorio compartido.
+3. Desde la raíz, define `ISYMUSIC_ORIGIN` con el origen exacto sin barra final. Ejecuta
+   `GITHUB_SHA=$(git rev-parse HEAD) node scripts/build-dedicated.mjs ./ISyMusic` con destino nuevo.
+   Publica solo ese resultado en `/ISyMusic/` del host dedicado. No publiques una copia de `web/`.
+4. Para conectar la PC, el servicio externo de sincronización debe restringirse al mismo origen y crear
+   un perfil nuevo en `~/.local/share/isymusic-sync-v2/` con otra clave y otro vínculo.
+   No copies Vincular.txt ni la base antigua. Hasta adaptar ese servicio mantén apagados Chat y sincronización.
+   Configura la misma variable obligatoriamente al ejecutar `node prototype/isychat/daemon.mjs`
+   y `node relay/relay.mjs`. Sin ella los servicios conservan el modo heredado.
+5. Actualiza las instalaciones nativas con una compilación que confíe únicamente en isymusic.vercel.app.
+   La retirada del worker de Pages requiere una conexión posterior. No borra el almacenamiento.
+6. Abre directamente el sitio nuevo en un perfil limpio. Reimporta audio desde originales confiables.
+   No traslades cachés, tokens ni almacenamiento del sitio anterior. Si solo tienes copias allí, conserva
+   el perfil hasta recuperar los archivos de forma segura. Tras verificar las copias, retira la instalación
+   antigua y limpia los datos del origen compartido teniendo en cuenta que afecta a los otros proyectos.
+   No es posible retirar desde el dominio nuevo los datos que quedaron en Pages.
+
+Pruebas locales con dependencias instaladas en la raíz y en prototype/isychat:
+`node --test tests/dedicated.test.mjs prototype/isychat/origin.test.mjs` y
+`node tests/e2e/dedicated.mjs` (Chromium de Playwright o variable CHROME con su ejecutable).
+La prueba del navegador simula dos orígenes y comprueba el almacenamiento con el worker desactivado.
+La validación de origen del worker se prueba por separado. Verifica en el sitio publicado el arranque
+offline y la revocación efectiva de cada clave anterior antes de cerrar el hallazgo.
